@@ -12,12 +12,12 @@ public struct HoboUI: ParsableCommand {
             snapshot prints an app's elements, each with a ref such as e12 that the other commands act on. \
             A ref keeps its number across snapshots while the element is there; one that has gone fails as stale. \
             Coordinates and frames are screenshot pixels, the same as in a hobo screenshot PNG. \
-            Clicks, drags, scrolls and keys are real input events, as a person's would be. \
+            Clicks, pointer moves, drags, scrolls and keys are real input events, as a person's would be. \
             --app takes an app ID (a macOS bundle ID, a Linux desktop app ID such as org.gnome.TextEditor, a \
             Windows AUMID or exe name such as notepad), a name or pid:<n>, and defaults to the frontmost app. \
             Shortcuts are the guest's own: cmd+s on macOS, ctrl+s on Linux and Windows.
             """,
-        subcommands: [Snapshot.self, At.self, Click.self, Drag.self, Scroll.self, TypeText.self, Key.self, Menu.self, Choose.self, Wait.self]
+        subcommands: [Snapshot.self, At.self, Click.self, Hover.self, Drag.self, Scroll.self, TypeText.self, Key.self, Menu.self, Choose.self, Wait.self]
     )
 
     public init() {}
@@ -125,6 +125,23 @@ public struct HoboUI: ParsableCommand {
         }
     }
 
+    public struct Hover: ParsableCommand {
+        public static let configuration = CommandConfiguration(
+            abstract: "Move the pointer to an element or a point, without clicking.",
+            discussion: """
+                For what an app shows under the pointer: a sidebar that floats out from a window's edge, a row's \
+                buttons, a tooltip. By ref it brings the element's app to the front and moves to the centre of it, \
+                failing as click does if something is over that point. The pointer stays where it was put, as it \
+                does after a click, so what it brought out stays until a hover or click somewhere else.
+                """
+        )
+        @OptionGroup public var target: AppOption
+        @Argument(help: ArgumentHelp("A ref (e12) or a point in pixels (840,412).", valueName: "ref|x,y")) public var at: String
+        public init() {}
+
+        public func validate() throws { _ = try parsePoint(at) }
+    }
+
     public struct Drag: ParsableCommand {
         public static let configuration = CommandConfiguration(
             abstract: "Drag from one element or point to another.",
@@ -192,7 +209,7 @@ public struct HoboUI: ParsableCommand {
     /// (`click e12`), a ref is an argument. Others take one by an option of their own, or none.
     public static func refOptionHint(for arguments: [String]) -> String? {
         let names = HoboUI.configuration.subcommands.map { $0._commandName }
-        let takingARef = [Click._commandName, Scroll._commandName, Drag._commandName]
+        let takingARef = [Click._commandName, Hover._commandName, Scroll._commandName, Drag._commandName]
         guard let command = arguments.first(where: names.contains), takingARef.contains(command),
               let index = arguments.firstIndex(where: { $0 == "--ref" || $0.hasPrefix("--ref=") }) else { return nil }
         let given = arguments[index].split(separator: "=", maxSplits: 1).dropFirst().first.map(String.init)
@@ -328,7 +345,7 @@ public struct HoboUI: ParsableCommand {
     }
 }
 
-/// Where a click, drag or scroll goes: an element by ref, or a point in pixels.
+/// Where a click, hover, drag or scroll goes: an element by ref, or a point in pixels.
 public enum UITarget: Equatable, Sendable {
     case ref(Int)
     case point(PixelPoint)

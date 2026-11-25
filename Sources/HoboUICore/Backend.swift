@@ -64,6 +64,8 @@ public protocol UIBackend {
     func menuItem(_ element: Element) -> MenuItemInfo
 
     func click(at point: CGPoint, right: Bool, count: Int, modifiers: [Modifier])
+    /// Moves the pointer to `point` and leaves it there, with no button down.
+    func movePointer(to point: CGPoint)
     func drag(from start: CGPoint, to end: CGPoint, modifiers: [Modifier])
     func scroll(at point: CGPoint, _ direction: HoboUI.ScrollDirection, lines: Int)
     /// One scroll of `distance` units, as a trackpad scrolls; by lines where there is no such thing.

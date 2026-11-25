@@ -193,6 +193,10 @@ public final class RemoteBackend: UIBackend {
         _ = try? call("click", arguments)
     }
 
+    public func movePointer(to point: CGPoint) {
+        _ = try? call("move", self.point(point))
+    }
+
     public func drag(from start: CGPoint, to end: CGPoint, modifiers: [Modifier]) {
         _ = try? call("drag", ["from": [start.x, start.y], "to": [end.x, end.y], "mods": self.modifiers(modifiers)])
     }

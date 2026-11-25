@@ -212,6 +212,8 @@ struct MacBackend: UIBackend {
         Input.click(at: point, right: right, count: count, modifiers: modifiers)
     }
 
+    func movePointer(to point: CGPoint) { Input.move(to: point) }
+
     func drag(from start: CGPoint, to end: CGPoint, modifiers: [Modifier]) { Input.drag(from: start, to: end, modifiers: modifiers) }
 
     func scroll(at point: CGPoint, _ direction: HoboUI.ScrollDirection, lines: Int) { Input.scroll(at: point, direction, lines: lines) }

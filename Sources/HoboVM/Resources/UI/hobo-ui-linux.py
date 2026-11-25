@@ -674,6 +674,9 @@ class Backend:
         if op == "click":
             self.input.click(request["x"], request["y"], request.get("right", False), request.get("count", 1), request.get("mods", []))
             return None
+        if op == "move":
+            self.input.move(request["x"], request["y"])
+            return None
         if op == "drag":
             self.input.drag(request["from"], request["to"], request.get("mods", []))
             return None

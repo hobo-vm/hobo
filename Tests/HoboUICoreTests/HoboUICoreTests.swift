@@ -508,6 +508,8 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
         #expect(try HoboUI.parseAsRoot(["click", "--text", "Remove", "--role", "menuitem", "--press"]) is HoboUI.Click)
         #expect(try HoboUI.parseAsRoot(["click", "--text", "IMG_0001", "--contains"]) is HoboUI.Click)
         #expect((try HoboUI.parseAsRoot(["click", "--text", "IMG_0001.jpg", "--in", "e30"]) as? HoboUI.Click)?.in == "e30")
+        #expect(try HoboUI.parseAsRoot(["hover", "e12", "--app", "Photos"]) is HoboUI.Hover)
+        #expect((try HoboUI.parseAsRoot(["hover", "840,412"]) as? HoboUI.Hover)?.at == "840,412")
         #expect(try HoboUI.parseAsRoot(["scroll", "e5", "down", "10"]) is HoboUI.Scroll)
         #expect(try HoboUI.parseAsRoot(["scroll", "--to", "e40"]) is HoboUI.Scroll)
         #expect(try HoboUI.parseAsRoot(["menu", "File > Save"]) is HoboUI.Menu)
@@ -521,7 +523,7 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
     }
 
     @Test(arguments: [
-        ["click", "nowhere"], ["click", "1,2", "--press"], ["at", "e12"], ["at"], ["click"], ["click", "e1", "--text", "OK"], ["click", "e1", "--role", "button"], ["click", "e1", "--contains"], ["click", "e1", "--in", "e2"], ["click", "--text", "OK", "--in", "list"],
+        ["click", "nowhere"], ["hover"], ["hover", "nowhere"], ["hover", "e1", "e2"], ["click", "1,2", "--press"], ["at", "e12"], ["at"], ["click"], ["click", "e1", "--text", "OK"], ["click", "e1", "--role", "button"], ["click", "e1", "--contains"], ["click", "e1", "--in", "e2"], ["click", "--text", "OK", "--in", "list"],
         ["click", "--text", ""], ["wait", "--text", ""], ["scroll", "e5"], ["wait"], ["wait", "--ref", "e1", "--text", "x"],
         ["wait", "--app", "X", "--role", "button"], ["wait", "--ref", "e1", "--role", "button"],
         ["key", "cmd+blah"], ["choose", "Pictures/a.png"], ["snapshot", "--depth", "0"], ["snapshot", "--role", "button", "--depth", "2"], ["menu", " > "],
@@ -534,7 +536,7 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
     // `click "$ref"` with nothing found says so, rather than ending on an empty "not ", and
     // says only that: the usage of a well-formed command would bury it.
     @Test func saysARefIsEmpty() {
-        for arguments in [["click", ""], ["drag", " ", "1,2"], ["scroll", "", "down"]] {
+        for arguments in [["click", ""], ["hover", ""], ["drag", " ", "1,2"], ["scroll", "", "down"]] {
             let error = #expect(throws: (any Error).self) { try HoboUI.parseAsRoot(arguments) }
             let printed = error.map(HoboUI.usageError(for:))
             #expect(printed?.contains("the ref or point is empty") == true, "\(arguments)")
@@ -559,6 +561,7 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
         #expect(hint(["click", "--ref", "e47"]) == "click e47")
         #expect(hint(["--app", "Photos", "click", "--ref=e47"]) == "click e47")
         #expect(hint(["click", "--ref"]) == "click e12")
+        #expect(hint(["hover", "--ref", "e47"]) == "hover e47")
         #expect(HoboUI.refOptionHint(for: ["wait", "--ref", "e47", "--gone"]) == nil)
         #expect(HoboUI.refOptionHint(for: ["type", "--ref", "e47", "hi"]) == nil)
         #expect(HoboUI.refOptionHint(for: ["snapshot", "--ref", "e47"]) == nil)
@@ -573,7 +576,7 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
         #expect(HoboUI.atAppHint(for: ["click", "840,412", "--app", "Candela", "--bogus"]) == nil)
     }
 
-    @Test(arguments: [["click", "840", "412"], ["drag", "840", "412", "e2"]])
+    @Test(arguments: [["click", "840", "412"], ["hover", "840", "412"], ["drag", "840", "412", "e2"]])
     func aPointSplitAtASpaceIsToldToUseAComma(_ arguments: [String]) {
         do {
             _ = try HoboUI.parseAsRoot(arguments)
@@ -838,6 +841,41 @@ final class TreeGuest: UITransport {
         #expect(click["x"] as? Double == 50)
         #expect(click["y"] as? Double == 25)
         #expect(guest.ops.contains("raise"))
+    }
+
+    /// A hover moves the pointer and presses nothing: to an element's centre, with its app brought
+    /// forward, or to a point as given, in screenshot pixels.
+    @Test func hoverMovesThePointerWithoutClicking() throws {
+        let guest = FakeGuest()
+        let driver = try driver(guest)
+        _ = try driver.run(try HoboUI.parseAsRoot(["snapshot"]))
+        let outcome = try driver.run(try HoboUI.parseAsRoot(["hover", "e2"]))
+        #expect(outcome.text == #"moved the pointer to button "Save" [e2] (20,20 160×60)"#)
+        #expect(outcome.element?.ref == "e2")
+        let move = try #require(guest.calls.last { $0["op"] as? String == "move" })
+        #expect(move["x"] as? Double == 50)
+        #expect(move["y"] as? Double == 25)
+        #expect(guest.ops.contains("raise"))
+
+        guest.calls = []
+        let atPoint = try driver.run(try HoboUI.parseAsRoot(["hover", "300,40"]))
+        #expect(atPoint.text == "moved the pointer to 300,40")
+        let moved = guest.calls.filter { $0["op"] as? String == "move" }
+        #expect(moved.count == 1)
+        #expect(moved.first?["x"] as? Double == 150)
+        #expect(moved.first?["y"] as? Double == 20)
+        #expect(!guest.ops.contains("raise"))
+        #expect(!guest.ops.contains("click"))
+    }
+
+    /// A ref no snapshot gave fails, as it does for a click, and moves nothing.
+    @Test func hoverFailsOnARefNoSnapshotGave() throws {
+        let guest = FakeGuest()
+        let driver = try driver(guest)
+        #expect {
+            try driver.run(try HoboUI.parseAsRoot(["hover", "e99"]))
+        } throws: { String(describing: $0).contains("has no ref e99") }
+        #expect(!guest.ops.contains("move"))
     }
 
     /// The click that opens a file dialog returns before it shows, so `choose` looks more than once.

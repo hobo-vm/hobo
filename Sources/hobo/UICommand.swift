@@ -10,7 +10,7 @@ import HoboUICore
 struct UICommand: AsyncParsableCommand, JSONPassthrough {
     static let configuration = CommandConfiguration(
         commandName: "ui",
-        abstract: "Drive a guest's apps: snapshot, at, click, drag, scroll, type, key, menu, choose, wait.",
+        abstract: "Drive a guest's apps: snapshot, at, click, hover, drag, scroll, type, key, menu, choose, wait.",
         discussion: HoboUI.configuration.discussion + " " + """
             A macOS VM needs a recipe with [gui_testing]; Linux desktop and Windows VMs need nothing more. Commands: \(Self.commandList). \
             hobo ui <vm> <command> --help describes one. With --json a command prints JSON, failures included. \

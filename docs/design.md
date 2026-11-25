@@ -731,7 +731,7 @@ global VMs on 2026-11-01.
         `--all`, elements outside their scroll area, zero-size ones and children past 50 are counted.
         Coordinates in and out are screenshot pixels, so a point read off a `screenshot` is the one
         to click, with the VM's window open at Retina or not.
-      - `click`, `drag`, `scroll`, `type` and `key` are real CGEvents, so focus, hit-testing and
+      - `click`, `hover`, `drag`, `scroll`, `type` and `key` are real CGEvents, so focus, hit-testing and
         the responder chain behave as for a person: an agent testing Candela found that bare-key
         shortcuts didn't fire while a collection view had focus, which AXPress would have hidden.
         A click by ref first brings the app forward through AX and hit-tests the point, failing
@@ -746,6 +746,10 @@ global VMs on 2026-11-01.
         about 75 px of shadow) still happens, but its message says the menu likely swallowed it.
         `click --press` and `menu` use AXPress; `menu` refuses a disabled item and lists a menu's
         items with shortcuts in `key`'s syntax.
+      - `hover <ref|x,y>` (2026-11-25) moves the pointer and presses nothing: an agent testing a
+        sidebar that floats out under the pointer could only bring it out with a click on the
+        window's edge, and send it away with another. It is aimed as a click is, so by ref the app
+        comes forward and an element under something else fails, and the pointer is left there.
       - `at <x,y>` (2026-11-11) prints what a click at a point would reach: the hit-tested element
         and the elements it's in, from its window down, as snapshot lines with refs, in whichever
         app owns it, plus a menu open elsewhere. Agents read points off screenshots and guessed what

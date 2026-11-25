@@ -25,6 +25,7 @@ public struct UIDriver<Backend: UIBackend> {
         case let c as HoboUI.Snapshot: return try snapshot(c)
         case let c as HoboUI.At: return try at(c)
         case let c as HoboUI.Click: return try click(c)
+        case let c as HoboUI.Hover: return try hover(c)
         case let c as HoboUI.Drag: return try drag(c)
         case let c as HoboUI.Scroll: return try scroll(c)
         case let c as HoboUI.TypeText: return try type(c)
@@ -321,7 +322,7 @@ public struct UIDriver<Backend: UIBackend> {
         return lostItsFrame ? before : SnapshotNode(ref: ref, attributes: attributes, scale: scale)
     }
 
-    // MARK: click, drag, scroll
+    // MARK: click, hover, drag, scroll
 
     func click(_ c: HoboUI.Click) throws -> Outcome {
         let target: UITarget
@@ -354,6 +355,15 @@ public struct UIDriver<Backend: UIBackend> {
             text: "\(clicked), but \(menu) was open elsewhere, so the click likely just closed it; check before going on",
             element: node, openMenu: menu
         )
+    }
+
+    /// Aimed as a click is, so a ref's app comes forward and an element under something else fails:
+    /// the pointer over what covers it would bring out nothing of the element's.
+    func hover(_ c: HoboUI.Hover) throws -> Outcome {
+        let aim = try aim(UITarget(parsing: c.at), app: c.target.app)
+        backend.movePointer(to: aim.point)
+        let (what, node) = outcomeTarget(aim)
+        return Outcome(text: "moved the pointer to \(what)", element: node)
     }
 
     func drag(_ c: HoboUI.Drag) throws -> Outcome {

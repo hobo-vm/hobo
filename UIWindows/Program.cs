@@ -489,6 +489,9 @@ namespace Hobo
                     input.Click(Number(request, "x"), Number(request, "y"), request.GetValueOrDefault("right") as bool? ?? false,
                         Convert.ToInt32(request.GetValueOrDefault("count") ?? 1), Mods(request));
                     return null;
+                case "move":
+                    input.Move(Number(request, "x"), Number(request, "y"));
+                    return null;
                 case "drag":
                     var from = Numbers(request["from"]);
                     var to = Numbers(request["to"]);

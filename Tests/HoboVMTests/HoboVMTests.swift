@@ -640,6 +640,7 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         #expect(try output(hobo, ["ui", vm, "menu", "File", "--app", "notepad"], environment: [:]).contains(#""Save as" ctrl+shift+s"#))
         #expect(try ui(["key", "escape", "--app", "notepad"]) == 0)
         #expect(try ui(["scroll", text.ref, "down", "3", "--app", "notepad"]) == 0)
+        #expect(try ui(["hover", text.ref, "--app", "notepad"]) == 0)
         #expect(try ui(["menu", "File > Save as", "--app", "notepad"]) == 0)
         #expect(try ui(["choose", #"C:\Users\hobo\Documents\hello.txt"#, "--app", "notepad"]) == 0)
         #expect(try powershell(#"Get-Content -Encoding UTF8 C:\Users\hobo\Documents\hello.txt"#) == typed + "\r\n")
@@ -830,6 +831,20 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         #expect(try ui(["key", "cmd+a"]) == 0)
         #expect(try ui(["click", bold.ref, "--app", "TextEdit"]) == 0)
         #expect(find(try snapshot("TextEdit")) { $0.ref == bold.ref }?.checked == true)
+        // A hover moves the pointer and clicks nothing: the pointer is where the guest says the
+        // element's centre is, in screenshot pixels, and the checkbox is as it was.
+        #expect(try ui(["hover", "100,100"]) == 0)
+        #expect(try ui(["hover", bold.ref, "--app", "TextEdit"]) == 0)
+        let pointer = try output(hobo, ["exec", vm, "--gui", "--", "osascript", "-l", "JavaScript", "-e", """
+            ObjC.import('AppKit'); var p = $.NSEvent.mouseLocation, s = $.NSScreen.mainScreen, k = s.backingScaleFactor;
+            Math.round(p.x * k) + ',' + Math.round((s.frame.size.height - p.y) * k)
+            """], environment: env).trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ",").compactMap { Int($0) }
+        let boldFrame = try #require(bold.frame)
+        #expect(pointer.count == 2, "\(pointer)")
+        if pointer.count == 2 {
+            #expect(abs(pointer[0] - (boldFrame.x + boldFrame.width / 2)) <= 2 && abs(pointer[1] - (boldFrame.y + boldFrame.height / 2)) <= 2, "\(pointer) for \(boldFrame)")
+        }
+        #expect(find(try snapshot("TextEdit")) { $0.ref == bold.ref }?.checked == true)
         // A title TextEdit gives the item only as its menu opens: closed, it still reads "Undo".
         #expect(try output(hobo, ["ui", vm, "menu", "Edit", "--app", "TextEdit"], environment: env).contains(#""Undo Set Font" cmd+z"#))
         #expect(try ui(["scroll", text.ref, "down", "3", "--app", "TextEdit"]) == 0)
@@ -876,6 +891,7 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         let edited = find(try snapshot(editor)) { $0.ref == text.ref }
         #expect(edited?.value == typed, "\(String(describing: edited))")
         #expect(try ui(["scroll", text.ref, "down", "3", "--app", editor]) == 0)
+        #expect(try ui(["hover", text.ref, "--app", editor]) == 0)
         #expect(try ui(["menu", "File > Save", "--app", editor]) == 1, "GNOME apps have no menu bar")
         #expect(try ui(["click", "--text", "Main Menu", "--role", "button", "--app", editor]) == 0)
         #expect(try ui(["click", "--text", "Save As…", "--role", "menuitem", "--app", editor]) == 0)
