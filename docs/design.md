@@ -757,8 +757,12 @@ global VMs on 2026-11-01.
       - `key` (2026-11-24) prints what had the focus in the frontmost app before the key, with its
         ref: `pressed escape with the focus on textbox …`. An agent's Escape for a popover went
         to the terminal view behind it, which had the focus, and "pressed escape" took a snapshot
-        to explain. It is the deepest element that says it is focused (a macOS window says so
-        too), found by walking the app's tree as `click --text` does, so no backend needed a new call.
+        to explain. On macOS it is what the app says has the focus (`AXFocusedUIElement`,
+        2026-11-25), not the deepest element that says it is focused, which Linux and Windows
+        still go by: every cell of a SwiftUI sidebar list says so whichever view has the
+        keyboard, so a key that went to a terminal view was reported on a sidebar cell. A view
+        that is no accessibility element has no ref, and is printed as `an element the app
+        doesn't list for accessibility (…), in group …`, with the nearest listed element around it.
       - A command that fails is recorded on the host (2026-11-24), in `~/.hobo/ui-failures.log`
         (`UIFailureLog`, written by `GuestChannel.ui`, and by `UICommand` for a usage error,
         which fails on the host as `exit 64` before a VM is asked): its command line, its exit

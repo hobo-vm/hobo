@@ -54,6 +54,11 @@ struct MacBackend: UIBackend {
 
     func element(at point: CGPoint) -> AXElement? { AXElement.at(point) }
 
+    /// What the app says has the focus, not which elements say they do: every cell of a SwiftUI
+    /// sidebar list says it is focused, whether the list has the keyboard or a view beside it. A
+    /// view that is no accessibility element comes back as an AXUnknown its parent doesn't list.
+    func focusedElement(of root: AXElement) -> AXElement? { root.element("AXFocusedUIElement") }
+
     /// loginwindow keeps a picture of the boot screen over the desktop (its "snapshot window") from
     /// auto-login until the Dock and desktop say they're ready, about 3 s on an idle host and far
     /// longer on a busy one: apps launch and answer accessibility under it, and a click goes to it.

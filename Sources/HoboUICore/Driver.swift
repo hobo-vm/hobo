@@ -475,21 +475,17 @@ public struct UIDriver<Backend: UIBackend> {
         // Read before the key, which may move the focus or close what had it.
         let focused = focusedElement()
         backend.key(spec)
-        let focusNote = focused.map { " with the focus on " + AppSnapshot.line($0) } ?? ""
-        return Outcome(text: "pressed \(c.key)" + focusNote, element: focused)
+        let focusNote = focused.map { " with the focus on " + $0.text } ?? ""
+        return Outcome(text: "pressed \(c.key)" + focusNote, element: focused?.node)
     }
 
     /// What has the keyboard focus in the frontmost app, so `key` can say where its key went: the
-    /// popover that looks as if it would take an Escape may not be what has the focus. The
-    /// deepest element that says it is focused, since on macOS its window says so too; nil when
-    /// nothing does.
-    func focusedElement() -> SnapshotNode? {
-        guard let app = try? app(nil) else { return nil }
-        // The walk lists a window before what is in it, so the last focused element is the deepest.
-        let focused = searchableElements(under: app.root).last { _, attributes, _ in attributes.focused }
-        guard let (_, attributes, locator) = focused else { return nil }
+    /// popover that looks as if it would take an Escape may not be what has the focus. It is the
+    /// backend's answer, not whichever element says it is focused; nil when nothing has it.
+    func focusedElement() -> (text: String, node: SnapshotNode)? {
+        guard let app = try? app(nil), let focused = backend.focusedElement(of: app.root) else { return nil }
         return try? store.update(app.identity.storeKey) { refs in
-            SnapshotNode(ref: refs.ref(for: locator), attributes: attributes, scale: scale)
+            focus(on: lineage(focused), under: app.root, same: backend.same, scale: scale, refs: &refs)
         }
     }
 

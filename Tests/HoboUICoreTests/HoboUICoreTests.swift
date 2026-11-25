@@ -389,6 +389,43 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
     }
 }
 
+/// `key`'s note of what had the focus, from the element a backend named.
+@Suite struct FocusTests {
+    /// A view that is no accessibility element: macOS names it as the focus, with the group as
+    /// its parent, but the group doesn't list it.
+    let terminal = Fake("AXUnknown", frame: rect(200, 25, 600, 600))
+    let field = Fake("AXTextField", "Search", frame: rect(10, 40, 180, 28))
+    var pane: Fake { Fake("AXGroup", "Session", frame: rect(200, 25, 600, 600), []) }
+    var window: Fake { Fake("AXWindow", "Main", frame: rect(0, 25, 800, 600), [field, pane]) }
+    var app: Fake { Fake("AXApplication", "Demo", [window]) }
+
+    func said(_ lineage: [Fake], refs: inout RefMap) -> (text: String, node: SnapshotNode)? {
+        focus(on: lineage, under: app, same: { $0.a == $1.a }, scale: PixelScale(1), refs: &refs)
+    }
+
+    @Test func aListedElementIsItsSnapshotLineWithARefThatResolves() throws {
+        var refs = RefMap()
+        let focus = try #require(said([field, window, app], refs: &refs))
+        #expect(focus.text == #"textbox "Search" [e1] (10,40 180×28)"#)
+        #expect(focus.node.ref == "e1")
+        #expect(try #require(refs.locator(for: 1)).resolve(from: app)?.a == field.a)
+    }
+
+    @Test func anElementTheAppDoesntListIsSaidToBeOne() throws {
+        var refs = RefMap()
+        let focus = try #require(said([terminal, pane, window, app], refs: &refs))
+        #expect(focus.text == #"an element the app doesn't list for accessibility (200,25 600×600), in group "Session" [e1] (200,25 600×600)"#)
+        // No ref: nothing could resolve it.
+        #expect(focus.node.ref == "")
+        #expect(try #require(refs.locator(for: 1)).resolve(from: app)?.a == pane.a)
+    }
+
+    @Test func theAppItselfIsNothing() {
+        var refs = RefMap()
+        #expect(said([app], refs: &refs) == nil)
+    }
+}
+
 @Suite struct PathTests {
     let save = Fake("AXButton", "Save", frame: rect(10, 40, 80, 28))
     var group: Fake { Fake("AXGroup", [Fake("AXButton", "Cancel"), save]) }

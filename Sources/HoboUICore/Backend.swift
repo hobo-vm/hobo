@@ -35,6 +35,9 @@ public protocol UIBackend {
     /// The element a click at `point` would reach, whichever app it's in.
     func element(at point: CGPoint) -> Element?
 
+    /// What has the keyboard focus in the app whose element is `root`; nil when nothing has.
+    func focusedElement(of root: Element) -> Element?
+
     /// Whether `element`, found over what a click was meant for, is the cover the system keeps
     /// over the desktop while it logs in, which goes by itself: `UIDriver` waits for it rather
     /// than fail the click.

@@ -306,3 +306,29 @@ public func path<E: AccessibleElement>(
         return [node]
     }
 }
+
+/// What `key` says had the keyboard focus: `focused`, the element the backend named
+/// (`UIBackend.focusedElement`), as its snapshot line with its ref. An element the app's tree
+/// doesn't list (a view that draws itself and is no accessibility element, as a terminal view may
+/// be) has no ref, so the line says so and names the nearest element around it that is listed.
+/// `lineage` is `focused`, its parent, and so on up to `app`; nil when `focused` is the app itself.
+public func focus<E: AccessibleElement>(
+    on lineage: [E], under app: E, same: (E, E) -> Bool, scale: PixelScale, refs: inout RefMap
+) -> (text: String, node: SnapshotNode)? {
+    guard let focused = lineage.first, !same(focused, app) else { return nil }
+    let listed = searchableElements(under: app)
+    func node(of element: E) -> SnapshotNode? {
+        listed.first { same($0.0, element) }.map { SnapshotNode(ref: refs.ref(for: $0.2), attributes: $0.1, scale: scale) }
+    }
+    if let node = node(of: focused) { return (AppSnapshot.line(node), node) }
+    var unlisted = SnapshotNode(ref: 0, attributes: focused.attributes(), scale: scale)
+    unlisted.ref = ""
+    let frame = unlisted.frame.map { " (\($0.x),\($0.y) \($0.width)×\($0.height))" } ?? ""
+    var around = ""
+    for ancestor in lineage.dropFirst() {
+        guard let node = node(of: ancestor) else { continue }
+        around = ", in " + AppSnapshot.line(node)
+        break
+    }
+    return ("an element the app doesn't list for accessibility" + frame + around, unlisted)
+}

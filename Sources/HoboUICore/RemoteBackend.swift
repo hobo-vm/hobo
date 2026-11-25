@@ -135,6 +135,12 @@ public final class RemoteBackend: UIBackend {
         try? element(call("at", self.point(point)))
     }
 
+    /// The deepest element that says it is focused: the last in a walk that lists a window before
+    /// what is in it.
+    public func focusedElement(of root: RemoteElement) -> RemoteElement? {
+        searchableElements(under: root).last { $0.1.focused }?.0
+    }
+
     public func coversWhileLoggingIn(_ element: RemoteElement) -> Bool { false }
 
     public func bringForward(_ element: RemoteElement, of app: RunningApp) {
