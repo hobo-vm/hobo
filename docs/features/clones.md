@@ -47,6 +47,7 @@ A clone is left stopped, and `clone` says how to boot it. For a throwaway copy t
 ```sh
 hobo start dev --ephemeral                    # clone, start, print the clone's name
 hobo start dev --ephemeral --idle-timeout 2h  # or 90s, 30m, off
+hobo start dev --ephemeral --wait-for-slot    # wait if two macOS VMs are already running
 ```
 
 An ephemeral VM is named `<vm>-<4 hex digits>`, and `hobo list` marks it `ephemeral`, with the time
@@ -57,6 +58,10 @@ it has left. It's deleted:
   hobo command on it except `list` resets the clock; plain SSH doesn't.
 
 A suspended ephemeral VM is kept, and `hobo discard` deletes it. Ephemeral VMs can't have snapshots.
+
+Apple lets a Mac run two macOS VMs at once, so a third `hobo start` fails, naming the two that are
+running. With `--wait-for-slot` it waits for one of them to stop instead, until you interrupt it,
+which suits test runs that share a Mac. It works without `--ephemeral` too.
 
 ## Keep one
 

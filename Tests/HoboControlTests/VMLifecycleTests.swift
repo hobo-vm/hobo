@@ -9,8 +9,10 @@ import Testing
 /// when the VM process answers, refuses, or is silent.
 @Suite struct VMLifecycleTests {
     /// Stands in for `launchctl`: one job, `dev`'s, whose process runs while `pid` is set.
-    /// `kill` ends the process unless `killFails`, and every call is recorded.
+    /// `kill` ends the process unless `killFails`, and every call is recorded. `status` is what
+    /// the job's last process exited with.
     final class FakeLaunchctl: Sendable {
+        let status: Mutex<Int32> = Mutex(0)
         let label: Mutex<String> = Mutex("")
         let pid: Mutex<Int32?> = Mutex(nil)
         let killFails: Mutex<Bool> = Mutex(false)
@@ -22,7 +24,7 @@ import Testing
                 switch arguments.first {
                 case "list":
                     let pid = self.pid.withLock { $0 }.map(String.init) ?? "-"
-                    return (0, "PID\tStatus\tLabel\n\(pid)\t0\t\(self.label.withLock { $0 })\n")
+                    return (0, "PID\tStatus\tLabel\n\(pid)\t\(self.status.withLock { $0 })\t\(self.label.withLock { $0 })\n")
                 case "kill":
                     if self.killFails.withLock({ $0 }) { return (1, "no such process") }
                     self.pid.withLock { $0 = nil }
@@ -486,6 +488,61 @@ import Testing
         try suspend()
         await #expect(throws: LifecycleError.unsigned("/bin/hobo")) { try await lifecycle.start("dev", cold: true) }
         #expect(isSuspended)
+    }
+
+    /// VZ's refusal for Apple's limit reaches `start` as the VM process's exit status, and is the
+    /// error the slot check gives, so `--wait-for-slot` waits on both. It names no VM here: the
+    /// VMs holding the slots are another app's.
+    @Test func aVMProcessRefusedForTheMacVMLimitIsTheLimitError() async throws {
+        defer { cleanUp() }
+        let job = store.job(for: "dev")
+        launchctl.status.withLock { $0 = VMLifecycle.macVMLimitExitStatus }
+        let refusal = await #expect(throws: LifecycleError.self) {
+            _ = try await lifecycle.waitUntilRunning("dev", job: job, timeout: .seconds(30), launchGrace: .zero)
+        }
+        #expect(refusal == .macVMLimit(running: []))
+        #expect(refusal?.description.contains("counting other apps' (VirtualBuddy, UTM, Parallels), and 2 are running: stopping one") == true)
+        #expect(LifecycleError.macVMLimit(running: ["one"]).description.contains("and 2 are running, one among them: ") == true)
+
+        // Any other exit is still reported with its status.
+        launchctl.status.withLock { $0 = 1 }
+        await #expect(throws: LifecycleError.exited("dev", 1, "")) {
+            _ = try await lifecycle.waitUntilRunning("dev", job: job, timeout: .seconds(30), launchGrace: .zero)
+        }
+    }
+
+    /// `start --wait-for-slot` tries again for as long as the limit refuses, says once who holds
+    /// the slots, and says again when that changes.
+    @Test func waitingForAMacSlotTriesUntilOneIsFree() async throws {
+        defer { cleanUp() }
+        let logged = Mutex<[String]>([])
+        let lifecycle = VMLifecycle(store: store, executable: URL(filePath: "/bin/hobo")) { line in logged.withLock { $0.append(line) } }
+        let refusals: Mutex<[[String]]> = Mutex([["one", "two"], ["one", "two"], ["one"], []])
+        let waits = Mutex<[Bool]>([])
+        let started = try await lifecycle.waitingForMacSlot(poll: .milliseconds(1), waiting: { now in waits.withLock { $0.append(now) } }) {
+            if let running = refusals.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) { throw LifecycleError.macVMLimit(running: running) }
+            return "dev-1234"
+        }
+        #expect(started == "dev-1234")
+        #expect(logged.withLock { $0 } == [
+            "Waiting for a macOS VM slot: one and two are running",
+            "Waiting for a macOS VM slot: VMs outside this store hold one",
+            "Waiting for a macOS VM slot: VMs outside this store hold them",
+        ])
+        #expect(waits.withLock { $0 } == [true, false, true, false, true, false, true, false])
+    }
+
+    /// Only the limit is waited on: a start that fails for anything else fails at once.
+    @Test func waitingForAMacSlotThrowsAnyOtherError() async throws {
+        defer { cleanUp() }
+        let tries = Mutex(0)
+        await #expect(throws: LifecycleError.unsigned("/bin/hobo")) {
+            try await lifecycle.waitingForMacSlot(poll: .milliseconds(1)) {
+                tries.withLock { $0 += 1 }
+                _ = try await lifecycle.start("dev")
+            }
+        }
+        #expect(tries.withLock { $0 } == 1)
     }
 
     @Test func suspendWaitsForTheSavedState() async throws {

@@ -6,6 +6,7 @@ import HoboControl
 import HoboCore
 import HoboUICore
 import HoboVM
+import Synchronization
 
 /// A synchronous entry point, because `_vm-run` must run AppKit's event loop from the top of the
 /// main thread: started from inside Swift's async main, the loop never services the main actor.
@@ -489,6 +490,9 @@ struct Start: OutputCommand {
     )
     var idleTimeout: IdleTimeout?
 
+    @Flag(help: "If the Mac is already running its \(VMLifecycle.macVMLimit) macOS VMs, wait for one to stop instead of failing. It waits until interrupted.")
+    var waitForSlot = false
+
     @Flag(help: #"Print progress as {"event":"log","message":…} lines, then {"event":"result","result":{"name":…,"outcome":…,"status":{"state":…,"pid":…,"ipAddress":…}}}. With --ephemeral, result.name is the clone's."#)
     var json = false
 
@@ -503,15 +507,22 @@ struct Start: OutputCommand {
         let interruptedMessage = ephemeral
             ? "left the ephemeral clone of \(self.name) booting (hobo list shows it; hobo stop deletes it)"
             : "left \(self.name) booting (hobo stop \(self.name) to stop it)"
+        // Between tries for a slot nothing is booting: a refused try leaves nothing behind.
+        let waitingForSlot = Mutex(false)
         let interrupt = signalSource(SIGINT) {
-            output.interrupted(interruptedMessage)
+            output.interrupted(waitingForSlot.withLock { $0 } ? "stopped waiting for a macOS VM slot; nothing was started" : interruptedMessage)
             Darwin.exit(130)
         }
         defer { interrupt.cancel() }
         let lifecycle = VMLifecycle(log: output.log)
-        let (name, result) = ephemeral
-            ? try await lifecycle.startEphemeral(from: self.name, gui: gui, shares: shares, idleTimeout: idleTimeout)
-            : (self.name, try await lifecycle.start(self.name, gui: gui, cold: cold, shares: shares, idleTimeout: idleTimeout))
+        let start = {
+            ephemeral
+                ? try await lifecycle.startEphemeral(from: self.name, gui: gui, shares: shares, idleTimeout: idleTimeout)
+                : (self.name, try await lifecycle.start(self.name, gui: gui, cold: cold, shares: shares, idleTimeout: idleTimeout))
+        }
+        let (name, result) = waitForSlot
+            ? try await lifecycle.waitingForMacSlot(waiting: { now in waitingForSlot.withLock { $0 = now } }, start)
+            : try await start()
         let text = switch result {
         case .started(let status): "\(name) is running\(Self.details(status))"
         case .resumed(let status): "\(name) resumed\(Self.details(status))"

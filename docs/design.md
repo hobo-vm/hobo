@@ -804,7 +804,13 @@ global VMs on 2026-11-01.
     leaked clone holds its slot until then, so `start` checks the slots first (`VMLifecycle.checkMacSlot`, 2026-11-16): with
     two of this store's macOS VMs running it fails naming them, before `--ephemeral` clones
     anything or launchd starts a process. VZ's limit also counts other stores' and other apps' VMs,
-    which hobo can't see, so its refusal in the VM process stays as the backstop. Decided
+    which hobo can't see, so its refusal in the VM process stays as the backstop. The VM process
+    exits with its own status for that refusal (`VMLifecycle.macVMLimitExitStatus`), so `start`
+    fails with the same error either way, and `start --wait-for-slot` (2026-11-25) tries again
+    every 5 seconds while that error is what it gets: sessions that share a Mac were wrapping
+    `start` in a loop that matched the error's text. It has no timeout, so the caller's own bounds
+    the wait, and no queue, so waiters aren't served in order: two that see the same free slot
+    both start, and the one VZ refuses goes back to waiting. Decided
     2026-11-04 (hobo-r86):
     - Only ephemeral VMs have one; normal VMs were kept on purpose, and aren't deleted anyway.
       `start --idle-timeout <d>` takes a whole number and a unit (`90s`, `30m`, `2h`) or `off`, and

@@ -107,13 +107,54 @@ public struct VMLifecycle: Sendable {
     /// before anything is made for it: the VM process would be refused too, but only once
     /// `start --ephemeral` had cloned the VM and launchd had started the process. The limit also
     /// counts other stores' VMs and other apps', which only VZ can see, so a start that passes
-    /// this can still be refused there (`GuestVMError.tooManyMacVMs`).
+    /// this can still be refused there (`GuestVMError.tooManyMacVMs`), which the VM process's exit
+    /// status tells `start` (`macVMLimitExitStatus`), so it throws the same error.
     public func checkMacSlot(for config: VMConfig) throws {
         guard config.os == .macOS else { return }
-        let running = store.list().filter {
+        let running = runningMacVMs()
+        if running.count >= Self.macVMLimit { throw LifecycleError.macVMLimit(running: running) }
+    }
+
+    /// The names of this store's running macOS VMs.
+    private func runningMacVMs() -> [String] {
+        store.list().filter {
             if case .running(let other, _) = $0.status { other.os == .macOS } else { false }
+        }.map(\.name)
+    }
+
+    /// What the VM process exits with when VZ refuses its macOS guest for Apple's limit
+    /// (`EX_TEMPFAIL`), which is how `start` tells that refusal from any other failed boot.
+    public static let macVMLimitExitStatus: Int32 = 75
+
+    /// How often `waitingForMacSlot` tries again.
+    public static let macSlotPoll: Duration = .seconds(5)
+
+    /// `hobo start --wait-for-slot`: runs `start`, and runs it again every `poll` for as long as
+    /// it is refused for want of a macOS VM slot (`LifecycleError.macVMLimit`), by `checkMacSlot`
+    /// or by VZ in the VM process; any other error is thrown. It waits until cancelled. Each try
+    /// is a whole start, so one refused by VZ has made and deleted an ephemeral clone, and the
+    /// next makes another. `waiting` is told when a wait begins (true) and when the next try does
+    /// (false): only during a try can anything have been started.
+    public func waitingForMacSlot<T>(
+        poll: Duration = VMLifecycle.macSlotPoll, waiting: (Bool) -> Void = { _ in }, _ start: () async throws -> T
+    ) async throws -> T {
+        var said: [String]?
+        while true {
+            do {
+                return try await start()
+            } catch LifecycleError.macVMLimit(let running) {
+                waiting(true)
+                if running != said {
+                    let holders = running.count >= Self.macVMLimit
+                        ? "\(running.joined(separator: " and ")) are running"
+                        : "VMs outside this store hold \(running.isEmpty ? "them" : "one")"
+                    log("Waiting for a macOS VM slot: \(holders)")
+                    said = running
+                }
+                try await Task.sleep(for: poll)
+                waiting(false)
+            }
         }
-        if running.count >= Self.macVMLimit { throw LifecycleError.macVMLimit(running: running.map(\.name)) }
     }
 
     /// The VM process's command line, as launchd runs it.
@@ -302,7 +343,9 @@ public struct VMLifecycle: Sendable {
     /// launchd can list the job before its process exists.
     static let launchGrace: Duration = .seconds(10)
 
-    private func waitUntilRunning(_ name: String, job: VMJob, timeout: Duration) async throws -> VMRunStatus {
+    func waitUntilRunning(
+        _ name: String, job: VMJob, timeout: Duration, launchGrace: Duration = VMLifecycle.launchGrace
+    ) async throws -> VMRunStatus {
         var lastDetail: String?
         var sawProcess = false
         let started = ContinuousClock.now
@@ -310,7 +353,8 @@ public struct VMLifecycle: Sendable {
             let entry = store.launchd.jobs()[job.label]
             if entry?.pid != nil {
                 sawProcess = true
-            } else if sawProcess || ContinuousClock.now - started > Self.launchGrace {
+            } else if sawProcess || ContinuousClock.now - started > launchGrace {
+                if entry?.lastExitStatus == Self.macVMLimitExitStatus { throw LifecycleError.macVMLimit(running: runningMacVMs()) }
                 throw LifecycleError.exited(name, entry?.lastExitStatus, Self.tail(of: job.log))
             }
             if case .status(let status)? = try? await ControlClient.send(.status, to: job.socket) {
@@ -383,8 +427,14 @@ public enum LifecycleError: Error, Equatable, CustomStringConvertible {
         case .idleTimeoutNeedsStop(let name):
             "\(name) is already running, and a run's idle timeout can't change (hobo set \(name) --keep keeps the VM instead)"
         case .macVMLimit(let running):
-            "Apple lets a Mac run at most \(VMLifecycle.macVMLimit) macOS VMs at once, and \(running.joined(separator: " and ")) are running: "
-                + "hobo stop one makes room"
+            // Fewer than the limit are this store's when it was VZ that refused: it also counts
+            // the VMs of other stores and other apps, which hobo can't see.
+            running.count >= VMLifecycle.macVMLimit
+                ? "Apple lets a Mac run at most \(VMLifecycle.macVMLimit) macOS VMs at once, and \(running.joined(separator: " and ")) are running: "
+                    + "hobo stop one makes room (hobo start --wait-for-slot waits for one)"
+                : "Apple lets a Mac run at most \(VMLifecycle.macVMLimit) macOS VMs at once, counting other apps' (VirtualBuddy, UTM, Parallels), "
+                    + "and \(VMLifecycle.macVMLimit) are running\(running.isEmpty ? "" : ", \(running.joined(separator: " and ")) among them"): "
+                    + "stopping one makes room (hobo start --wait-for-slot waits for one)"
         }
     }
 }

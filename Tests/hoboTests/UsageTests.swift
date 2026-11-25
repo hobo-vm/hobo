@@ -152,6 +152,14 @@ struct InitOptionTests {
     }
 }
 
+struct WaitForSlotFlagTests {
+    @Test func startWaitsForASlotOnlyWhenAsked() throws {
+        #expect(try Start.parse(["dev", "--ephemeral"]).waitForSlot == false)
+        #expect(try Start.parse(["dev", "--ephemeral", "--wait-for-slot"]).waitForSlot)
+        #expect(try Start.parse(["dev", "--wait-for-slot"]).waitForSlot)
+    }
+}
+
 struct IdleTimeoutOptionTests {
     /// A typo mustn't reach the VM process, whose missing option would mean the standard timeout.
     @Test func startRefusesATypo() throws {

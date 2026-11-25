@@ -68,6 +68,9 @@ public final class VMRunner {
         Self.current = self
         do {
             try await boot()
+        } catch GuestVMError.tooManyMacVMs {
+            log("error: \(GuestVMError.tooManyMacVMs)")
+            finish(VMLifecycle.macVMLimitExitStatus)
         } catch {
             log("error: \(error)")
             finish(1)
@@ -148,6 +151,9 @@ public final class VMRunner {
         log("Resuming \(name) from its saved state")
         do {
             try await guest.restoreState(from: directory.appending(path: SavedState.stateFile))
+        } catch GuestVMError.tooManyMacVMs {
+            // Not the saved state's fault, and `start` knows this refusal by its own exit status.
+            throw GuestVMError.tooManyMacVMs
         } catch {
             throw LifecycleError.cantResume(name, String(describing: error))
         }
@@ -577,7 +583,9 @@ public final class VMRunner {
     private func finish(_ code: Int32) -> Never {
         server?.close()
         // config.json is read again here, since `hobo set --keep` may have changed it meanwhile.
-        if let bundleName, store.removeIfEphemeral(bundleName, keepLog: code != 0) { log("Deleted the ephemeral VM \(bundleName)") }
+        // A clone refused for Apple's limit leaves no log: `start` reports that refusal itself, and
+        // `--wait-for-slot` can make a clone every few seconds.
+        if let bundleName, store.removeIfEphemeral(bundleName, keepLog: code != 0 && code != VMLifecycle.macVMLimitExitStatus) { log("Deleted the ephemeral VM \(bundleName)") }
         log("Exiting (\(code))")
         exit(code)
     }
