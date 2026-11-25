@@ -420,6 +420,16 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
         #expect(try #require(refs.locator(for: 1)).resolve(from: app)?.a == pane.a)
     }
 
+    /// The element around it is the nearest one the app lists, which isn't always its parent.
+    @Test func anUnlistedElementInsideAnotherIsPlacedInTheNearestListedOne() throws {
+        var refs = RefMap()
+        let scroller = Fake("AXUnknown", frame: rect(200, 25, 600, 300))
+        let focus = try #require(said([terminal, scroller, pane, window, app], refs: &refs))
+        #expect(focus.text == #"an element the app doesn't list for accessibility (200,25 600×600), in group "Session" [e1] (200,25 600×600)"#)
+        // Nothing the app lists is around this one, so there is nothing to place it in.
+        #expect(said([terminal, scroller], refs: &refs)?.text == "an element the app doesn't list for accessibility (200,25 600×600)")
+    }
+
     @Test func theAppItselfIsNothing() {
         var refs = RefMap()
         #expect(said([app], refs: &refs) == nil)
