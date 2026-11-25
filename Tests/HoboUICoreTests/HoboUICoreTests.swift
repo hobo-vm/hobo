@@ -346,6 +346,18 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
         #expect(inMenu.map(\.2.description) == ["window:Main[0]/menu[0]/menuitem:Remove[0]"])
     }
 
+    // `click --role`: an element that shows no text is found by its role alone, and so is one
+    // inside another of the role.
+    @Test func withNoTextEveryElementOfTheRoleMatches() {
+        func ofRole(_ role: String, under root: Fake) -> [String] {
+            elements(showing: nil, role: role, under: root).map(\.2.description)
+        }
+        #expect(ofRole("button", under: app).count == 3)
+        #expect(ofRole("menuitem", under: app) == ["window:Main[0]/menu[0]/menuitem:Remove[0]"])
+        let nested = Fake("AXApplication", [Fake("AXWindow", "Main", [Fake("AXGroup", "Outer", [Fake("AXGroup", "Inner")])])])
+        #expect(ofRole("group", under: nested).count == 2)
+    }
+
     @Test func aCheckboxStateIsNotTextItShows() {
         #expect(found("1") == ["window:Main[0]/text[0]"])
     }
@@ -507,6 +519,7 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
         #expect(try HoboUI.parseAsRoot(["click", "e12", "--mods", "cmd,shift"]) is HoboUI.Click)
         #expect(try HoboUI.parseAsRoot(["click", "--text", "Remove", "--role", "menuitem", "--press"]) is HoboUI.Click)
         #expect(try HoboUI.parseAsRoot(["click", "--text", "IMG_0001", "--contains"]) is HoboUI.Click)
+        #expect((try HoboUI.parseAsRoot(["click", "--role", "segment", "--in", "e16"]) as? HoboUI.Click)?.role == "segment")
         #expect((try HoboUI.parseAsRoot(["click", "--text", "IMG_0001.jpg", "--in", "e30"]) as? HoboUI.Click)?.in == "e30")
         #expect(try HoboUI.parseAsRoot(["hover", "e12", "--app", "Photos"]) is HoboUI.Hover)
         #expect((try HoboUI.parseAsRoot(["hover", "840,412"]) as? HoboUI.Hover)?.at == "840,412")
@@ -524,7 +537,7 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
 
     @Test(arguments: [
         ["click", "nowhere"], ["hover"], ["hover", "nowhere"], ["hover", "e1", "e2"], ["click", "1,2", "--press"], ["at", "e12"], ["at"], ["click"], ["click", "e1", "--text", "OK"], ["click", "e1", "--role", "button"], ["click", "e1", "--contains"], ["click", "e1", "--in", "e2"], ["click", "--text", "OK", "--in", "list"],
-        ["click", "--text", ""], ["wait", "--text", ""], ["scroll", "e5"], ["wait"], ["wait", "--ref", "e1", "--text", "x"],
+        ["click", "--text", ""], ["click", "--role", ""], ["click", "--role", "button", "--contains"], ["click", "--role", "button", "--in", "list"], ["wait", "--text", ""], ["scroll", "e5"], ["wait"], ["wait", "--ref", "e1", "--text", "x"],
         ["wait", "--app", "X", "--role", "button"], ["wait", "--ref", "e1", "--role", "button"],
         ["key", "cmd+blah"], ["choose", "Pictures/a.png"], ["snapshot", "--depth", "0"], ["snapshot", "--role", "button", "--depth", "2"], ["menu", " > "],
         ["wait", "--app", "X", "--timeout", "0"], ["wait", "--app", "X", "--timeout", "nan"], ["wait", "--app", "X", "--timeout", "inf"],
@@ -568,12 +581,12 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
         #expect(HoboUI.refOptionHint(for: ["click", "e47"]) == nil)
     }
 
-    // `at` answers for whichever app is at the point, and says so of an --app.
-    @Test func hintsThatAtTakesNoApp() {
-        #expect(HoboUI.atAppHint(for: ["at", "840,412", "--app", "Candela"])?.hasPrefix("at takes no --app") == true)
-        #expect(HoboUI.atAppHint(for: ["at", "--app=Candela", "840,412"]) != nil)
-        #expect(HoboUI.atAppHint(for: ["at", "840,412", "--jsno"]) == nil)
-        #expect(HoboUI.atAppHint(for: ["click", "840,412", "--app", "Candela", "--bogus"]) == nil)
+    // `at` answers for whichever app is at the point, and takes the --app a wrapper gives every command.
+    @Test(arguments: [["at", "840,412", "--app", "Candela"], ["at", "--app=Candela", "840,412", "--json"]])
+    func atTakesAnAppItDoesNotUse(_ arguments: [String]) throws {
+        let at = try #require(try HoboUI.parseAsRoot(arguments) as? HoboUI.At)
+        #expect(at.point == "840,412")
+        #expect(at.app == "Candela")
     }
 
     @Test(arguments: [["click", "840", "412"], ["hover", "840", "412"], ["drag", "840", "412", "e2"]])
@@ -1088,6 +1101,19 @@ final class TreeGuest: UITransport {
             try driver.run(try HoboUI.parseAsRoot(["click", "--text", "Open", "--in", "e3", "--press"]))
         } throws: { error in
             String(describing: error).contains("no element in e3 in Text Editor shows exactly")
+        }
+        // By role alone: the one element of the role, or a failure listing them.
+        #expect {
+            try driver.run(try HoboUI.parseAsRoot(["click", "--role", "button", "--press"]))
+        } throws: { error in
+            String(describing: error).contains("2 button elements in Text Editor; click one by its ref, as in click e2, or narrow with --text or --in <ref>")
+        }
+        let byRole = try driver.run(try HoboUI.parseAsRoot(["click", "--role", "button", "--in", "e3", "--press"]))
+        #expect(byRole.text.hasPrefix(#"pressed button "Save" [e4]"#))
+        #expect {
+            try driver.run(try HoboUI.parseAsRoot(["click", "--role", "segment", "--in", "e3"]))
+        } throws: { error in
+            String(describing: error).contains("no segment element in e3 in Text Editor; the roles there are button")
         }
     }
 

@@ -67,10 +67,14 @@ public struct HoboUI: ParsableCommand {
             discussion: """
                 For a point read off a screenshot: the element a click there would reach, whichever app it's in, \
                 as snapshot lines from its window down, each with its ref. An open menu the point isn't in is named, \
-                since a click there would go to closing it.
+                since a click there would go to closing it. --app is taken as every other command takes it, and \
+                changes nothing: the first line names the app the element is in.
                 """
         )
         @Argument(help: ArgumentHelp("A point in pixels.", valueName: "x,y")) public var point: String
+        /// Taken so that a wrapper that gives every command its --app can call `at`, and not used:
+        /// a point is in one app, as it is to `click <x,y> --app`.
+        @Option(help: ArgumentHelp("Taken and not used: at answers for whichever app is at the point.", valueName: "app")) public var app: String?
         @Flag(help: "Print the result as JSON.") public var json = false
         public init() {}
 
@@ -90,15 +94,17 @@ public struct HoboUI: ParsableCommand {
                 --text clicks the one element showing exactly that text, e.g. click --text Remove --role menuitem, \
                 and fails listing them if several do; with --contains, the one showing it as part of its text, \
                 for a label that carries more, such as a photo cell's capture time. --in <ref> looks only inside that \
-                element, such as the list when an inspector shows the same name. --press performs the element's default action instead (AXPress, AT-SPI's first action, UI Automation's Invoke), with no mouse.
+                element, such as the list when an inspector shows the same name. --role without --text clicks the one \
+                element of that role, for one that shows no text: click --role segment opens the menu of a macOS split \
+                button, which is a combobox holding its button and the arrow beside it, a segment. --press performs the element's default action instead (AXPress, AT-SPI's first action, UI Automation's Invoke), with no mouse.
                 """
         )
         @OptionGroup public var target: AppOption
         @Argument(help: ArgumentHelp("A ref (e12) or a point in pixels (840,412).", valueName: "ref|x,y")) public var at: String?
         @Option(help: ArgumentHelp("Click the element whose title, value or label is exactly this, instead of a ref.", valueName: "text")) public var text: String?
-        @Option(help: ArgumentHelp("With --text, only elements of this role as snapshot shows it, e.g. button.", valueName: "role")) public var role: String?
+        @Option(help: ArgumentHelp("Only elements of this role as snapshot shows it, e.g. button: with --text, or alone for the one element of the role.", valueName: "role")) public var role: String?
         @Flag(help: "With --text, match elements showing it as part of their text, not all of it.") public var contains = false
-        @Option(name: .customLong("in"), help: ArgumentHelp("With --text, only elements inside this one.", valueName: "ref")) public var `in`: String?
+        @Option(name: .customLong("in"), help: ArgumentHelp("With --text or --role, only elements inside this one.", valueName: "ref")) public var `in`: String?
         @Option(help: ArgumentHelp("Modifiers held down: cmd, shift, opt, ctrl.", valueName: "cmd,shift")) public var mods: String?
         @Flag(help: "Right-click.") public var right = false
         @Flag(help: "Double-click.") public var double = false
@@ -107,14 +113,18 @@ public struct HoboUI: ParsableCommand {
 
         public func validate() throws {
             switch (at, text) {
-            case (nil, nil): throw ValidationError("give a ref, a point or --text")
+            case (nil, nil):
+                guard let role else { throw ValidationError("give a ref, a point, --text or --role") }
+                if role.isEmpty { throw ValidationError("--role needs a role such as button") }
+                if contains { throw ValidationError("--contains goes with --text") }
+                if let scope = self.in, RefMap.parse(scope) == nil { throw ValidationError("--in takes a ref such as e12") }
             case (.some, .some): throw ValidationError("give a ref or point, or --text, not both")
             case (nil, let text?):
                 if text.isEmpty { throw ValidationError("--text needs some text") }
                 if let scope = self.in, RefMap.parse(scope) == nil { throw ValidationError("--in takes a ref such as e12") }
             case (let at?, nil):
-                if role != nil { throw ValidationError("--role goes with --text") }
-                if self.in != nil { throw ValidationError("--in goes with --text") }
+                if role != nil { throw ValidationError("give a ref or point, or --role, not both") }
+                if self.in != nil { throw ValidationError("--in goes with --text or --role") }
                 if contains { throw ValidationError("--contains goes with --text") }
                 let point = try parsePoint(at)
                 if press && point != nil { throw ValidationError("--press needs a ref or --text, not a point") }
@@ -216,12 +226,6 @@ public struct HoboUI: ParsableCommand {
             ?? arguments.dropFirst(index + 1).first
         let ref = given.flatMap { RefMap.parse($0) != nil ? $0 : nil } ?? "e12"
         return "a ref is an argument, not an option: \(command) \(ref)"
-    }
-
-    /// What an `at` given `--app` got wrong: it answers for whichever app is at the point.
-    public static func atAppHint(for arguments: [String]) -> String? {
-        guard arguments.first == At._commandName, arguments.contains(where: { $0 == "--app" || $0.hasPrefix("--app=") }) else { return nil }
-        return "at takes no --app: it shows what's at the point, whichever app that's in"
     }
 
     /// The direction and any `=lines` of an argument like `--down` or `--down=10`.
