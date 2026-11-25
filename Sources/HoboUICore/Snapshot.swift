@@ -234,16 +234,19 @@ public func menuBarShows<E: AccessibleElement>(_ text: String, partial: Bool = f
 /// those a snapshot shows with that role, and `include` those it accepts (`click --in`: inside an
 /// element), before either rule below is applied. Of an element and one inside it that both match
 /// (a cell and its text), only the outer; of matches with the same role in the same frame (a menu
-/// item AppKit reports twice), only the first, since a click there reaches either.
+/// item AppKit reports twice), only the first, since a click there reaches either. With no `text`
+/// (`click --role segment`, for an element that shows none) every element of the role matches, one
+/// inside another too: a menu item of a submenu is no second look at the item that opens it.
 public func elements<E: AccessibleElement>(
-    showing text: String, partial: Bool = false, role: String?, under root: E,
+    showing text: String?, partial: Bool = false, role: String?, under root: E,
     where include: (E) -> Bool = { _ in true }
 ) -> [(E, ElementAttributes, Locator)] {
     var found: [(E, ElementAttributes, Locator)] = []
     for (element, attributes, locator) in searchableElements(under: root) {
-        guard attributes.hasShownRole(role), partial ? attributes.contains(text) : attributes.shows(text), include(element) else { continue }
+        let showsIt = text.map { partial ? attributes.contains($0) : attributes.shows($0) } ?? true
+        guard attributes.hasShownRole(role), showsIt, include(element) else { continue }
         // Depth first, so an element's ancestors come before it.
-        let isInsideAMatch = found.contains { locator.steps.starts(with: $0.2.steps) }
+        let isInsideAMatch = text != nil && found.contains { locator.steps.starts(with: $0.2.steps) }
         let isAMatchAgain = attributes.frame.map { frame in
             !frame.isEmpty && found.contains { $0.1.role == attributes.role && $0.1.frame == frame }
         } ?? false

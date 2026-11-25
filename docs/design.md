@@ -745,7 +745,12 @@ global VMs on 2026-11-01.
         through) at a point no menu is under (by AX hit-testing: a menu window's bounds take in
         about 75 px of shadow) still happens, but its message says the menu likely swallowed it.
         `click --press` and `menu` use AXPress; `menu` refuses a disabled item and lists a menu's
-        items with shortcuts in `key`'s syntax.
+        items with shortcuts in `key`'s syntax. `click --role` with no `--text` (2026-11-25) clicks
+        the one element of a role, for one that shows no text. A SwiftUI `Menu` with a primary
+        action is an AXPopUpButton, which AppKit names on some launches and not on others, holding
+        the button and an unnamed AXMenuButton (a `segment`) that opens the menu: a click or
+        AXPress on the pop-up button or the button runs the primary action, so an agent with
+        nothing to find the arrow by clicked a point worked out from the button's frame.
       - `at <x,y>` (2026-11-11) prints what a click at a point would reach: the hit-tested element
         and the elements it's in, from its window down, as snapshot lines with refs, in whichever
         app owns it, plus a menu open elsewhere. Agents read points off screenshots and guessed what

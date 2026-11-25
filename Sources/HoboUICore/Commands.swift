@@ -94,15 +94,17 @@ public struct HoboUI: ParsableCommand {
                 --text clicks the one element showing exactly that text, e.g. click --text Remove --role menuitem, \
                 and fails listing them if several do; with --contains, the one showing it as part of its text, \
                 for a label that carries more, such as a photo cell's capture time. --in <ref> looks only inside that \
-                element, such as the list when an inspector shows the same name. --press performs the element's default action instead (AXPress, AT-SPI's first action, UI Automation's Invoke), with no mouse.
+                element, such as the list when an inspector shows the same name. --role without --text clicks the one \
+                element of that role, for one that shows no text: click --role segment opens the menu of a macOS split \
+                button, which is a combobox holding its button and the arrow beside it, a segment. --press performs the element's default action instead (AXPress, AT-SPI's first action, UI Automation's Invoke), with no mouse.
                 """
         )
         @OptionGroup public var target: AppOption
         @Argument(help: ArgumentHelp("A ref (e12) or a point in pixels (840,412).", valueName: "ref|x,y")) public var at: String?
         @Option(help: ArgumentHelp("Click the element whose title, value or label is exactly this, instead of a ref.", valueName: "text")) public var text: String?
-        @Option(help: ArgumentHelp("With --text, only elements of this role as snapshot shows it, e.g. button.", valueName: "role")) public var role: String?
+        @Option(help: ArgumentHelp("Only elements of this role as snapshot shows it, e.g. button: with --text, or alone for the one element of the role.", valueName: "role")) public var role: String?
         @Flag(help: "With --text, match elements showing it as part of their text, not all of it.") public var contains = false
-        @Option(name: .customLong("in"), help: ArgumentHelp("With --text, only elements inside this one.", valueName: "ref")) public var `in`: String?
+        @Option(name: .customLong("in"), help: ArgumentHelp("With --text or --role, only elements inside this one.", valueName: "ref")) public var `in`: String?
         @Option(help: ArgumentHelp("Modifiers held down: cmd, shift, opt, ctrl.", valueName: "cmd,shift")) public var mods: String?
         @Flag(help: "Right-click.") public var right = false
         @Flag(help: "Double-click.") public var double = false
@@ -111,14 +113,18 @@ public struct HoboUI: ParsableCommand {
 
         public func validate() throws {
             switch (at, text) {
-            case (nil, nil): throw ValidationError("give a ref, a point or --text")
+            case (nil, nil):
+                guard let role else { throw ValidationError("give a ref, a point, --text or --role") }
+                if role.isEmpty { throw ValidationError("--role needs a role such as button") }
+                if contains { throw ValidationError("--contains goes with --text") }
+                if let scope = self.in, RefMap.parse(scope) == nil { throw ValidationError("--in takes a ref such as e12") }
             case (.some, .some): throw ValidationError("give a ref or point, or --text, not both")
             case (nil, let text?):
                 if text.isEmpty { throw ValidationError("--text needs some text") }
                 if let scope = self.in, RefMap.parse(scope) == nil { throw ValidationError("--in takes a ref such as e12") }
             case (let at?, nil):
-                if role != nil { throw ValidationError("--role goes with --text") }
-                if self.in != nil { throw ValidationError("--in goes with --text") }
+                if role != nil { throw ValidationError("give a ref or point, or --role, not both") }
+                if self.in != nil { throw ValidationError("--in goes with --text or --role") }
                 if contains { throw ValidationError("--contains goes with --text") }
                 let point = try parsePoint(at)
                 if press && point != nil { throw ValidationError("--press needs a ref or --text, not a point") }

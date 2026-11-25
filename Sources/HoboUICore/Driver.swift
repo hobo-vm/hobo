@@ -64,10 +64,10 @@ public struct UIDriver<Backend: UIBackend> {
         return element
     }
 
-    /// The ref of the one element showing `text` (`click --text`), inside the element `scope` names
-    /// if given (`--in`), failing with the candidates when there are several: picking one would be
-    /// a guess.
-    func ref(showing text: String, partial: Bool, role: String?, in scope: Int?, app spec: String?) throws -> Int {
+    /// The ref of the one element showing `text` (`click --text`), or with no text the one element
+    /// of `role` (`click --role`), inside the element `scope` names if given (`--in`), failing with
+    /// the candidates when there are several: picking one would be a guess.
+    func ref(showing text: String?, partial: Bool, role: String?, in scope: Int?, app spec: String?) throws -> Int {
         let app = try app(spec)
         let container = try scope.map { try element($0, in: app) }
         let matches = elements(showing: text, partial: partial, role: role, under: app.root) { match in
@@ -82,7 +82,7 @@ public struct UIDriver<Backend: UIBackend> {
         guard let first = nodes.first, let ref = RefMap.parse(first.ref) else {
             let how = partial ? "shows" : "shows exactly"
             let hint = partial ? "" : ", or --contains to match part of its text"
-            if scope == nil, menuBarShows(text, partial: partial, under: app.root) {
+            if let text, scope == nil, menuBarShows(text, partial: partial, under: app.root) {
                 throw UIError.failed(
                     "no \(kind) in \(app.identity.name)'s windows \(how) \(AppSnapshot.quoted(text)), but its menu bar does, which click --text and snapshot leave out: menu \"File\" lists a menu's items and menu \"File > Save\" chooses one"
                 )
@@ -91,7 +91,8 @@ public struct UIDriver<Backend: UIBackend> {
             // Walked down from the scope: asking each element of the app for its parents is a call to the guest apiece.
             let searched = try (scope.map { allElements(under: try element($0, in: app), locator: try locator($0, in: app)) }
                 ?? searchableElements(under: app.root)).map(\.1)
-            if let role, !searched.contains(where: { $0.hasShownRole(role) }) {
+            // With no text, a role that found nothing is one nothing there has.
+            guard let text, role.map({ role in searched.contains { $0.hasShownRole(role) } }) ?? true else {
                 throw UIError.failed("no \(kind) in \(place)\(rolesHint(searched))")
             }
             throw UIError.failed("no \(kind) in \(place) \(how) \(AppSnapshot.quoted(text)); take a snapshot to see what's there\(hint)")
@@ -100,9 +101,12 @@ public struct UIDriver<Backend: UIBackend> {
             let listed = 10
             let lines = nodes.prefix(listed).map { "\n  " + AppSnapshot.line($0) }.joined()
             let rest = nodes.count > listed ? "\n  … \(nodes.count - listed) more" : ""
-            let narrow = [role == nil ? "--role" : nil, scope == nil ? "--in <ref> (inside that element)" : nil].compactMap { $0 }
+            let narrow = [
+                role == nil ? "--role" : nil, text == nil ? "--text" : nil, scope == nil ? "--in <ref> (inside that element)" : nil,
+            ].compactMap { $0 }
             let advice = "click one by its ref, as in click \(first.ref)" + (narrow.isEmpty ? "" : ", or narrow with \(narrow.joined(separator: " or "))")
-            throw UIError.failed("\(nodes.count) \(kind)s in \(place) show \(AppSnapshot.quoted(text)); \(advice):\(lines)\(rest)")
+            let found = text.map { "\(nodes.count) \(kind)s in \(place) show \(AppSnapshot.quoted($0))" } ?? "\(nodes.count) \(kind)s in \(place)"
+            throw UIError.failed("\(found); \(advice):\(lines)\(rest)")
         }
         return ref
     }
@@ -325,10 +329,10 @@ public struct UIDriver<Backend: UIBackend> {
 
     func click(_ c: HoboUI.Click) throws -> Outcome {
         let target: UITarget
-        if let text = c.text {
-            target = .ref(try ref(showing: text, partial: c.contains, role: c.role, in: c.in.flatMap(RefMap.parse), app: c.target.app))
+        if c.text != nil || c.role != nil {
+            target = .ref(try ref(showing: c.text, partial: c.contains, role: c.role, in: c.in.flatMap(RefMap.parse), app: c.target.app))
         } else {
-            // Validation leaves one of --text and the ref or point.
+            // Validation leaves --text or --role, or the ref or point.
             target = try UITarget(parsing: c.at ?? "")
         }
         if c.press, case .ref(let ref) = target {
