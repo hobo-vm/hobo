@@ -67,10 +67,14 @@ public struct HoboUI: ParsableCommand {
             discussion: """
                 For a point read off a screenshot: the element a click there would reach, whichever app it's in, \
                 as snapshot lines from its window down, each with its ref. An open menu the point isn't in is named, \
-                since a click there would go to closing it.
+                since a click there would go to closing it. --app is taken as every other command takes it, and \
+                changes nothing: the first line names the app the element is in.
                 """
         )
         @Argument(help: ArgumentHelp("A point in pixels.", valueName: "x,y")) public var point: String
+        /// Taken so that a wrapper that gives every command its --app can call `at`, and not used:
+        /// a point is in one app, as it is to `click <x,y> --app`.
+        @Option(help: ArgumentHelp("Taken and not used: at answers for whichever app is at the point.", valueName: "app")) public var app: String?
         @Flag(help: "Print the result as JSON.") public var json = false
         public init() {}
 
@@ -199,12 +203,6 @@ public struct HoboUI: ParsableCommand {
             ?? arguments.dropFirst(index + 1).first
         let ref = given.flatMap { RefMap.parse($0) != nil ? $0 : nil } ?? "e12"
         return "a ref is an argument, not an option: \(command) \(ref)"
-    }
-
-    /// What an `at` given `--app` got wrong: it answers for whichever app is at the point.
-    public static func atAppHint(for arguments: [String]) -> String? {
-        guard arguments.first == At._commandName, arguments.contains(where: { $0 == "--app" || $0.hasPrefix("--app=") }) else { return nil }
-        return "at takes no --app: it shows what's at the point, whichever app that's in"
     }
 
     /// The direction and any `=lines` of an argument like `--down` or `--down=10`.

@@ -565,12 +565,12 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
         #expect(HoboUI.refOptionHint(for: ["click", "e47"]) == nil)
     }
 
-    // `at` answers for whichever app is at the point, and says so of an --app.
-    @Test func hintsThatAtTakesNoApp() {
-        #expect(HoboUI.atAppHint(for: ["at", "840,412", "--app", "Candela"])?.hasPrefix("at takes no --app") == true)
-        #expect(HoboUI.atAppHint(for: ["at", "--app=Candela", "840,412"]) != nil)
-        #expect(HoboUI.atAppHint(for: ["at", "840,412", "--jsno"]) == nil)
-        #expect(HoboUI.atAppHint(for: ["click", "840,412", "--app", "Candela", "--bogus"]) == nil)
+    // `at` answers for whichever app is at the point, and takes the --app a wrapper gives every command.
+    @Test(arguments: [["at", "840,412", "--app", "Candela"], ["at", "--app=Candela", "840,412", "--json"]])
+    func atTakesAnAppItDoesNotUse(_ arguments: [String]) throws {
+        let at = try #require(try HoboUI.parseAsRoot(arguments) as? HoboUI.At)
+        #expect(at.point == "840,412")
+        #expect(at.app == "Candela")
     }
 
     @Test(arguments: [["click", "840", "412"], ["drag", "840", "412", "e2"]])
