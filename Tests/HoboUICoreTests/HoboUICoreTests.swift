@@ -400,7 +400,7 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
     var app: Fake { Fake("AXApplication", "Demo", [window]) }
 
     func said(_ lineage: [Fake], refs: inout RefMap) -> (text: String, node: SnapshotNode)? {
-        focus(on: lineage, under: app, same: { $0.a == $1.a }, scale: PixelScale(1), refs: &refs)
+        focusDescription(of: lineage, under: app, same: { $0.a == $1.a }, scale: PixelScale(1), refs: &refs)
     }
 
     @Test func aListedElementIsItsSnapshotLineWithARefThatResolves() throws {

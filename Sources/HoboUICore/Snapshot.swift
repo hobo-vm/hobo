@@ -312,8 +312,8 @@ public func path<E: AccessibleElement>(
 /// doesn't list (a view that draws itself and is no accessibility element, as a terminal view may
 /// be) has no ref, so the line says so and names the nearest element around it that is listed.
 /// `lineage` is `focused`, its parent, and so on up to `app`; nil when `focused` is the app itself.
-public func focus<E: AccessibleElement>(
-    on lineage: [E], under app: E, same: (E, E) -> Bool, scale: PixelScale, refs: inout RefMap
+public func focusDescription<E: AccessibleElement>(
+    of lineage: [E], under app: E, same: (E, E) -> Bool, scale: PixelScale, refs: inout RefMap
 ) -> (text: String, node: SnapshotNode)? {
     guard let focused = lineage.first, !same(focused, app) else { return nil }
     let listed = searchableElements(under: app)

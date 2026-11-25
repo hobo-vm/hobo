@@ -485,7 +485,7 @@ public struct UIDriver<Backend: UIBackend> {
     func focusedElement() -> (text: String, node: SnapshotNode)? {
         guard let app = try? app(nil), let focused = backend.focusedElement(of: app.root) else { return nil }
         return try? store.update(app.identity.storeKey) { refs in
-            focus(on: lineage(focused), under: app.root, same: backend.same, scale: scale, refs: &refs)
+            focusDescription(of: lineage(focused), under: app.root, same: backend.same, scale: scale, refs: &refs)
         }
     }
 
