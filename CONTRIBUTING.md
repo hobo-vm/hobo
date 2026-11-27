@@ -66,11 +66,14 @@ No file states the version: a build takes it from the checkout's tags (`git desc
 `scripts/version.sh`), so `hobo --version` prints `0.2.0` when built at `v0.2.0` and
 `0.2.0-3-g1a2b3c4` three commits later.
 
-`scripts/release.sh` tags `HEAD` locally and runs `make test`, `make integration-test` (so it
-needs the kept VMs) and `make release-test`. It then shows what it would publish and asks. If you
-say no, or anything failed, the tag is deleted and nothing has left your machine. If you say yes,
-it pushes the tag, creates the GitHub release, commits the formula to the tap, and pushes `main`
-last. It then installs the release as a user would, with `brew install hobo-vm/tap/hobo` in place
+`scripts/release.sh` first refuses while a closed issue has neither a changelog entry nor a skip
+line (see [Changelog](#changelog)). It then makes `ChangeLog.md`'s Unreleased section the
+version's, commits that, tags the commit locally and runs `make test`, `make integration-test` (so
+it needs the kept VMs) and `make release-test`. It then shows what it would publish and asks. If
+you say no, or anything failed, the tag and the commit are deleted, `ChangeLog.md` is as it was,
+and nothing has left your machine. If you say yes, it pushes the tag, creates the GitHub release
+with the version's changelog section as its notes, commits the formula to the tap, and pushes
+`main` last. It then installs the release as a user would, with `brew install hobo-vm/tap/hobo` in place
 of any hobo Homebrew had, and checks that its `hobo --version` prints the new version.
 
 `make release-test` is the part to run when you change the packaging. It writes the tarball and
@@ -103,6 +106,22 @@ Each feature has a page in `docs/features/`, and README.md's feature tour is gen
 When a change alters what a user sees, update that feature's page and run `make readme`;
 `make test` fails while the README is stale. `make site-preview` serves the docs site,
 [hobo.gsquared.app](https://hobo.gsquared.app/), with live reload.
+
+## Changelog
+
+`ChangeLog.md` says what each release changed for the people who use hobo. Every issue adds one
+plain line to it, in the branch that does the issue: at the end of the `### Added`, `### Changed`
+or `### Fixed` list under `## Unreleased`, ending in the issue's number in parentheses, e.g.
+"- `hobo start --wait-for-slot` waits for a macOS VM slot (#16)". An issue that changes nothing a
+user would notice gets a line in `ChangeLog-skip` instead: its number, then why.
+
+Both files merge with `merge=union` (`.gitattributes`), so branches that each add a line never
+conflict. Add lines, and never reorder or reword what is there.
+
+`scripts/changelog.sh check` lists the closed issues with neither, and `make release` refuses
+while there is one. `scripts/changelog.sh notes VERSION` prints a version's section. The script
+and its test (`Tests/release/changelog-test.sh`, run by `make test`) are shared with other
+projects and name nothing of hobo's.
 
 ## Issues
 

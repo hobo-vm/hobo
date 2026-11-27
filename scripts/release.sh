@@ -2,13 +2,16 @@
 # Cut a release. Run via `make release [VERSION=x.y.z]`; VERSION defaults to the next minor after
 # the latest v* tag, or 0.1.0 when there is none.
 #
-# Tags HEAD v<version>, which is what gives the build its version (scripts/version.sh), then runs
-# the unit tests, the integration tests, and a Homebrew install of the formula from the local
-# tarball (`make release-test`). If any of that fails, or you answer no at the prompt, the tag is
-# deleted and nothing has left this machine.
+# Refuses while a closed issue has neither an entry in ChangeLog.md nor a line in ChangeLog-skip
+# (scripts/changelog.sh check). Then ChangeLog.md's Unreleased section becomes the version's, in a
+# commit of its own, and that commit is tagged v<version>, which is what gives the build its
+# version (scripts/version.sh). Then it runs the unit tests, the integration tests, and a Homebrew
+# install of the formula from the local tarball (`make release-test`). If any of that fails, or you
+# answer no at the prompt, the tag and the commit are deleted, ChangeLog.md is as it was, and
+# nothing has left this machine.
 #
 # After you confirm, it publishes, in this order: the v<version> tag, a GitHub release with the
-# tarball, the formula in the tap, and last `main`, so that docs on main that tell people to
+# tarball and the version's section of ChangeLog.md as its notes, the formula in the tap, and last `main`, so that docs on main that tell people to
 # `brew install` go live only once that works. It then installs the release as a user would
 # (`brew install hobo-vm/tap/hobo`, replacing any hobo Homebrew had) and checks that its
 # `hobo --version` prints the version.
@@ -56,38 +59,54 @@ git fetch -q origin main
 
 echo "Releasing ${VERSION}${PREV_TAG:+ (previous: ${PREV_TAG#v})}…"
 
-undo_tag() {
+scripts/changelog.sh check >&2 \
+    || die "give each of those an entry under Unreleased in ChangeLog.md, or a line in ChangeLog-skip if it changed nothing a user would notice"
+
+# Takes back the changelog's commit and the tag, whichever of them were made.
+BASE=$(git rev-parse HEAD)
+undo_release() {
     trap - ERR INT TERM
-    git tag -d "$TAG" > /dev/null
-    echo "release: $1; ${TAG} is deleted and nothing was published" >&2
+    git tag -d "$TAG" > /dev/null 2>&1 || true
+    git reset -q --soft "$BASE"
+    git restore --staged --worktree ChangeLog.md
+    rm -f ChangeLog.md.new
+    echo "release: $1; ${TAG} is deleted, ChangeLog.md is as it was, and nothing was published" >&2
     exit 1
 }
+# Ctrl-C too, so an interrupted run doesn't leave the commit or the tag behind.
+trap 'undo_release "failed"' ERR INT TERM
 
+# Unreleased becomes this version's section. The tag is on that commit, so the release's own
+# checkout has its changelog.
+scripts/changelog.sh release "$VERSION"
+git commit -q -m "Release ${VERSION}" -- ChangeLog.md
 # Local until the push below. The builds that follow take their version from it.
 git tag -a "$TAG" -m "hobo ${VERSION}"
-# Ctrl-C too, so an interrupted run doesn't leave the tag behind.
-trap 'undo_tag "failed"' ERR INT TERM
 
 make test
 make integration-test
 make release-test
 # package.sh names the tarball after the version the binary reports, so this is also the check
 # that the build took its version from the tag.
-[ -f "$TARBALL" ] || undo_tag "no ${TARBALL}"
+[ -f "$TARBALL" ] || undo_release "no ${TARBALL}"
 # Checked again: the tests run long enough for someone to push, and the push of main comes last,
 # after the tag and the release are public.
 git fetch -q origin main
-[ -z "$(git rev-list HEAD..origin/main)" ] || undo_tag "origin/main got new commits during the tests"
+[ -z "$(git rev-list HEAD..origin/main)" ] || undo_release "origin/main got new commits during the tests"
+
+NOTES="${DIST}/notes.md"
+scripts/changelog.sh notes "$VERSION" > "$NOTES"
 
 echo
 echo "hobo ${VERSION}"
+sed 's/^/  /' "$NOTES"
 echo "  tarball  ${TARBALL}"
 echo "  sha256   $(shasum -a 256 "$TARBALL" | cut -d ' ' -f 1)"
 echo "  commits that go to origin/main:"
 git log --format='    %h %s' origin/main..HEAD
 read -r -p "Publish ${VERSION}? [y/N] " answer
 if [ "$answer" != "y" ] && [ "$answer" != "Y" ]; then
-    undo_tag "cancelled"
+    undo_release "cancelled"
 fi
 
 # From here each step is public and isn't undone: a failure says what is left to do by hand.
@@ -98,7 +117,7 @@ trap 'echo "release: failed while publishing. Still to do: ${left}" >&2' ERR
 git push -q origin "$TAG"
 left="gh release create; ${TAP}'s Formula/hobo.rb; git push origin main"
 
-gh release create "$TAG" "$TARBALL" --repo "$REPO" --verify-tag --title "hobo ${VERSION}" --generate-notes
+gh release create "$TAG" "$TARBALL" --repo "$REPO" --verify-tag --title "hobo ${VERSION}" --notes-file "$NOTES"
 left="${TAP}'s Formula/hobo.rb (from ${DIST}/hobo.rb); git push origin main"
 
 rm -rf .build/dist/tap

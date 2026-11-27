@@ -1,0 +1,61 @@
+# Changelog
+
+What each release of hobo changed for the people who use it. An entry for an issue ends in the
+issue's number. A new entry goes at the end of its list under Unreleased (`scripts/changelog.sh`
+says how the file is kept).
+
+## Unreleased
+
+### Added
+
+- `hobo start --wait-for-slot` waits for a macOS VM slot instead of failing when two macOS VMs are running (#16)
+- `hobo ui hover` moves the pointer to an element or a point without clicking, for what an app shows under the pointer
+
+### Changed
+
+- `hobo ui click --role` with no `--text` clicks the one element of that role, such as the arrow of a macOS split button
+- `hobo ui at` takes `--app` and ignores it, as `click <x,y>` does, so a script can give every `ui` command its `--app`
+
+### Fixed
+
+- `hobo ui key` names the element a macOS app says has the focus: in an app with a SwiftUI sidebar list it named a cell of the list whichever view had the keyboard
+
+## 0.4.0 - 2026-11-24
+
+### Added
+
+- `hobo ui key` says what had the focus when the key was pressed
+- `hobo screenshot --app` and `--ref` crop the picture to an app's windows or to one element
+- `hobo usage <command>...` prints only those commands' help, and the conventions
+- A `hobo ui` command that fails is recorded in `~/.hobo/ui-failures.log` with what it printed
+
+### Fixed
+
+- `hobo ui <command> --help` prints that command's help without a VM's name
+- `hobo ui wait --app` finds an app that launches after the wait began, on a macOS guest
+- `hobo ui` waits for macOS's login cover to go before a click, which failed just after a boot as "covered at its centre by window of loginwindow"
+
+## 0.3.0 - 2026-11-24
+
+### Changed
+
+- `hobo cp` says what it copied and `hobo rm` what it removed
+- `hobo ui choose` waits for the app's file dialog to show, and fails at once for an app that isn't running
+
+### Fixed
+
+- `hobo exec` returns when its command exits: a process the command left running kept it from returning on a macOS or Linux guest
+
+## 0.2.0 - 2026-11-23
+
+### Changed
+
+- A VM's icon is the size of the app icons beside it in the Dock and the app switcher
+
+## 0.1.0 - 2026-11-23
+
+### Added
+
+- The first release: `brew install hobo-vm/tap/hobo` installs it (#13)
+- The README and the docs site say how to install it with Homebrew (#22)
+- The docs are at [hobo.gsquared.app](https://hobo.gsquared.app/) (#42)

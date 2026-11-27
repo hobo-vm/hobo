@@ -13,6 +13,13 @@ Deferred work is tracked in GitHub Issues on `hobo-vm/hobo` (`gh issue list`, or
 Priority is a `P0`–`P4` label; `deferred` and `later` mark shelved work. Work found along the way
 that is out of scope becomes a new issue rather than part of the current change.
 
+Every issue gets an entry under Unreleased in `ChangeLog.md`, written for the people who use hobo
+and ending in the issue's number, e.g. `(#16)`, or a line in `ChangeLog-skip` when it changes
+nothing they would notice. Add it in the issue's own branch, before closing the issue. Both files
+merge with `merge=union`, so add lines and never reorder or reword what is there. `make release`
+refuses a closed issue with neither (`scripts/changelog.sh check`). `CONTRIBUTING.md`
+("Changelog") says more.
+
 ## Building and testing
 
 - Anything that boots a VM must use a signed build (`make sign`).

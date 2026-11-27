@@ -1,0 +1,4 @@
+# Closed issues with no entry in ChangeLog.md, because they changed nothing a person who
+# uses hobo would notice: one per line, its number and then why. scripts/changelog.sh check
+# reads this.
+#47  the changelog itself, which is for whoever cuts a release
