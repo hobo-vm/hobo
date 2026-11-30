@@ -20,6 +20,19 @@ merge with `merge=union`, so add lines and never reorder or reword what is there
 refuses a closed issue with neither (`scripts/changelog.sh check`). `CONTRIBUTING.md`
 ("Changelog") says more.
 
+## Review
+
+Before closing a todo, run /full-review on its commits, and close only once it has passed or the
+user has agreed to skip it. /full-review judges whether the change needs it, except in two areas
+that always get the full review, however small the change, because a mistake there loses a VM or
+what is in it:
+
+- The VM lifecycle: creating, starting, stopping, saving and restoring state, cloning,
+  snapshotting and deleting a VM (`VMLifecycle`, `VMRunner`, `VMStore`, `VMClone`, `VMSnapshot`,
+  `SavedState`).
+- Anything a guest's data depends on: VM bundles and their disk images, data volumes, and what
+  copies or removes files in a guest (`*VMBundle`, `GuestDataVolume`, `GuestCopy`, `GuestRemove`).
+
 ## Building and testing
 
 - Anything that boots a VM must use a signed build (`make sign`).
