@@ -170,4 +170,13 @@ struct ListTableTests {
         #expect(List.startedByText(unread, now: now)
             == "started by 7, in /tmp, \(earlier.formatted(date: .abbreviated, time: .shortened))")
     }
+
+    /// Make hands `sh -c` a recipe's continued lines as one argument, newlines and all.
+    @Test func startedByTextKeepsAMultilineCommandOnOneLine() {
+        let now = Date.now
+        let starter = VMStarter(pid: 7, command: "/bin/sh -c 'hobo start dev \\\n\t--gui'", directory: "/src/a\nb", at: now)
+        let text = List.startedByText(starter, now: now)
+        #expect(!text.contains("\n") && !text.contains("\t"))
+        #expect(text.hasPrefix(#"started by 7 /bin/sh -c 'hobo start dev \\n\t--gui', in /src/a\nb, "#))
+    }
 }

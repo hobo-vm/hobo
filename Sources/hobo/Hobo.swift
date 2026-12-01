@@ -397,13 +397,20 @@ struct List: OutputCommand {
     }
 
     /// `started by 4821 bash run.sh, in ~/src/app, 14:02`: the pid, the command if it could be
-    /// read, the directory and when, with the date too if it wasn't today.
+    /// read, the directory and when, with the date too if it wasn't today. A newline or tab in the
+    /// command or directory (make passes a recipe's continued lines to `sh -c` as one argument) is
+    /// shown as `\n` or `\t`, so the line stays one line under its VM.
     static func startedByText(_ starter: VMStarter, now: Date = .now) -> String {
-        let who = starter.command.map { "\(starter.pid) \($0)" } ?? String(starter.pid)
-        let directory = (starter.directory as NSString).abbreviatingWithTildeInPath
+        let who = starter.command.map { "\(starter.pid) \(oneLine($0))" } ?? String(starter.pid)
+        let directory = oneLine((starter.directory as NSString).abbreviatingWithTildeInPath)
         let today = Calendar.current.isDate(starter.at, inSameDayAs: now)
         let when = starter.at.formatted(date: today ? .omitted : .abbreviated, time: .shortened)
         return "started by \(who), in \(directory), \(when)"
+    }
+
+    private static func oneLine(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r", with: "\\r").replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\t", with: "\\t")
     }
 
     static func snapshotsCell(count: Int, bytes: UInt64) -> String {
