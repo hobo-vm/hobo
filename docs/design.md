@@ -843,7 +843,9 @@ global VMs on 2026-11-01.
       aren't in `config.json`. Two runs of one script have the same command, so the directory is
       what tells them apart once they've exited. A `--label` was left out: every caller would
       have to pass one, and `clone <src> <name> --ephemeral` already lets one choose a name.
-      `--json` has `startedBy` on a running VM, and `list -v` a line under it.
+      `--json` has `startedBy` on a running VM, and `list -v` a line under it. `snapshot restore`
+      records its own parent the same way when it resumes a live snapshot, as that run is its
+      doing; `VMLifecycle.start` has no default for it, so each command that starts a run says.
 19. **MCP.** `hobo mcp` is a stdio server with typed tools mirroring the CLI: lifecycle, `exec`
     (with `gui`), `copy_in`/`copy_out`, `screenshot` (image content), `view`, `clone`, `snapshot`, `set`,
     `provision`, `list`. Destructive tools go through the client's normal permission prompts.

@@ -153,15 +153,15 @@ import Testing
             return .status(VMRunStatus(state: .running, pid: 4242))
         }
         defer { server.close() }
-        #expect(try await lifecycle.start("dev") == .alreadyRunning(VMRunStatus(state: .running, pid: 4242)))
+        #expect(try await lifecycle.start("dev", startedBy: nil) == .alreadyRunning(VMRunStatus(state: .running, pid: 4242)))
         #expect(requests.withLock { $0 } == [.renew])
     }
 
     @Test func aNormalVMCantHaveAnIdleTimeout() async throws {
         defer { cleanUp() }
-        await #expect(throws: LifecycleError.idleTimeoutNeedsEphemeral("dev")) { try await lifecycle.start("dev", idleTimeout: .off) }
+        await #expect(throws: LifecycleError.idleTimeoutNeedsEphemeral("dev")) { try await lifecycle.start("dev", idleTimeout: .off, startedBy: nil) }
         launchctl.pid.withLock { $0 = 4242 }
-        await #expect(throws: LifecycleError.idleTimeoutNeedsEphemeral("dev")) { try await lifecycle.start("dev", idleTimeout: .off) }
+        await #expect(throws: LifecycleError.idleTimeoutNeedsEphemeral("dev")) { try await lifecycle.start("dev", idleTimeout: .off, startedBy: nil) }
     }
 
     /// Refused before the saved state is thrown away.
@@ -169,7 +169,7 @@ import Testing
         defer { cleanUp() }
         try suspend()
         await #expect(throws: LifecycleError.idleTimeoutNeedsEphemeral("dev")) {
-            try await lifecycle.start("dev", cold: true, idleTimeout: .standard)
+            try await lifecycle.start("dev", cold: true, idleTimeout: .standard, startedBy: nil)
         }
         #expect(isSuspended)
     }
@@ -178,7 +178,7 @@ import Testing
         defer { cleanUp() }
         try makeEphemeral()
         launchctl.pid.withLock { $0 = 4242 }
-        await #expect(throws: LifecycleError.idleTimeoutNeedsStop("dev")) { try await lifecycle.start("dev", idleTimeout: .standard) }
+        await #expect(throws: LifecycleError.idleTimeoutNeedsStop("dev")) { try await lifecycle.start("dev", idleTimeout: .standard, startedBy: nil) }
     }
 
     @Test func listingStillShowsARunningVMWhoseProcessIsSilent() async throws {
@@ -416,7 +416,7 @@ import Testing
             return request == .renew ? .status(status) : .accepted
         }
         defer { server.close() }
-        #expect(try await lifecycle.start("dev", gui: gui) == .alreadyRunning(status))
+        #expect(try await lifecycle.start("dev", gui: gui, startedBy: nil) == .alreadyRunning(status))
         #expect(requests.withLock { $0 } == (gui ? [.view(), .renew] : [.renew]))
     }
 
@@ -425,7 +425,7 @@ import Testing
         launchctl.pid.withLock { $0 = 4242 }
         let share = VMShare(name: "tmp", path: "/tmp", readOnly: false)
         let refusal = LifecycleError.sharesNeedStop("dev", stop: "hobo stop dev first")
-        await #expect(throws: refusal) { try await lifecycle.start("dev", shares: [share]) }
+        await #expect(throws: refusal) { try await lifecycle.start("dev", shares: [share], startedBy: nil) }
         #expect(
             refusal.description
                 == "dev is already running, and shares can't be added to a running VM "
@@ -442,7 +442,7 @@ import Testing
         let refusal = LifecycleError.sharesNeedStop(
             "dev", stop: "hobo stop dev deletes it, since it is ephemeral, unless hobo set dev --keep comes first"
         )
-        await #expect(throws: refusal) { try await lifecycle.start("dev", shares: [share]) }
+        await #expect(throws: refusal) { try await lifecycle.start("dev", shares: [share], startedBy: nil) }
         #expect(
             refusal.description
                 == "dev is already running, and shares can't be added to a running VM "
@@ -473,14 +473,14 @@ import Testing
         defer { cleanUp() }
         try suspend()
         let share = VMShare(name: "tmp", path: "/tmp", readOnly: false)
-        await #expect(throws: LifecycleError.sharesNeedCold("dev")) { try await lifecycle.start("dev", shares: [share]) }
+        await #expect(throws: LifecycleError.sharesNeedCold("dev")) { try await lifecycle.start("dev", shares: [share], startedBy: nil) }
         #expect(isSuspended)
     }
 
     @Test func resumeNeedsTheRecordedShareFolders() async throws {
         defer { cleanUp() }
         try suspend(shares: [VMShare(name: "gone", path: "/nonexistent-\(UUID().uuidString)", readOnly: false)])
-        await #expect { try await lifecycle.start("dev") } throws: { error in
+        await #expect { try await lifecycle.start("dev", startedBy: nil) } throws: { error in
             guard case LifecycleError.cantResume("dev", let reason) = error else { return false }
             return reason.contains("nonexistent")
         }
@@ -490,7 +490,7 @@ import Testing
     @Test func resumeNeedsARunFile() async throws {
         defer { cleanUp() }
         try suspend(shares: nil)
-        await #expect(throws: LifecycleError.cantResume("dev", "its run.json is unreadable")) { try await lifecycle.start("dev") }
+        await #expect(throws: LifecycleError.cantResume("dev", "its run.json is unreadable")) { try await lifecycle.start("dev", startedBy: nil) }
     }
 
     /// The test binary lacks the virtualization entitlement, so this start fails, and must do so
@@ -498,7 +498,7 @@ import Testing
     @Test func coldStartKeepsTheStateIfItCantBoot() async throws {
         defer { cleanUp() }
         try suspend()
-        await #expect(throws: LifecycleError.unsigned("/bin/hobo")) { try await lifecycle.start("dev", cold: true) }
+        await #expect(throws: LifecycleError.unsigned("/bin/hobo")) { try await lifecycle.start("dev", cold: true, startedBy: nil) }
         #expect(isSuspended)
     }
 
@@ -551,7 +551,7 @@ import Testing
         await #expect(throws: LifecycleError.unsigned("/bin/hobo")) {
             try await lifecycle.waitingForMacSlot(poll: .milliseconds(1)) {
                 tries.withLock { $0 += 1 }
-                _ = try await lifecycle.start("dev")
+                _ = try await lifecycle.start("dev", startedBy: nil)
             }
         }
         #expect(tries.withLock { $0 } == 1)

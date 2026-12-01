@@ -53,7 +53,8 @@ $ hobo exec dev --json -- true
 - A VM (in `list`, and from `create`, `clone`, `set` and `rename`) has its `name` and `state` at the
   top and what it is set to under `config`: `.config.os`, `.config.cpus`, `.config.ephemeral`,
   `.config.guiTesting`. A running VM in `list` has `startedBy`: the `pid`, `command`, `directory`
-  and time (`at`) of what ran its `hobo start`.
+  and time (`at`) of what ran its `hobo start`, or the `hobo snapshot restore` that set it running
+  again.
 - `exec` and `cp` send the guest's output to stderr, print `{"exitStatus":…}`, and exit with that
   status.
 

@@ -936,7 +936,7 @@ struct VMRun: ParsableCommand {
     @Option(name: .customLong("share")) var shares: [String] = []
     /// `start --idle-timeout`, as `IdleTimeout.description` wrote it.
     @Option(name: .customLong("idle-timeout"), transform: IdleTimeout.init(parsing:)) var idleTimeout: IdleTimeout?
-    /// What ran `hobo start`, as `VMStarter.argument` wrote it.
+    /// What ran `hobo start` or `hobo snapshot restore`, as `VMStarter.argument` wrote it.
     @Option(name: .customLong("started-by"), transform: VMStarter.init(argument:)) var startedBy: VMStarter?
 
     func run() throws {
@@ -1173,7 +1173,7 @@ struct SnapshotRestore: OutputCommand {
     static let jsonStyle = Output.JSONStyle.events
 
     func execute(_ output: Output) async throws -> Reply {
-        let result = try await VMLifecycle(log: output.log).restoreSnapshot(name, tag: tag, force: force)
+        let result = try await VMLifecycle(log: output.log).restoreSnapshot(name, tag: tag, force: force, startedBy: VMStarter.current())
         let text = switch result {
         case .stopped: "\(name) is stopped, as it was at \(tag)"
         case .started(.resumed(let status)), .started(.started(let status)):

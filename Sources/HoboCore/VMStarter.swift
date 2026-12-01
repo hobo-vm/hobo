@@ -1,18 +1,19 @@
 import Darwin
 import Foundation
 
-/// What started a VM's current run: the process that ran `hobo start` (its parent, since `hobo`
-/// itself exits once the guest answers), and where. `hobo list` shows it, so runs sharing a Mac can
-/// tell their VMs apart: two runs of one script have the same command, but usually not the same
-/// directory, and never the same pid while both are alive.
+/// What started a VM's current run: the process that ran `hobo start`, or the `hobo snapshot
+/// restore` that resumed a live snapshot (its parent, since `hobo` itself exits once the guest
+/// answers), and where. `hobo list` shows it, so runs sharing a Mac can tell their VMs apart: two
+/// runs of one script have the same command, but usually not the same directory, and never the
+/// same pid while both are alive.
 public struct VMStarter: Codable, Equatable, Sendable {
     /// The starting process's pid. It may have exited since, and the pid been reused.
     public var pid: Int32
     /// Its command line, as a person would paste it into a shell; nil if it couldn't be read.
     public var command: String?
-    /// The directory `hobo start` ran in.
+    /// The directory that command ran in.
     public var directory: String
-    /// When `hobo start` ran.
+    /// When it ran.
     public var at: Date
 
     public init(pid: Int32, command: String?, directory: String, at: Date) {
@@ -61,7 +62,7 @@ public struct VMStarter: Codable, Equatable, Sendable {
         return arguments.count == Int(argc) ? arguments : nil
     }
 
-    /// The value `hobo start` passes to `hobo _vm-run --started-by`; `init(argument:)` reads it back.
+    /// The value passed to `hobo _vm-run --started-by`; `init(argument:)` reads it back.
     public var argument: String {
         // Encoding plain strings, numbers and a date can't fail.
         String(decoding: (try? VMConfig.encoder.encode(self)) ?? Data(), as: UTF8.self)

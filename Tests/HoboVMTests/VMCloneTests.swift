@@ -72,7 +72,7 @@ import Testing
         defer { cleanUp() }
         let missing = VMShare(name: "gone", path: "/nonexistent-\(UUID().uuidString)", readOnly: false)
         await #expect(throws: (any Error).self) {
-            _ = try await VMLifecycle(store: store) { _ in }.startEphemeral(from: "dev", shares: [missing])
+            _ = try await VMLifecycle(store: store) { _ in }.startEphemeral(from: "dev", shares: [missing], startedBy: nil)
         }
         #expect(store.list().map(\.name) == ["dev"])
     }
@@ -87,11 +87,11 @@ import Testing
         }
         let lifecycle = VMLifecycle(store: store) { _ in }
         await #expect(throws: LifecycleError.macVMLimit(running: ["one", "two"])) {
-            _ = try await lifecycle.startEphemeral(from: "dev")
+            _ = try await lifecycle.startEphemeral(from: "dev", startedBy: nil)
         }
         #expect(store.list().map(\.name) == ["dev", "one", "two"])
         // A plain start is refused the same way, and says which VMs hold the slots.
-        let refusal = await #expect(throws: LifecycleError.self) { _ = try await lifecycle.start("dev") }
+        let refusal = await #expect(throws: LifecycleError.self) { _ = try await lifecycle.start("dev", startedBy: nil) }
         #expect(refusal == .macVMLimit(running: ["one", "two"]))
         #expect(refusal?.description.contains("at most 2 macOS VMs at once, and one and two are running") == true)
 
