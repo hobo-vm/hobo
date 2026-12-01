@@ -355,7 +355,7 @@ struct List: OutputCommand {
             """
     )
 
-    @Flag(name: .shortAndLong, help: "Also list each VM's snapshots, each with what deleting it alone would free.")
+    @Flag(name: .shortAndLong, help: "Also list what started each running VM, and each VM's snapshots, each with what deleting it alone would free.")
     var verbose = false
 
     @Flag(help: #"Print {"vms":[…],"totalBytes":…,…} (sizes in bytes). Each VM has its name, state and snapshots at the top, and what it is set to (os, cpus, memory, ephemeral, guiTesting, …) under "config"."#)
@@ -375,20 +375,42 @@ struct List: OutputCommand {
         }
         let total = ["TOTAL", "", "", "", "", "", fileSize(listing.totalBytes), Self.snapshotsCell(count: listing.snapshotCount, bytes: listing.totalSnapshotBytes)]
         let rows = [["NAME", "STATE", "ADDRESS", "OS", "CPUS", "MEMORY", "DISK (USED/SIZE)", "SNAPSHOTS"]] + vmRows + [total]
-        return verbose ? Self.tableWithSnapshots(rows, snapshots: listing.vms.map { $0.snapshots ?? [] }) : Table.format(rows)
+        return verbose ? Self.tableWithDetails(rows, vms: listing.vms) : Table.format(rows)
     }
 
-    /// The table of `rows` (a header, a row per VM, the total), with each VM's snapshots after its
-    /// line, lined up under the STATE column.
-    static func tableWithSnapshots(_ rows: [[String]], snapshots: [[Snapshot]]) -> String {
+    /// The table of `rows` (a header, a row per VM, the total), with what started each running VM
+    /// and each VM's snapshots after its line, lined up under the STATE column.
+    static func tableWithDetails(_ rows: [[String]], vms: [VMSummary]) -> String {
         let indent = String(repeating: " ", count: (rows.map { $0[0].count }.max() ?? 0) + 2)
         let lines = Table.format(rows).components(separatedBy: "\n")
-        let snapshotsUnderLines = [[]] + snapshots + [[]] // Neither the header nor the total has any.
-        return zip(lines, snapshotsUnderLines).flatMap { line, snapshots -> [String] in
-            guard !snapshots.isEmpty else { return [line] }
-            let details = Table.format(snapshots.map { [$0.tag, $0.isLive ? "live" : "disk", createdText($0), fileSize($0.uniqueBytes ?? 0)] })
-            return [line] + details.components(separatedBy: "\n").map { indent + $0 }
+        let detailsPerVM = vms.map { vm -> [String] in
+            let snapshots = vm.snapshots ?? []
+            let snapshotLines = snapshots.isEmpty ? [] : Table.format(
+                snapshots.map { [$0.tag, $0.isLive ? "live" : "disk", createdText($0), fileSize($0.uniqueBytes ?? 0)] }
+            ).components(separatedBy: "\n")
+            return (vm.startedBy.map { [startedByText($0)] } ?? []) + snapshotLines
+        }
+        let detailsUnderLines = [[]] + detailsPerVM + [[]] // Neither the header nor the total has any.
+        return zip(lines, detailsUnderLines).flatMap { line, details in
+            [line] + details.map { indent + $0 }
         }.joined(separator: "\n")
+    }
+
+    /// `started by 4821 bash run.sh, in ~/src/app, 14:02`: the pid, the command if it could be
+    /// read, the directory and when, with the date too if it wasn't today. A newline or tab in the
+    /// command or directory (make passes a recipe's continued lines to `sh -c` as one argument) is
+    /// shown as `\n` or `\t`, so the line stays one line under its VM.
+    static func startedByText(_ starter: VMStarter, now: Date = .now) -> String {
+        let who = starter.command.map { "\(starter.pid) \(oneLine($0))" } ?? String(starter.pid)
+        let directory = oneLine((starter.directory as NSString).abbreviatingWithTildeInPath)
+        let today = Calendar.current.isDate(starter.at, inSameDayAs: now)
+        let when = starter.at.formatted(date: today ? .omitted : .abbreviated, time: .shortened)
+        return "started by \(who), in \(directory), \(when)"
+    }
+
+    private static func oneLine(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r", with: "\\r").replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\t", with: "\\t")
     }
 
     static func snapshotsCell(count: Int, bytes: UInt64) -> String {
@@ -516,9 +538,11 @@ struct Start: OutputCommand {
         defer { interrupt.cancel() }
         let lifecycle = VMLifecycle(log: output.log)
         let start = {
-            ephemeral
-                ? try await lifecycle.startEphemeral(from: self.name, gui: gui, shares: shares, idleTimeout: idleTimeout)
-                : (self.name, try await lifecycle.start(self.name, gui: gui, cold: cold, shares: shares, idleTimeout: idleTimeout))
+            // Taken at each try, so a run that waited for a slot says when it really started.
+            let startedBy = VMStarter.current()
+            return ephemeral
+                ? try await lifecycle.startEphemeral(from: self.name, gui: gui, shares: shares, idleTimeout: idleTimeout, startedBy: startedBy)
+                : (self.name, try await lifecycle.start(self.name, gui: gui, cold: cold, shares: shares, idleTimeout: idleTimeout, startedBy: startedBy))
         }
         let (name, result) = waitForSlot
             ? try await lifecycle.waitingForMacSlot(waiting: { now in waitingForSlot.withLock { $0 = now } }, start)
@@ -934,12 +958,15 @@ struct VMRun: ParsableCommand {
     @Option(name: .customLong("share")) var shares: [String] = []
     /// `start --idle-timeout`, as `IdleTimeout.description` wrote it.
     @Option(name: .customLong("idle-timeout"), transform: IdleTimeout.init(parsing:)) var idleTimeout: IdleTimeout?
+    /// What ran `hobo start` or `hobo snapshot restore`, as `VMStarter.argument` wrote it.
+    @Option(name: .customLong("started-by"), transform: VMStarter.init(argument:)) var startedBy: VMStarter?
 
     func run() throws {
         let name = name
         let gui = gui
         let activateWindow = !noActivate
         let idleTimeout = idleTimeout
+        let startedBy = startedBy
         let runShares = try shares.map { try VMShare.parse($0, currentDirectory: URL(filePath: "/")) }
         // `Entry` calls this on the main thread, before anything else is running.
         MainActor.assumeIsolated {
@@ -947,7 +974,7 @@ struct VMRun: ParsableCommand {
             // Never in the Dock, and takes focus only when `hobo view` or `--gui` shows the window.
             app.setActivationPolicy(.accessory)
             Task {
-                await VMRunner(name: name, gui: gui, activateWindow: activateWindow, runShares: runShares, idleTimeout: idleTimeout) { line in
+                await VMRunner(name: name, gui: gui, activateWindow: activateWindow, runShares: runShares, idleTimeout: idleTimeout, startedBy: startedBy) { line in
                     print("\(Date.now.formatted(.iso8601)) \(line)")
                     fflush(stdout)
                 }.start()
@@ -1168,7 +1195,7 @@ struct SnapshotRestore: OutputCommand {
     static let jsonStyle = Output.JSONStyle.events
 
     func execute(_ output: Output) async throws -> Reply {
-        let result = try await VMLifecycle(log: output.log).restoreSnapshot(name, tag: tag, force: force)
+        let result = try await VMLifecycle(log: output.log).restoreSnapshot(name, tag: tag, force: force, startedBy: VMStarter.current())
         let text = switch result {
         case .stopped: "\(name) is stopped, as it was at \(tag)"
         case .started(.resumed(let status)), .started(.started(let status)):

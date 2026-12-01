@@ -31,6 +31,7 @@ import Synchronization
         let responses: [ControlResponse] = [
             .status(VMRunStatus(state: .stopping, pid: 7, detail: "line one\nline two", ipAddress: "192.168.64.5")),
             .status(VMRunStatus(state: .running, pid: 7, windowShown: true)),
+            .status(VMRunStatus(state: .running, pid: 7, startedBy: VMStarter(pid: 9, command: nil, directory: "/x", at: .now))),
             .accepted, .error("nope"), .output(.stderr, Data([0, 10, 255])), .exited(-15),
         ]
         for response in responses {

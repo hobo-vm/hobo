@@ -250,7 +250,7 @@ import Testing
         _ = try await lifecycle.saveSnapshot("dev", tag: "clean")
         for _ in 0..<2 {
             try writeDisk("now")
-            #expect(try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false) == .stopped)
+            #expect(try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false, startedBy: nil) == .stopped)
             #expect(try platformFilesAll(say: "then", in: bundle))
         }
         #expect(!FileManager.default.fileExists(atPath: bundle.appending(path: VMStore.restoringDirectory).path))
@@ -261,7 +261,7 @@ import Testing
         defer { cleanUp() }
         try suspend()
         await #expect(throws: SnapshotError.notFound("dev", "nope")) {
-            _ = try await lifecycle.restoreSnapshot("dev", tag: "nope", force: true)
+            _ = try await lifecycle.restoreSnapshot("dev", tag: "nope", force: true, startedBy: nil)
         }
         #expect(try savedState(in: bundle) == "memory")
     }
@@ -286,10 +286,10 @@ import Testing
         _ = try await lifecycle.saveSnapshot("dev", tag: "clean")
         try suspend(state: "later")
         await #expect(throws: SnapshotError.needsForce("dev", tag: "clean", state: "suspended")) {
-            _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false)
+            _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false, startedBy: nil)
         }
         #expect(try savedState(in: bundle) == "later")
-        #expect(try await lifecycle.restoreSnapshot("dev", tag: "clean", force: true) == .stopped)
+        #expect(try await lifecycle.restoreSnapshot("dev", tag: "clean", force: true, startedBy: nil) == .stopped)
         #expect(SavedState.load(in: bundle) == nil, "a disk-only snapshot has no memory to go with its disk")
     }
 
@@ -300,7 +300,7 @@ import Testing
         guard case .crashed = try store.find("dev").status else { Issue.record("not crashed"); return }
         #expect(try await !lifecycle.saveSnapshot("dev", tag: "clean").isLive)
         try writeDisk("now")
-        #expect(try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false) == .stopped)
+        #expect(try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false, startedBy: nil) == .stopped)
         #expect(try platformFilesAll(say: "then", in: bundle))
         guard case .stopped = try store.find("dev").status else { Issue.record("not stopped"); return }
     }
@@ -309,7 +309,7 @@ import Testing
         with error: some Error & Equatable, sourceLocation: SourceLocation = #_sourceLocation
     ) async {
         await #expect(throws: error, sourceLocation: sourceLocation) { _ = try await lifecycle.saveSnapshot("dev", tag: "other") }
-        await #expect(throws: error, sourceLocation: sourceLocation) { _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: true) }
+        await #expect(throws: error, sourceLocation: sourceLocation) { _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: true, startedBy: nil) }
     }
 
     @Test func aVMWithoutAUsableBundleRefusesSnapshots() async throws {
@@ -335,7 +335,7 @@ import Testing
         try writeDisk("now")
         try suspend(state: "later")
         try FileManager.default.removeItem(at: Snapshot.directory("clean", in: bundle).appending(path: "aux.img"))
-        await #expect(throws: (any Error).self) { _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: true) }
+        await #expect(throws: (any Error).self) { _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: true, startedBy: nil) }
         #expect(try platformFilesAll(say: "now", in: bundle))
         #expect(try savedState(in: bundle) == "later")
         #expect(!FileManager.default.fileExists(atPath: bundle.appending(path: VMStore.restoringDirectory).path))
@@ -351,7 +351,7 @@ import Testing
             try Data("stale".utf8).write(to: leftover.appending(path: "aux.img"))
         }
         try writeDisk("now")
-        #expect(try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false) == .stopped)
+        #expect(try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false, startedBy: nil) == .stopped)
         #expect(try platformFilesAll(say: "then", in: bundle))
         for leftover in leftovers { #expect(!FileManager.default.fileExists(atPath: leftover.path)) }
     }
@@ -365,7 +365,7 @@ import Testing
         let state = SavedState.directory(in: bundle).path
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: state)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: state) }
-        await #expect(throws: (any Error).self) { _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: true) }
+        await #expect(throws: (any Error).self) { _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: true, startedBy: nil) }
         #expect(try platformFilesAll(say: "now", in: bundle))
         #expect(try savedState(in: bundle) == "later")
     }
@@ -375,12 +375,12 @@ import Testing
         _ = try await lifecycle.saveSnapshot("dev", tag: "clean")
         launchctl.pid.withLock { $0 = 123 }
         await #expect(throws: SnapshotError.needsForce("dev", tag: "clean", state: "running")) {
-            _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false)
+            _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false, startedBy: nil)
         }
         #expect(launchctl.pid.withLock { $0 } == 123)
         // No VM process is answering, so the forced stop kills the job.
         try writeDisk("now")
-        #expect(try await lifecycle.restoreSnapshot("dev", tag: "clean", force: true) == .stopped)
+        #expect(try await lifecycle.restoreSnapshot("dev", tag: "clean", force: true, startedBy: nil) == .stopped)
         #expect(launchctl.pid.withLock { $0 } == nil)
         #expect(try platformFilesAll(say: "then", in: bundle))
     }
@@ -428,7 +428,7 @@ import Testing
         try writeConfig { $0.diskGrowPending = true }
         _ = try await lifecycle.saveSnapshot("dev", tag: "clean")
         try writeConfig { $0.diskGrowPending = false }
-        _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false)
+        _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false, startedBy: nil)
         #expect(try storedConfig.diskGrowPending)
     }
 
@@ -438,7 +438,7 @@ import Testing
         _ = try await lifecycle.saveSnapshot("dev", tag: "clean")
         let share = VMShare(name: "code", path: "/tmp", readOnly: false)
         try writeConfig { $0.shares = [share] }
-        _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false)
+        _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false, startedBy: nil)
         #expect(try storedConfig.shares == [share])
     }
 
@@ -462,7 +462,7 @@ import Testing
         try Data("not json".utf8).write(to: Snapshot.directory("clean", in: bundle).appending(path: Snapshot.recordFile))
         #expect(Snapshot.list(in: bundle).isEmpty)
         await #expect(throws: SnapshotError.notFound("dev", "clean")) {
-            _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false)
+            _ = try await lifecycle.restoreSnapshot("dev", tag: "clean", force: false, startedBy: nil)
         }
         await #expect(throws: SnapshotError.exists("dev", "clean")) { _ = try await lifecycle.saveSnapshot("dev", tag: "clean") }
         try Snapshot.delete("clean", in: bundle)
