@@ -383,14 +383,14 @@ struct List: OutputCommand {
     static func tableWithDetails(_ rows: [[String]], vms: [VMSummary]) -> String {
         let indent = String(repeating: " ", count: (rows.map { $0[0].count }.max() ?? 0) + 2)
         let lines = Table.format(rows).components(separatedBy: "\n")
-        let details = vms.map { vm -> [String] in
+        let detailsPerVM = vms.map { vm -> [String] in
             let snapshots = vm.snapshots ?? []
             let snapshotLines = snapshots.isEmpty ? [] : Table.format(
                 snapshots.map { [$0.tag, $0.isLive ? "live" : "disk", createdText($0), fileSize($0.uniqueBytes ?? 0)] }
             ).components(separatedBy: "\n")
             return (vm.startedBy.map { [startedByText($0)] } ?? []) + snapshotLines
         }
-        let detailsUnderLines = [[]] + details + [[]] // Neither the header nor the total has any.
+        let detailsUnderLines = [[]] + detailsPerVM + [[]] // Neither the header nor the total has any.
         return zip(lines, detailsUnderLines).flatMap { line, details in
             [line] + details.map { indent + $0 }
         }.joined(separator: "\n")
@@ -399,7 +399,7 @@ struct List: OutputCommand {
     /// `started by 4821 bash run.sh, in ~/src/app, 14:02`: the pid, the command if it could be
     /// read, the directory and when, with the date too if it wasn't today.
     static func startedByText(_ starter: VMStarter, now: Date = .now) -> String {
-        let who = ([String(starter.pid)] + (starter.command.map { [$0] } ?? [])).joined(separator: " ")
+        let who = starter.command.map { "\(starter.pid) \($0)" } ?? String(starter.pid)
         let directory = (starter.directory as NSString).abbreviatingWithTildeInPath
         let today = Calendar.current.isDate(starter.at, inSameDayAs: now)
         let when = starter.at.formatted(date: today ? .omitted : .abbreviated, time: .shortened)

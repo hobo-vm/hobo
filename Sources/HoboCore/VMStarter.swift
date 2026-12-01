@@ -12,6 +12,7 @@ public struct VMStarter: Codable, Equatable, Sendable {
     public var command: String?
     /// The directory `hobo start` ran in.
     public var directory: String
+    /// When `hobo start` ran.
     public var at: Date
 
     public init(pid: Int32, command: String?, directory: String, at: Date) {
@@ -60,7 +61,7 @@ public struct VMStarter: Codable, Equatable, Sendable {
         return arguments.count == Int(argc) ? arguments : nil
     }
 
-    /// `start --started-by`'s value for `hobo _vm-run`, and back.
+    /// The value `hobo start` passes to `hobo _vm-run --started-by`; `init(argument:)` reads it back.
     public var argument: String {
         // Encoding plain strings, numbers and a date can't fail.
         String(decoding: (try? VMConfig.encoder.encode(self)) ?? Data(), as: UTF8.self)
