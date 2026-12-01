@@ -176,6 +176,15 @@ struct IdleTimeoutOptionTests {
     }
 }
 
+struct StartedByOptionTests {
+    @Test func theVMProcessReadsWhatStartedIt() throws {
+        let starter = VMStarter(pid: 4821, command: "bash 'run it.sh'", directory: "/src/my app", at: Date(timeIntervalSince1970: 1_800_000_000))
+        #expect(try VMRun.parse(["dev"]).startedBy == nil)
+        #expect(try VMRun.parse(["dev", "--started-by", starter.argument]).startedBy == starter)
+        #expect(throws: (any Error).self) { try VMRun.parse(["dev", "--started-by", "not json"]) }
+    }
+}
+
 struct DeleteOptionTests {
     @Test func jsonNeedsSomethingThatSkipsThePrompt() throws {
         #expect(throws: (any Error).self) { try Delete.parse(["dev", "--json"]) }
