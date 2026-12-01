@@ -118,6 +118,18 @@ import Testing
         #expect(requests.withLock { $0 } == [.status])
     }
 
+    @Test func listingSaysWhatStartedARunningVM() async throws {
+        defer { cleanUp() }
+        launchctl.pid.withLock { $0 = 4242 }
+        let starter = VMStarter(pid: 4821, command: "bash run.sh", directory: "/src/app", at: Date(timeIntervalSince1970: 1_800_000_000))
+        let server = try serve(.status(VMRunStatus(state: .running, pid: 4242, startedBy: starter)))
+        defer { server.close() }
+        let summary = try #require(await lifecycle.listing().vms.first)
+        #expect(summary.startedBy == starter)
+        let json = String(decoding: try CLIJSON.line(summary), as: UTF8.self)
+        #expect(json.contains(#""startedBy":{"#) && json.contains(#""pid":4821"#))
+    }
+
     @Test func aStoppedVMsSummaryHasNoIdleTimeoutFields() throws {
         defer { cleanUp() }
         let summary = VMSummary(try store.find("dev"))
@@ -622,6 +634,13 @@ import Testing
         #expect(arguments(nil) == ["/bin/hobo", "_vm-run", "dev"])
         #expect(arguments(.off) == ["/bin/hobo", "_vm-run", "dev", "--idle-timeout", "off"])
         #expect(arguments(.after(seconds: 90)) == ["/bin/hobo", "_vm-run", "dev", "--idle-timeout", "90s"])
+    }
+
+    @Test func whatStartedARunGoesToTheVMProcess() throws {
+        let starter = VMStarter(pid: 4821, command: "bash 'run it.sh'", directory: "/src/my app", at: Date(timeIntervalSince1970: 1_800_000_000))
+        let arguments = VMLifecycle.runArguments(executable: URL(filePath: "/bin/hobo"), name: "dev", gui: false, startedBy: starter)
+        #expect(arguments.prefix(4) == ["/bin/hobo", "_vm-run", "dev", "--started-by"])
+        #expect(try VMStarter(argument: arguments[4]) == starter)
     }
 
     @Test(arguments: [false, true])

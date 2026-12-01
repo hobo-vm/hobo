@@ -30,10 +30,11 @@ public struct VMLifecycle: Sendable {
     /// it is already running. `shares` are for this run only, on top of the VM's own; they can't be
     /// added to a VM that's already running, or to a resumed one, whose saved state fits only the
     /// shares it had. `idleTimeout` is for this run of an ephemeral VM, in place of the standard one;
-    /// a normal VM can't have one, and a running VM's can't change.
+    /// a normal VM can't have one, and a running VM's can't change. `startedBy` is what the run
+    /// reports started it; a VM already running keeps its own.
     public func start(
         _ name: String, gui: Bool = false, activate: Bool = true, cold: Bool = false, shares: [VMShare] = [],
-        idleTimeout: IdleTimeout? = nil, timeout: Duration = .seconds(10 * 60)
+        idleTimeout: IdleTimeout? = nil, startedBy: VMStarter? = nil, timeout: Duration = .seconds(10 * 60)
     ) async throws -> StartResult {
         let vm = try store.find(name)
         let job = store.job(for: vm.name)
@@ -88,7 +89,8 @@ public struct VMLifecycle: Sendable {
         let plist = try Launchd.plist(
             label: job.label,
             arguments: Self.runArguments(
-                executable: executable, name: vm.name, gui: gui, activate: activate, shares: shares, idleTimeout: idleTimeout
+                executable: executable, name: vm.name, gui: gui, activate: activate, shares: shares, idleTimeout: idleTimeout,
+                startedBy: startedBy
             ),
             environment: ["HOBO_VMS": store.directory.path, "HOBO_HOME": store.home.root.path],
             log: job.log
@@ -159,10 +161,12 @@ public struct VMLifecycle: Sendable {
 
     /// The VM process's command line, as launchd runs it.
     static func runArguments(
-        executable: URL, name: String, gui: Bool, activate: Bool = true, shares: [VMShare] = [], idleTimeout: IdleTimeout? = nil
+        executable: URL, name: String, gui: Bool, activate: Bool = true, shares: [VMShare] = [], idleTimeout: IdleTimeout? = nil,
+        startedBy: VMStarter? = nil
     ) -> [String] {
         [executable.path, "_vm-run", name] + (gui ? ["--gui"] : []) + (gui && !activate ? ["--no-activate"] : []) + shares.flatMap { ["--share", $0.argument] }
             + (idleTimeout.map { ["--idle-timeout", $0.description] } ?? [])
+            + (startedBy.map { ["--started-by", $0.argument] } ?? [])
     }
 
     /// Shows the window of a running (or booting) VM and brings it to the front.
@@ -323,6 +327,7 @@ public struct VMLifecycle: Sendable {
             listing.vms[index].windowShown = status.windowShown
             listing.vms[index].idleTimeoutSeconds = status.idleTimeoutSeconds
             listing.vms[index].idleSecondsRemaining = status.idleSecondsRemaining
+            listing.vms[index].startedBy = status.startedBy
             if status.state != .running {
                 listing.vms[index].phase = status.state.rawValue
                 listing.vms[index].phaseDetail = status.detail

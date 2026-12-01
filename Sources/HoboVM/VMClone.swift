@@ -27,7 +27,7 @@ extension VMLifecycle {
     /// isn't cloned at all (`checkMacSlot`).
     public func startEphemeral(
         from source: String, gui: Bool = false, shares: [VMShare] = [], idleTimeout: IdleTimeout? = nil,
-        timeout: Duration = .seconds(10 * 60)
+        startedBy: VMStarter? = nil, timeout: Duration = .seconds(10 * 60)
     ) async throws -> (name: String, result: StartResult) {
         let vm = try store.find(source)
         // A source in any other state is the clone's to refuse.
@@ -39,7 +39,7 @@ extension VMLifecycle {
         _ = try store.cloneVM(vm.name, to: name, ephemeral: true, log: log)
         log("Cloned \(vm.name) to \(name)")
         do {
-            return (name, try await start(name, gui: gui, shares: shares, idleTimeout: idleTimeout, timeout: timeout))
+            return (name, try await start(name, gui: gui, shares: shares, idleTimeout: idleTimeout, startedBy: startedBy, timeout: timeout))
         } catch {
             // One that booted is deleted once it stops (finding it deletes it, `removeIfEphemeral`).
             // One that never booted is still here and deleted now: stopped (a bad share, say), or

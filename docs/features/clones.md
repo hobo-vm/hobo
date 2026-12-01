@@ -57,6 +57,9 @@ it has left. It's deleted:
 - when it has sat idle for its timeout, 30 minutes unless `--idle-timeout` says otherwise. Any
   hobo command on it except `list` resets the clock; plain SSH doesn't.
 
+`hobo list -v` says what started each one: the process that ran `hobo start`, and in which
+directory, which tells apart the clones of runs that share a Mac.
+
 A suspended ephemeral VM is kept, and `hobo discard` deletes it. Ephemeral VMs can't have snapshots.
 
 Apple lets a Mac run two macOS VMs at once, so a third `hobo start` fails, naming the two that are

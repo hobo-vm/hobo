@@ -10,6 +10,7 @@ says how the file is kept).
 
 - `hobo start --wait-for-slot` waits for a macOS VM slot instead of failing when two macOS VMs are running (#16)
 - `hobo ui hover` moves the pointer to an element or a point without clicking, for what an app shows under the pointer
+- `hobo list -v` says what started each running VM, the script or command that ran `hobo start` and the directory it ran in, so runs sharing a Mac can tell their ephemeral clones apart; `hobo list --json` has it as `startedBy` (#53)
 
 ### Changed
 

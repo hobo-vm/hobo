@@ -52,7 +52,7 @@ public final class VMRunner {
 
     public init(
         store: VMStore = .standard(), name: String, gui: Bool = false, activateWindow: Bool = true, runShares: [VMShare] = [], idleTimeout: IdleTimeout? = nil,
-        log: @escaping @Sendable (String) -> Void
+        startedBy: VMStarter? = nil, log: @escaping @Sendable (String) -> Void
     ) {
         self.store = store
         self.name = name
@@ -60,6 +60,8 @@ public final class VMRunner {
         self.activateWindow = activateWindow
         self.runShares = runShares
         self.idleTimeout = idleTimeout
+        // What ran `hobo start`, which every status reports.
+        status.startedBy = startedBy
         self.log = log
     }
 
