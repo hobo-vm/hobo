@@ -77,8 +77,7 @@ struct Usage: ParsableCommand {
                           message on stderr, and hobo exits 1. Usage errors are text on stderr.
               exec, cp,   hobo exits with the guest command's (or scp's) status. With --json their output
               rm          goes to stderr and stdout gets {"exitStatus":…}. `rm` removes files in a VM,
-                          never the VM: that is `delete`. `exec --timeout 30m` ends a command still
-                          running then and exits 124, with "timedOut":true under --json.
+                          never the VM: that is `delete`.
               screenshot  Prints where the PNG went; --json gives {"name":…,"path":…}. --app keeps an
                           app's windows, --ref an element by its `ui snapshot` ref, and --crop
                           x,y,width,height any rectangle. screenshot and exec --gui

@@ -682,8 +682,6 @@ struct Exec: OutputCommand {
             for pipes and the like. \
             With --gui it waits up to a minute for the desktop session, and exits 125 if it never comes up \
             (at once on a Linux guest with no desktop). \
-            With --timeout, a command still running when it has passed is ended (its process group is killed) \
-            and hobo exits \(GuestCommandResult.timedOutStatus), saying so on stderr; the time counts from the start, --gui's wait included. \
             On macOS, privacy prompts for what it runs (Photos, Automation and the like) name hobo-agent as the app \
             asking, not the command, since macOS holds the agent responsible for it; the grants given go to hobo-agent too.
             """
@@ -697,7 +695,7 @@ struct Exec: OutputCommand {
 
     @Option(
         help: ArgumentHelp(
-            "End the command if it is still running after this long: 90s, 30m, 2h. By default it may run for ever.",
+            "End the command after this long (90s, 30m, 2h) and exit \(GuestCommandResult.timedOutStatus).",
             valueName: "duration"
         ),
         transform: { text in
@@ -709,7 +707,7 @@ struct Exec: OutputCommand {
     )
     var timeout: WholeDuration?
 
-    @Flag(help: #"Print the command's exit status as JSON, {"exitStatus":…}, with "timedOut":true if --timeout ended it; its output goes to stderr."#)
+    @Flag(help: #"Print {"exitStatus":…} ("timedOut":true if --timeout ended it); output goes to stderr."#)
     var json = false
 
     @Argument(parsing: .postTerminator, help: ArgumentHelp("The command, after --.", valueName: "command"))
