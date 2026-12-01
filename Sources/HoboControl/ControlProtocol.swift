@@ -114,6 +114,8 @@ public enum ControlError: Error, Equatable, CustomStringConvertible {
     case badMessage(String)
     /// A socket system call failed.
     case system(String)
+    /// A streaming request ran past the deadline its client gave.
+    case deadlinePassed
 
     public var description: String {
         switch self {
@@ -122,6 +124,7 @@ public enum ControlError: Error, Equatable, CustomStringConvertible {
         case .unreachable(let path, let reason): "can't reach the VM process at \(path): \(reason)"
         case .badMessage(let reason): "bad control message: \(reason)"
         case .system(let reason): "control socket: \(reason)"
+        case .deadlinePassed: "the request ran past its deadline"
         }
     }
 }

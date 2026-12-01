@@ -682,6 +682,8 @@ struct Exec: OutputCommand {
             for pipes and the like. \
             With --gui it waits up to a minute for the desktop session, and exits 125 if it never comes up \
             (at once on a Linux guest with no desktop). \
+            With --timeout, a command still running when it has passed is ended (its process group is killed) \
+            and hobo exits \(GuestCommandResult.timedOutStatus), saying so on stderr; the time counts from the start, --gui's wait included. \
             On macOS, privacy prompts for what it runs (Photos, Automation and the like) name hobo-agent as the app \
             asking, not the command, since macOS holds the agent responsible for it; the grants given go to hobo-agent too.
             """
@@ -693,7 +695,21 @@ struct Exec: OutputCommand {
     @Flag(help: "Run in the hobo user's desktop session rather than a background one.")
     var gui = false
 
-    @Flag(help: "Print the command's exit status as JSON; its output goes to stderr.")
+    @Option(
+        help: ArgumentHelp(
+            "End the command if it is still running after this long: 90s, 30m, 2h. By default it may run for ever.",
+            valueName: "duration"
+        ),
+        transform: { text in
+            guard let timeout = WholeDuration(parsing: text) else {
+                throw ValidationError("give a whole number and a unit (90s, 30m, 2h)")
+            }
+            return timeout
+        }
+    )
+    var timeout: WholeDuration?
+
+    @Flag(help: #"Print the command's exit status as JSON, {"exitStatus":…}, with "timedOut":true if --timeout ended it; its output goes to stderr."#)
     var json = false
 
     @Argument(parsing: .postTerminator, help: ArgumentHelp("The command, after --.", valueName: "command"))
@@ -706,8 +722,16 @@ struct Exec: OutputCommand {
     }
 
     func execute(_ output: Output) async throws -> Reply {
-        let status = try GuestChannel().exec(name, command: command, gui: gui, onOutput: writeOutput)
-        return Reply(GuestCommandResult(exitStatus: status), text: nil, exitStatus: status)
+        do {
+            let status = try GuestChannel().exec(name, command: command, gui: gui, timeout: timeout, onOutput: writeOutput)
+            return Reply(GuestCommandResult(exitStatus: status), text: nil, exitStatus: status)
+        } catch let error as GuestChannelError {
+            guard case .timedOut = error else { throw error }
+            // Reported as the command's outcome, not hobo's failure, so --json still says the status.
+            try FileHandle.standardError.write(contentsOf: Data("hobo: \(error)\n".utf8))
+            let status = GuestCommandResult.timedOutStatus
+            return Reply(GuestCommandResult(exitStatus: status, timedOut: true), text: nil, exitStatus: status)
+        }
     }
 }
 

@@ -437,6 +437,15 @@ global VMs on 2026-11-01.
       output already written is never cut off. What comes later is read and dropped, so the
       process that writes it neither blocks nor dies of a closed pipe. ssh waits for the pipes
       instead, which is the hang this avoids.
+    - `exec --timeout <d>` (2026-12-01, #51) ends a command still running after `d`, in
+      `start --idle-timeout`'s form (`90s`, `30m`, `2h`), and exits 124, as coreutils `timeout`
+      does, saying so on stderr; `--json` adds `"timedOut": true`. The client hangs up at the
+      deadline, which cancels the request as ^C does, so the agent kills the process group. It
+      counts from the request, `--gui`'s wait for the desktop included, in the host's awake time.
+      There is no default, so a long build is never cut short unasked: a `brew install` in a
+      clone had waited 9h45m on a hung `mdfind`, and a running request holds an ephemeral VM's
+      idle timeout, so nothing else ended it. A report on stderr after a silence was rejected,
+      since such runs are unattended.
     - A macOS guest's agent sends at most 4 KB a frame (2026-11-17): a macOS 15 guest's vsock
       loses data sent in io.Copy's 32 KB writes, and the host then reads a frame header out of the
       middle of a command's output, 1 to 2 MB in. macOS 27 guests take either.

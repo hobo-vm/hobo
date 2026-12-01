@@ -65,7 +65,8 @@ public enum AgentGuidance {
         there first (plain `cp` merges into it). Remove guest files with `rm`, never `rm -rf` \
         through `exec`. `exec` returns when its command exits, so `sh -c 'server >server.log 2>&1 &'` \
         leaves a server running; send its output to a file, since what it writes to the command's \
-        own output afterwards is dropped.
+        own output afterwards is dropped. Give a command that might hang, such as an install, \
+        `exec --timeout 30m`: it ends the command and exits 124 rather than waiting for ever.
         - Never drive the VM's window from the host: don't click, type or take host screenshots of \
         it, or script it with AppleScript or computer use. `view` and `start --gui` are for a person \
         to watch. To drive the guest's UI, run the automation inside the guest (`hobo ui`) and look with `screenshot`, \

@@ -113,6 +113,43 @@ import Testing
         #expect(output == Data("hi\n".utf8))
     }
 
+    @Test(.timeLimit(.minutes(1))) func execPastItsTimeoutEndsTheCommandAndSaysSo() async throws {
+        defer { cleanUp() }
+        let channel = channel
+        let (cancelled, signal) = AsyncStream.makeStream(of: Void.self)
+        let server = try serve { _, reply in
+            try? reply.send(.output(.stdout, Data("waiting\n".utf8)))
+            await withTaskCancellationHandler {
+                try? await Task.sleep(for: .seconds(60))
+            } onCancel: {
+                signal.yield()
+            }
+            return .exited(0)
+        }
+        defer { server.close() }
+        let output = Mutex(Data())
+        await #expect(throws: GuestChannelError.timedOut("dev", WholeDuration(seconds: 1))) {
+            try await offPool {
+                try channel.exec("dev", command: ["mdfind", "x"], timeout: WholeDuration(seconds: 1)) { _, data in
+                    output.withLock { $0 += data }
+                }
+            }
+        }
+        // What came before the deadline was passed on.
+        #expect(output.withLock { $0 } == Data("waiting\n".utf8))
+        var iterator = cancelled.makeAsyncIterator()
+        await iterator.next()
+        #expect(GuestChannelError.timedOut("dev", WholeDuration(seconds: 1800)).description.contains("after 30m"))
+    }
+
+    @Test func execWithinItsTimeoutReturnsTheExitStatus() async throws {
+        defer { cleanUp() }
+        let channel = channel
+        let server = try serve { _, _ in .exited(5) }
+        defer { server.close() }
+        #expect(try await offPool { try channel.exec("dev", command: ["true"], timeout: WholeDuration(seconds: 30)) { _, _ in } } == 5)
+    }
+
     @Test func execAsksForTheDesktopSessionOnlyWithGUI() async throws {
         defer { cleanUp() }
         let channel = channel
@@ -313,5 +350,6 @@ import Testing
     @Test func shapes() throws {
         #expect(try json(GuestAddress(name: "dev", ipAddress: "192.168.64.5")) == #"{"ipAddress":"192.168.64.5","name":"dev"}"#)
         #expect(try json(GuestCommandResult(exitStatus: 7)) == #"{"exitStatus":7}"#)
+        #expect(try json(GuestCommandResult(exitStatus: 124, timedOut: true)) == #"{"exitStatus":124,"timedOut":true}"#)
     }
 }

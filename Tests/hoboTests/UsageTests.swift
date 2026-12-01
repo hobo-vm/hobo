@@ -176,6 +176,16 @@ struct IdleTimeoutOptionTests {
     }
 }
 
+struct ExecTimeoutOptionTests {
+    @Test func execTakesADurationAndRefusesATypo() throws {
+        #expect(try Exec.parse(["dev", "--", "true"]).timeout == nil)
+        #expect(try Exec.parse(["dev", "--timeout", "30m", "--", "true"]).timeout == WholeDuration(seconds: 1800))
+        // A bare number would otherwise read as seconds to some and minutes to others.
+        #expect(throws: (any Error).self) { try Exec.parse(["dev", "--timeout", "30", "--", "true"]) }
+        #expect(throws: (any Error).self) { try Exec.parse(["dev", "--timeout", "off", "--", "true"]) }
+    }
+}
+
 struct DeleteOptionTests {
     @Test func jsonNeedsSomethingThatSkipsThePrompt() throws {
         #expect(throws: (any Error).self) { try Delete.parse(["dev", "--json"]) }
