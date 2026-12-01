@@ -2,8 +2,8 @@ import Darwin
 import Foundation
 
 /// What started a VM's current run: the process that ran `hobo start`, or the `hobo snapshot
-/// restore` that resumed a live snapshot (its parent, since `hobo` itself exits once the guest
-/// answers), and where. `hobo list` shows it, so runs sharing a Mac can tell their VMs apart: two
+/// restore` that resumed a live snapshot (that `hobo`'s parent, since `hobo` itself exits once the
+/// guest answers), and where. `hobo list` shows it, so runs sharing a Mac can tell their VMs apart: two
 /// runs of one script have the same command, but usually not the same directory, and never the
 /// same pid while both are alive.
 public struct VMStarter: Codable, Equatable, Sendable {
