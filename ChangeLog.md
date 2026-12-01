@@ -8,6 +8,14 @@ says how the file is kept).
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## 0.5.0 - 2026-12-01
+
+### Added
+
 - `hobo start --wait-for-slot` waits for a macOS VM slot instead of failing when two macOS VMs are running (#16)
 - `hobo ui hover` moves the pointer to an element or a point without clicking, for what an app shows under the pointer
 - `hobo exec --timeout 30m` ends a guest command still running after that long and exits 124, so a command that hangs, such as an install stuck in a clone, no longer waits for ever (#51)
