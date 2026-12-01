@@ -34,7 +34,7 @@ public struct VMStarter: Codable, Equatable, Sendable {
     }
 
     /// The argv of process `pid`, or nil if it is gone or isn't this user's.
-    public static func arguments(of pid: Int32) -> [String]? {
+    static func arguments(of pid: Int32) -> [String]? {
         var mib = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
         guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
