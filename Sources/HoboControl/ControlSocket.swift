@@ -122,9 +122,9 @@ struct LineReader {
             let left = SuspendingClock().now.duration(to: deadline)
             guard left > .zero else { throw ControlError.deadlinePassed }
             // A second at a time, so a poll that counts time asleep can't overrun by more.
-            let (seconds, attoseconds) = min(left, .seconds(1)).components
+            let milliseconds = Int32((min(left, .seconds(1)) / .milliseconds(1)).rounded(.up))
             var watched = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-            let ready = poll(&watched, 1, Int32(seconds * 1000 + attoseconds / 1_000_000_000_000_000) + 1)
+            let ready = poll(&watched, 1, milliseconds)
             if ready > 0 { return }
             if ready < 0, errno != EINTR { throw ControlSocket.posixError("poll") }
         }
