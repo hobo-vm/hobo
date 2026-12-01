@@ -5,6 +5,14 @@ import Synchronization
 import Testing
 @testable import HoboControl
 
+/// Runs a blocking client call on a GCD thread. The fake VM process's handler needs Swift
+/// concurrency's pool, which parallel tests blocking on their own clients can otherwise exhaust.
+func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+    try await withCheckedThrowingContinuation { continuation in
+        DispatchQueue.global().async { continuation.resume(with: Result(catching: body)) }
+    }
+}
+
 /// `GuestChannel` against a fake launchd and a real control socket standing in for the VM process.
 @Suite struct GuestChannelTests {
     let launchctl = VMLifecycleTests.FakeLaunchctl()
@@ -38,14 +46,6 @@ import Testing
     func serve(_ handler: @escaping ControlServer.Handler) throws -> ControlServer {
         launchctl.pid.withLock { $0 = 4242 }
         return try ControlServer(path: store.job(for: "dev").socket, handler: handler)
-    }
-
-    /// Runs a blocking client call on a GCD thread. The fake VM process's handler needs Swift
-    /// concurrency's pool, which parallel tests blocking on their own clients can otherwise exhaust.
-    func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global().async { continuation.resume(with: Result(catching: body)) }
-        }
     }
 
     @Test func refusesAStoppedVM() {

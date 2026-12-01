@@ -162,13 +162,6 @@ import Synchronization
         return (handler, cancelled)
     }
 
-    /// Runs a blocking client call on a GCD thread, off the pool the server's handler needs.
-    private func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global().async { continuation.resume(with: Result(catching: body)) }
-        }
-    }
-
     @Test(.timeLimit(.minutes(1)), arguments: [nil, Data("still going\n".utf8)])
     func aStreamPastItsDeadlineThrowsAndCancelsTheRequest(chunk: Data?) async throws {
         // A quiet command, as mdfind was, and one whose output keeps coming: neither outlives it.
