@@ -87,7 +87,7 @@ public struct VMRunStatus: Codable, Equatable, Sendable {
     /// What is left of it, rounded up. Absent while it isn't counting: until the boot sequence ends,
     /// while a request is running or the window is showing, and once the VM is stopping.
     public var idleSecondsRemaining: Int?
-    /// What ran the `hobo start` that started this run.
+    /// What started this run (see `VMStarter`).
     public var startedBy: VMStarter?
 
     public init(

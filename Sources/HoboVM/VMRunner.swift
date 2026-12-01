@@ -60,7 +60,7 @@ public final class VMRunner {
         self.activateWindow = activateWindow
         self.runShares = runShares
         self.idleTimeout = idleTimeout
-        // What ran `hobo start`, which every status reports.
+        // What started this run (see `VMStarter`), which every status reports.
         status.startedBy = startedBy
         self.log = log
     }
