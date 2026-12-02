@@ -213,10 +213,10 @@ global VMs on 2026-11-01.
        twice, and killing it let brew go on. The cause wasn't found: in a clone, the same query
        answered in under 0.05 s just after boot, across cask installs and uninstalls, and while
        Spotlight imported every app in `/System/Applications`; the hang came after hours of UI
-       tests in that clone. A throwaway VM rarely needs search, and off, `mdfind` answers at once
-       with nothing. `mdutil` keeps the setting on each volume, so clones and restarts keep it. A
+       tests in that clone. A throwaway VM rarely needs search, and with indexing off, `mdfind`
+       returns no results at once. `mdutil` keeps the setting on each volume, so clones and restarts keep it. A
        recipe that needs Spotlight runs `mdutil -a -i on` in a provision step; a recipe key for it
-       was rejected as a key and a code path for a rare need. The insecure key stays: a
+       was rejected, since it would add a key and a code path for a rare need. The insecure key stays: a
        per-VM key is deferred (decided 2026-11-01, issue #33). The boot then waits (up to
        5 min) for the first auto-login to finish, signalled by the user's tccd opening its TCC.db:
        SSH answers well before then, and shutting down early left the next boot, where recipe steps

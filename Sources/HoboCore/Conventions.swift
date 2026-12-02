@@ -60,10 +60,10 @@ public enum Conventions {
     /// in its log on macOS 27.2.1, 2026-12-01). `sysadminctl -screenLock off` is kept per host
     /// too, so it can't stand in.
     ///
-    /// Spotlight indexing is off (#54): Homebrew's query for Xcode (`mdfind`) once waited hours in
-    /// a clone, for a cause not found, and a throwaway VM rarely needs search. Off, `mdfind`
-    /// answers at once with nothing. The setting is kept on each volume, so clones and restarts
-    /// keep it; a recipe turns it back on with `mdutil -a -i on` in a provision step.
+    /// Spotlight indexing is off (#54): Homebrew's `mdfind` query for Xcode once hung for hours in
+    /// a clone, for a cause never found, and a throwaway VM rarely needs search. With indexing
+    /// off, `mdfind` returns no results at once. The setting is kept on each volume, so clones
+    /// and restarts keep it; a recipe turns it back on with `mdutil -a -i on` in a provision step.
     public static var script: String {
         """
         set -eu
