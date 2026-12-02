@@ -852,7 +852,7 @@ global VMs on 2026-11-01.
       end of the boot sequence, lasts one run (a resume starts it over), can't change on a running
       VM, and ends with `set --keep`. Nothing renews it, and a running request doesn't hold it, so
       an `exec` in flight fails as under any stop; only a showing window holds it, and closing one
-      past it stops the VM at once. `hobo list` shows whichever limit ends first (`busy, 1h12m left`
+      past it stops the VM at once. `hobo list` shows whichever limit ends first (`busy, 1h 12m left`
       while a request holds the idle timeout), `--json` adds `maxLifeSeconds` and
       `lifeSecondsRemaining`, and `start` says both (`deleted after 30m idle or 3h running`).
       Rejected: expiring once the starter has exited, since an agent's `hobo start` runs from a
