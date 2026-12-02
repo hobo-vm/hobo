@@ -27,6 +27,17 @@ extension TimeLimit: CustomStringConvertible {
         guard case .after(let seconds) = self else { return "off" }
         return WholeDuration(seconds: seconds).description
     }
+
+    /// What is left of a run's idle timeout or maximum life, as `hobo list` and the wait for a
+    /// macOS VM slot show it: `45s`, `28m` or `1h 30m`, up to the next minute, with seconds only
+    /// under a minute.
+    public static func timeLeft(seconds: Int) -> String {
+        if seconds < 60 { return "\(seconds)s" }
+        // Not `(seconds + 59) / 60`: `--idle-timeout` takes values large enough to overflow that.
+        let minutes = seconds / 60 + (seconds % 60 == 0 ? 0 : 1)
+        if minutes < 60 { return "\(minutes)m" }
+        return "\(minutes / 60)h" + (minutes % 60 == 0 ? "" : " \(minutes % 60)m")
+    }
 }
 
 public enum TimeLimitError: Error, Equatable, CustomStringConvertible {

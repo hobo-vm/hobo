@@ -52,6 +52,13 @@ public enum Conventions {
     }
 
     /// Root script run once, over password SSH, right after unattended setup.
+    ///
+    /// The screen saver's idle time is the user's for any host, not `-currentHost`: a clone has a
+    /// machine identifier of its own, so a setting kept for the original's host is lost in it, and
+    /// loginwindow then starts the screen saver after its default 20 minutes and locks the screen
+    /// at once, since no lock delay is set. loginwindow reads the any-host value at login (checked
+    /// in its log on macOS 27.2.1, 2026-12-01). `sysadminctl -screenLock off` is kept per host
+    /// too, so it can't stand in.
     public static var script: String {
         """
         set -eu
@@ -64,7 +71,7 @@ public enum Conventions {
         chown \(username):staff /Users/\(username)/.ssh/authorized_keys
         chmod 600 /Users/\(username)/.ssh/authorized_keys
         pmset -a sleep 0 displaysleep 0 disksleep 0
-        sudo -u \(username) defaults -currentHost write com.apple.screensaver idleTime -int 0
+        sudo -u \(username) defaults write com.apple.screensaver idleTime -int 0
         defaults write /Library/Preferences/com.apple.screensaver loginWindowIdleTime -int 0
         defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticDownload -bool false
         defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates -bool false

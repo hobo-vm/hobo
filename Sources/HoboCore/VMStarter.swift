@@ -71,4 +71,22 @@ public struct VMStarter: Codable, Equatable, Sendable {
     public init(argument: String) throws {
         self = try VMConfig.decoder.decode(VMStarter.self, from: Data(argument.utf8))
     }
+
+    /// `started by 4821 bash run.sh, in ~/src/app, 14:02`, as `hobo list -v` and the wait for a
+    /// macOS VM slot show it: the pid, the command if it could be read, the directory and when,
+    /// with the date too if it wasn't today. A newline or tab in the command or directory (make
+    /// passes a recipe's continued lines to `sh -c` as one argument) is shown as `\n` or `\t`, so
+    /// the text stays on one line.
+    public func text(now: Date = .now) -> String {
+        let who = command.map { "\(pid) \(Self.oneLine($0))" } ?? String(pid)
+        let directory = Self.oneLine((directory as NSString).abbreviatingWithTildeInPath)
+        let today = Calendar.current.isDate(at, inSameDayAs: now)
+        let when = at.formatted(date: today ? .omitted : .abbreviated, time: .shortened)
+        return "started by \(who), in \(directory), \(when)"
+    }
+
+    private static func oneLine(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r", with: "\\r").replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\t", with: "\\t")
+    }
 }

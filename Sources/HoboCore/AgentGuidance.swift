@@ -114,6 +114,7 @@ public enum AgentGuidance {
         macOS allows at most 2 running macOS guests per host, counting VMs the user or other agents \
         have running. Linux and Windows guests are uncapped. Stop your session as soon as you are done. If \
         `start` fails because two are running, say so; never stop a VM you didn't start. To wait for \
-        one to stop instead, `start --wait-for-slot`, in the background if the wait may be long.
+        one to stop instead, `start --wait-for-slot` (it says who holds the slots), in the background if \
+        the wait may be long; `--wait-timeout 2h` instead gives up after that long.
         """
 }

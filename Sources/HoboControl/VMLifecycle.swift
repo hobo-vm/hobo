@@ -134,27 +134,42 @@ public struct VMLifecycle: Sendable {
 
     /// `hobo start --wait-for-slot`: runs `start`, and runs it again every `poll` for as long as
     /// it is refused for want of a macOS VM slot (`LifecycleError.macVMLimit`), by `checkMacSlot`
-    /// or by VZ in the VM process; any other error is thrown. It waits until cancelled. Each try
-    /// is a whole start, so one refused by VZ has made and deleted an ephemeral clone, and the
-    /// next makes another. `waiting` is told when a wait begins (true) and when the next try does
+    /// or by VZ in the VM process; any other error is thrown. It waits until cancelled, or until
+    /// `timeout` has passed, when it throws `LifecycleError.macSlotWaitTimedOut`. Each try is a
+    /// whole start, so one refused by VZ has made and deleted an ephemeral clone, and the next
+    /// makes another. `waiting` is told when a wait begins (true) and when the next try does
     /// (false): only during a try can anything have been started.
+    ///
+    /// It says who holds the slots (`MacSlotHolder`) when the wait begins and again when they
+    /// change: which VMs, what started each, and how long each has left. `status` asks a holder's
+    /// VM process for that; nil asks the real one (`runStatus`).
     public func waitingForMacSlot<T>(
-        poll: Duration = VMLifecycle.macSlotPoll, waiting: (Bool) -> Void = { _ in }, _ start: () async throws -> T
+        poll: Duration = VMLifecycle.macSlotPoll, timeout: WholeDuration? = nil,
+        status: (@Sendable (String) async -> VMRunStatus?)? = nil,
+        waiting: (Bool) -> Void = { _ in }, _ start: () async throws -> T
     ) async throws -> T {
-        var said: [String]?
+        let status = status ?? { [self] name in await runStatus(name) }
+        let deadline = timeout.map { ContinuousClock.now + $0.duration }
+        var said: [MacSlotHolder.Identity]?
         while true {
             do {
                 return try await start()
             } catch LifecycleError.macVMLimit(let running) {
                 waiting(true)
-                if running != said {
-                    let holders = running.count >= Self.macVMLimit
-                        ? "\(running.joined(separator: " and ")) are running"
-                        : "VMs outside this store hold \(running.isEmpty ? "them" : "one")"
-                    log("Waiting for a macOS VM slot: \(holders)")
-                    said = running
+                var holders: [MacSlotHolder] = []
+                for name in running {
+                    holders.append(MacSlotHolder(name: name, status: await status(name)))
                 }
-                try await Task.sleep(for: poll)
+                let identities = holders.map(\.identity)
+                if identities != said {
+                    log((["Waiting for a macOS VM slot, held by:"] + MacSlotHolder.report(holders)).joined(separator: "\n"))
+                    said = identities
+                }
+                let left = deadline.map { $0 - ContinuousClock.now }
+                if let timeout, let left, left <= .zero {
+                    throw LifecycleError.macSlotWaitTimedOut(after: timeout.description, holders: MacSlotHolder.report(holders))
+                }
+                try await Task.sleep(for: left.map { min($0, poll) } ?? poll)
                 waiting(false)
             }
         }
@@ -410,6 +425,8 @@ public enum LifecycleError: Error, Equatable, CustomStringConvertible {
     case leaseNeedsEphemeral(String)
     case leaseNeedsStop(String)
     case macVMLimit(running: [String])
+    /// `holders` is `MacSlotHolder.report`'s lines, as the wait last found them.
+    case macSlotWaitTimedOut(after: String, holders: [String])
 
     public var description: String {
         switch self {
@@ -446,6 +463,8 @@ public enum LifecycleError: Error, Equatable, CustomStringConvertible {
                 : "Apple lets a Mac run at most \(VMLifecycle.macVMLimit) macOS VMs at once, counting other apps' (VirtualBuddy, UTM, Parallels), "
                     + "and \(VMLifecycle.macVMLimit) are running\(running.isEmpty ? "" : ", \(running.joined(separator: " and ")) among them"): "
                     + "stopping one makes room (hobo start --wait-for-slot waits for one)"
+        case .macSlotWaitTimedOut(let after, let holders):
+            (["gave up after \(after) waiting for a macOS VM slot, held by:"] + holders).joined(separator: "\n")
         }
     }
 }
@@ -535,5 +554,60 @@ extension VMLifecycle.DiscardResult: Encodable {
         case .deleted: try container.encode("deleted", forKey: .outcome)
         case .notSuspended: try container.encode("notSuspended", forKey: .outcome)
         }
+    }
+}
+
+/// A VM of this store that holds one of the Mac's macOS VM slots, as the wait for one reports it.
+public struct MacSlotHolder: Equatable, Sendable {
+    public var name: String
+    /// What its VM process says; nil if it didn't answer.
+    public var status: VMRunStatus?
+
+    public init(name: String, status: VMRunStatus?) {
+        self.name = name
+        self.status = status
+    }
+
+    /// What the wait compares to decide whether the holders have changed and are worth reporting
+    /// again: the name and starter, not the time left, which changes on every poll and would repeat
+    /// the report every few seconds.
+    struct Identity: Equatable {
+        var name: String
+        var startedBy: VMStarter?
+    }
+
+    var identity: Identity { Identity(name: name, startedBy: status?.startedBy) }
+
+    /// `dev-1a2b: started by 4821 make vm-test, in ~/src/app, 14:02; deleted after 28m more idle`,
+    /// or `deleted in 10m, at its maximum life` when that comes first.
+    func text(now: Date) -> String {
+        guard let status else { return "\(name): its VM process isn't answering" }
+        let timeLeft = if status.state == .stopping {
+            // Its limits no longer count, with or without them, and its slot is about to be free.
+            "stopping"
+        } else if status.idleTimeoutSeconds == nil, status.maxLifeSeconds == nil {
+            "no idle timeout or maximum life, so it runs until stopped"
+        } else if let life = status.lifeSecondsRemaining, life <= status.idleSecondsRemaining ?? .max {
+            // A request holds only the idle timeout, so a busy VM still has this.
+            "deleted in \(TimeLimit.timeLeft(seconds: life)), at its maximum life"
+        } else if let remaining = status.idleSecondsRemaining {
+            "deleted after \(TimeLimit.timeLeft(seconds: remaining)) more idle"
+        } else {
+            // Its countdowns wait for its window, or for the boot to end.
+            "in use, so its idle timeout isn't counting"
+        }
+        return "\(name): " + [status.startedBy?.text(now: now), timeLeft].compactMap { $0 }.joined(separator: "; ")
+    }
+
+    /// A line for each of `holders`, indented, then one for the slots they leave to VMs hobo
+    /// can't see. VZ counts every macOS VM on the Mac, but hobo sees only its own store's, so when
+    /// VZ refuses with fewer of those running, the rest belong to another store or another app.
+    public static func report(_ holders: [MacSlotHolder], now: Date = .now) -> [String] {
+        let outside = VMLifecycle.macVMLimit - holders.count
+        let unseen = outside <= 0 ? [] : [
+            "\(outside) VM\(outside == 1 ? "" : "s") outside this store, in another hobo store or another app "
+                + "(VirtualBuddy, UTM, Parallels), which hobo can't see"
+        ]
+        return (holders.map { $0.text(now: now) } + unseen).map { "  " + $0 }
     }
 }

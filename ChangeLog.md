@@ -8,11 +8,15 @@ says how the file is kept).
 
 ### Added
 
+- `hobo start --wait-for-slot` says which VMs hold the macOS VM slots, what started each and how long each has left, and `--wait-timeout 2h` gives up after that long instead of waiting for ever (#58)
+
 ### Changed
 
 ### Fixed
 
 - An ephemeral VM stops after 3 hours running however busy it is (`hobo start --max-life` changes that), so a script that keeps running commands in a forgotten clone no longer keeps it up for good (#57)
+- A clone of a macOS VM no longer starts its screen saver and locks its screen after 20 idle minutes; VMs built before this release still do, and need building again (#52)
+- `hobo ui` and `hobo screenshot --app` say when a macOS guest's screen is locked, where they failed as if what they looked for wasn't there or captured the lock screen (#52)
 
 ## 0.5.0 - 2026-12-01
 

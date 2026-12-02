@@ -388,29 +388,12 @@ struct List: OutputCommand {
             let snapshotLines = snapshots.isEmpty ? [] : Table.format(
                 snapshots.map { [$0.tag, $0.isLive ? "live" : "disk", createdText($0), fileSize($0.uniqueBytes ?? 0)] }
             ).components(separatedBy: "\n")
-            return (vm.startedBy.map { [startedByText($0)] } ?? []) + snapshotLines
+            return (vm.startedBy.map { [$0.text()] } ?? []) + snapshotLines
         }
         let detailsUnderLines = [[]] + detailsPerVM + [[]] // Neither the header nor the total has any.
         return zip(lines, detailsUnderLines).flatMap { line, details in
             [line] + details.map { indent + $0 }
         }.joined(separator: "\n")
-    }
-
-    /// `started by 4821 bash run.sh, in ~/src/app, 14:02`: the pid, the command if it could be
-    /// read, the directory and when, with the date too if it wasn't today. A newline or tab in the
-    /// command or directory (make passes a recipe's continued lines to `sh -c` as one argument) is
-    /// shown as `\n` or `\t`, so the line stays one line under its VM.
-    static func startedByText(_ starter: VMStarter, now: Date = .now) -> String {
-        let who = starter.command.map { "\(starter.pid) \(oneLine($0))" } ?? String(starter.pid)
-        let directory = oneLine((starter.directory as NSString).abbreviatingWithTildeInPath)
-        let today = Calendar.current.isDate(starter.at, inSameDayAs: now)
-        let when = starter.at.formatted(date: today ? .omitted : .abbreviated, time: .shortened)
-        return "started by \(who), in \(directory), \(when)"
-    }
-
-    private static func oneLine(_ text: String) -> String {
-        text.replacingOccurrences(of: "\r", with: "\\r").replacingOccurrences(of: "\n", with: "\\n")
-            .replacingOccurrences(of: "\t", with: "\\t")
     }
 
     static func snapshotsCell(count: Int, bytes: UInt64) -> String {
@@ -446,19 +429,10 @@ struct List: OutputCommand {
     private static func leaseState(_ summary: VMSummary) -> String? {
         guard summary.state == .running, summary.phase == nil, summary.windowShown == false else { return nil }
         let left = [summary.idleSecondsRemaining, summary.lifeSecondsRemaining].compactMap { $0 }.min()
-            .map { timeLeft(seconds: $0) + " left" }
+            .map { TimeLimit.timeLeft(seconds: $0) + " left" }
         let busy = summary.idleTimeoutSeconds != nil && summary.idleSecondsRemaining == nil
         if busy { return ["busy", left].compactMap { $0 }.joined(separator: ", ") }
         return left ?? "no timeout"
-    }
-
-    /// `45s`, `28m` or `1h 30m`: up to the next minute, with seconds only under a minute.
-    private static func timeLeft(seconds: Int) -> String {
-        if seconds < 60 { return "\(seconds)s" }
-        // Not `(seconds + 59) / 60`: `--idle-timeout` takes values large enough to overflow that.
-        let minutes = seconds / 60 + (seconds % 60 == 0 ? 0 : 1)
-        if minutes < 60 { return "\(minutes)m" }
-        return "\(minutes / 60)h" + (minutes % 60 == 0 ? "" : " \(minutes % 60)m")
     }
 
     private static func crashedState(exitStatus status: Int32) -> String {
@@ -528,8 +502,16 @@ struct Start: OutputCommand {
     )
     var maxLife: TimeLimit?
 
-    @Flag(help: "If the Mac is already running its \(VMLifecycle.macVMLimit) macOS VMs, wait for one to stop instead of failing. It waits until interrupted.")
+    @Flag(help: "If \(VMLifecycle.macVMLimit) macOS VMs are running, wait for one to stop.")
     var waitForSlot = false
+
+    // `<d>`, not `<duration>` as elsewhere: the longer name wraps the help onto a second line, and
+    // the usage text the skill asks for must stay under its size budget (UsageTests).
+    @Option(
+        help: ArgumentHelp("Wait for a slot, but only this long (90s, 30m, 2h).", valueName: "d"),
+        transform: parseWholeDuration
+    )
+    var waitTimeout: WholeDuration?
 
     @Flag(help: #"Print progress as {"event":"log","message":…} lines, then {"event":"result","result":{"name":…,"outcome":…,"status":{"state":…,"pid":…,"ipAddress":…}}}. With --ephemeral, result.name is the clone's."#)
     var json = false
@@ -561,8 +543,8 @@ struct Start: OutputCommand {
                 ? try await lifecycle.startEphemeral(from: self.name, gui: gui, shares: shares, leaseLimits: limits, startedBy: startedBy)
                 : (self.name, try await lifecycle.start(self.name, gui: gui, cold: cold, shares: shares, leaseLimits: limits, startedBy: startedBy))
         }
-        let (name, result) = waitForSlot
-            ? try await lifecycle.waitingForMacSlot(waiting: { now in waitingForSlot.withLock { $0 = now } }, start)
+        let (name, result) = waitForSlot || waitTimeout != nil
+            ? try await lifecycle.waitingForMacSlot(timeout: waitTimeout, waiting: { now in waitingForSlot.withLock { $0 = now } }, start)
             : try await start()
         let text = switch result {
         case .started(let status): "\(name) is running\(Self.details(status))"
@@ -742,12 +724,7 @@ struct Exec: OutputCommand {
             "End the command after this long (90s, 30m, 2h) and exit \(GuestCommandResult.timedOutStatus).",
             valueName: "duration"
         ),
-        transform: { text in
-            guard let timeout = WholeDuration(parsing: text) else {
-                throw ValidationError("give a whole number and a unit (90s, 30m, 2h)")
-            }
-            return timeout
-        }
+        transform: parseWholeDuration
     )
     var timeout: WholeDuration?
 
@@ -1408,6 +1385,14 @@ struct ClaudeUninstall: OutputCommand {
 /// A `--share` argument, resolved against the current directory.
 private func parseShare(_ argument: String) throws -> VMShare {
     try VMShare.parse(argument, currentDirectory: .currentDirectory())
+}
+
+/// What `start --wait-timeout` and `exec --timeout` take.
+private func parseWholeDuration(_ argument: String) throws -> WholeDuration {
+    guard let duration = WholeDuration(parsing: argument) else {
+        throw ValidationError("give a whole number and a unit (90s, 30m, 2h)")
+    }
+    return duration
 }
 
 private func createdText(_ snapshot: Snapshot) -> String {

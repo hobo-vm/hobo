@@ -526,24 +526,82 @@ import Testing
     }
 
     /// `start --wait-for-slot` tries again for as long as the limit refuses, says once who holds
-    /// the slots, and says again when that changes.
+    /// the slots, and says again when that changes, but not when only their time left does.
     @Test func waitingForAMacSlotTriesUntilOneIsFree() async throws {
         defer { cleanUp() }
         let logged = Mutex<[String]>([])
         let lifecycle = VMLifecycle(store: store, executable: URL(filePath: "/bin/hobo")) { line in logged.withLock { $0.append(line) } }
         let refusals: Mutex<[[String]]> = Mutex([["one", "two"], ["one", "two"], ["one"], []])
         let waits = Mutex<[Bool]>([])
-        let started = try await lifecycle.waitingForMacSlot(poll: .milliseconds(1), waiting: { now in waits.withLock { $0.append(now) } }) {
+        let remaining = Mutex(1800)
+        let started = try await lifecycle.waitingForMacSlot(
+            poll: .milliseconds(1),
+            status: { name in
+                name == "one" ? VMRunStatus(state: .running, pid: 1, idleTimeoutSeconds: 1800, idleSecondsRemaining: remaining.withLock { $0 -= 60; return $0 }) : nil
+            },
+            waiting: { now in waits.withLock { $0.append(now) } }
+        ) {
             if let running = refusals.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) { throw LifecycleError.macVMLimit(running: running) }
             return "dev-1234"
         }
         #expect(started == "dev-1234")
         #expect(logged.withLock { $0 } == [
-            "Waiting for a macOS VM slot: one and two are running",
-            "Waiting for a macOS VM slot: VMs outside this store hold one",
-            "Waiting for a macOS VM slot: VMs outside this store hold them",
+            "Waiting for a macOS VM slot, held by:\n  one: deleted after 29m more idle\n  two: its VM process isn't answering",
+            "Waiting for a macOS VM slot, held by:\n  one: deleted after 27m more idle\n"
+                + "  1 VM outside this store, in another hobo store or another app (VirtualBuddy, UTM, Parallels), which hobo can't see",
+            "Waiting for a macOS VM slot, held by:\n"
+                + "  2 VMs outside this store, in another hobo store or another app (VirtualBuddy, UTM, Parallels), which hobo can't see",
         ])
         #expect(waits.withLock { $0 } == [true, false, true, false, true, false, true, false])
+    }
+
+    /// Each holder says what started it and how long it has left, whatever state its timeout is in.
+    @Test func aMacSlotHolderSaysWhatStartedItAndItsTimeLeft() {
+        let now = Date.now
+        let starter = VMStarter(pid: 7, command: "make vm-test", directory: "/src/app", at: now)
+        let report = MacSlotHolder.report([
+            MacSlotHolder(name: "one", status: VMRunStatus(state: .running, pid: 1, idleTimeoutSeconds: 7200, idleSecondsRemaining: 5400, startedBy: starter)),
+            MacSlotHolder(name: "two", status: VMRunStatus(state: .running, pid: 2, idleTimeoutSeconds: 7200)),
+            MacSlotHolder(name: "keeper", status: VMRunStatus(state: .running, pid: 3)),
+            MacSlotHolder(name: "going", status: VMRunStatus(state: .stopping, pid: 4, idleTimeoutSeconds: 7200)),
+            MacSlotHolder(name: "kept-going", status: VMRunStatus(state: .stopping, pid: 5)),
+            MacSlotHolder(name: "old", status: VMRunStatus(
+                state: .running, pid: 6, idleTimeoutSeconds: 7200, idleSecondsRemaining: 5400, maxLifeSeconds: 10800, lifeSecondsRemaining: 600
+            )),
+            MacSlotHolder(name: "watched", status: VMRunStatus(state: .running, pid: 7, idleTimeoutSeconds: 7200, maxLifeSeconds: 10800, lifeSecondsRemaining: 600)),
+            MacSlotHolder(name: "young", status: VMRunStatus(
+                state: .running, pid: 8, idleTimeoutSeconds: 1800, idleSecondsRemaining: 600, maxLifeSeconds: 10800, lifeSecondsRemaining: 9000
+            )),
+        ], now: now)
+        #expect(report == [
+            "  one: \(starter.text(now: now)); deleted after 1h 30m more idle",
+            "  two: in use, so its idle timeout isn't counting",
+            "  keeper: no idle timeout or maximum life, so it runs until stopped",
+            "  going: stopping",
+            "  kept-going: stopping",
+            "  old: deleted in 10m, at its maximum life",
+            "  watched: deleted in 10m, at its maximum life",
+            "  young: deleted after 10m more idle",
+        ])
+    }
+
+    /// `--wait-timeout` gives up once it has passed, with the same report of who holds the slots.
+    @Test func waitingForAMacSlotGivesUpAfterTheTimeout() async throws {
+        defer { cleanUp() }
+        let tries = Mutex(0)
+        let refusal = await #expect(throws: LifecycleError.self) {
+            try await lifecycle.waitingForMacSlot(poll: .milliseconds(1), timeout: WholeDuration(seconds: 1), status: { _ in nil }) {
+                tries.withLock { $0 += 1 }
+                throw LifecycleError.macVMLimit(running: ["one", "two"])
+            }
+        }
+        #expect(refusal == .macSlotWaitTimedOut(
+            after: "1s", holders: ["  one: its VM process isn't answering", "  two: its VM process isn't answering"]
+        ))
+        #expect(refusal?.description == "gave up after 1s waiting for a macOS VM slot, held by:\n"
+            + "  one: its VM process isn't answering\n  two: its VM process isn't answering")
+        // It tried for the whole second, not once.
+        #expect(tries.withLock { $0 } > 10)
     }
 
     /// Only the limit is waited on: a start that fails for anything else fails at once.
