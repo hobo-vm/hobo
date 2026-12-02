@@ -207,8 +207,16 @@ global VMs on 2026-11-01.
        The seeded boot doesn't log in, since loginwindow is up before auto-login is set, so create
        always restarts it before waiting for the first login;
     3. conventions, over password SSH: passwordless sudo, hobo's own insecure ed25519 key (2026-11-08) in
-       `authorized_keys`, no sleep/screensaver, no automatic updates, and hobo-agent's stub with its
-       LaunchDaemon (decision 15). The insecure key stays: a
+       `authorized_keys`, no sleep/screensaver, no automatic updates, no Spotlight indexing, and
+       hobo-agent's stub with its LaunchDaemon (decision 15). Indexing is off (decided 2026-12-02,
+       #54) because Homebrew's `mdfind` query for Xcode waited 9h45m in a clone of Wisp's test VM,
+       twice, and killing it let brew go on. The cause wasn't found: in a clone, the same query
+       answered in under 0.05 s just after boot, across cask installs and uninstalls, and while
+       Spotlight imported every app in `/System/Applications`; the hang came after hours of UI
+       tests in that clone. A throwaway VM rarely needs search, and off, `mdfind` answers at once
+       with nothing. `mdutil` keeps the setting on each volume, so clones and restarts keep it. A
+       recipe that needs Spotlight runs `mdutil -a -i on` in a provision step; a recipe key for it
+       was rejected as a key and a code path for a rare need. The insecure key stays: a
        per-VM key is deferred (decided 2026-11-01, issue #33). The boot then waits (up to
        5 min) for the first auto-login to finish, signalled by the user's tccd opening its TCC.db:
        SSH answers well before then, and shutting down early left the next boot, where recipe steps

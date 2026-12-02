@@ -12,6 +12,8 @@ says how the file is kept).
 
 ### Changed
 
+- A new macOS VM has Spotlight indexing off, so a `brew install` in a clone no longer waits for hours on Homebrew's Spotlight query for Xcode; a recipe that needs Spotlight turns it on with a provision step running `mdutil -a -i on`, and VMs built before this release keep indexing until built again (#54)
+
 ### Fixed
 
 - An ephemeral VM stops after 3 hours running however busy it is (`hobo start --max-life` changes that), so a script that keeps running commands in a forgotten clone no longer keeps it up for good (#57)

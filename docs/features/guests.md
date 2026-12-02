@@ -19,7 +19,9 @@ hobo exec ubuntu -- uname -a
 
 Every guest gets the same conventions, so commands work alike across them: a `hobo` user with
 password `hobo`, passwordless sudo (an administrator on Windows), SSH with hobo's insecure
-key, and no sleep or automatic updates.
+key, and no sleep or automatic updates. A macOS guest also has Spotlight indexing off, since a
+throwaway VM rarely needs search; a recipe that does turns it on with a provision step,
+`inline = "mdutil -a -i on"`.
 
 ## macOS
 

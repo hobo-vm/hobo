@@ -56,6 +56,7 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         test "$(pmset -g | awk '$1 == "sleep" { print $2 }')" = 0
         # For any host, which a clone keeps: its own identifier would lose a -currentHost one.
         test "$(defaults read com.apple.screensaver idleTime)" = 0
+        mdutil -s / | grep -q 'Indexing disabled'
         launchctl print gui/$(id -u) >/dev/null
         '''
 

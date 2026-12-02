@@ -59,6 +59,11 @@ public enum Conventions {
     /// at once, since no lock delay is set. loginwindow reads the any-host value at login (checked
     /// in its log on macOS 27.2.1, 2026-12-01). `sysadminctl -screenLock off` is kept per host
     /// too, so it can't stand in.
+    ///
+    /// Spotlight indexing is off (#54): Homebrew's query for Xcode (`mdfind`) once waited hours in
+    /// a clone, for a cause not found, and a throwaway VM rarely needs search. Off, `mdfind`
+    /// answers at once with nothing. The setting is kept on each volume, so clones and restarts
+    /// keep it; a recipe turns it back on with `mdutil -a -i on` in a provision step.
     public static var script: String {
         """
         set -eu
@@ -75,6 +80,7 @@ public enum Conventions {
         defaults write /Library/Preferences/com.apple.screensaver loginWindowIdleTime -int 0
         defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticDownload -bool false
         defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates -bool false
+        mdutil -a -i off >/dev/null
         install -d -m 755 \((agentPath as NSString).deletingLastPathComponent)
         install -m 755 \(agentUpload) \(agentPath)
         rm -f \(agentUpload)
