@@ -111,7 +111,9 @@ public struct Lease: Sendable {
     public mutating func postpone(at now: Instant) {
         renew(at: now)
         guard let maxLife, started != nil, lifeRemaining(at: now) == .zero else { return }
-        started = now.advanced(by: (idleTimeout ?? .seconds(60)) - maxLife)
+        let grace = idleTimeout ?? .seconds(60)
+        // Backdated so that `grace` is what is left of the maximum life.
+        started = now.advanced(by: grace - maxLife)
     }
 
     public mutating func requestBegan(at now: Instant) {
