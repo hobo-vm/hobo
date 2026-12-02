@@ -732,7 +732,8 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         #expect(try list().contains(try Regex("\(unreadable)\\s+running, ephemeral, \\d+s left")), "still up, and counting again")
         #expect(try output(hobo, ["stop", unreadable], environment: env).contains("Stopped and deleted \(unreadable)"))
 
-        let (untimed, _) = try start("off")
+        // Without an idle timeout the maximum life still counts; only both off leave no timeout.
+        let (untimed, _) = try start("off", ["--max-life", "off"])
         defer { _ = try? run(hobo, ["stop", "--force", untimed], in: work, environment: env) }
         #expect(try list().contains(try Regex("\(untimed)\\s+running, ephemeral, no timeout")))
         #expect(try output(hobo, ["stop", untimed], environment: env).contains("Stopped and deleted \(untimed)"))
