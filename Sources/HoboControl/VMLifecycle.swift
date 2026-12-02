@@ -575,7 +575,10 @@ public struct MacSlotHolder: Equatable, Sendable {
     /// `dev-1a2b: started by 4821 make vm-test, in ~/src/app, 14:02; deleted after 28m more idle`.
     func text(now: Date) -> String {
         guard let status else { return "\(name): its VM process isn't answering" }
-        let idle = if status.idleTimeoutSeconds == nil {
+        let idle = if status.state == .stopping {
+            // Its timeout no longer counts, with or without one, and its slot is about to be free.
+            "stopping"
+        } else if status.idleTimeoutSeconds == nil {
             "no idle timeout, so it runs until stopped"
         } else if let remaining = status.idleSecondsRemaining {
             "deleted after \(IdleTimeout.timeLeft(seconds: remaining)) more idle"

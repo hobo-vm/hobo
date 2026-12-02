@@ -561,11 +561,15 @@ import Testing
             MacSlotHolder(name: "one", status: VMRunStatus(state: .running, pid: 1, idleTimeoutSeconds: 7200, idleSecondsRemaining: 5400, startedBy: starter)),
             MacSlotHolder(name: "two", status: VMRunStatus(state: .running, pid: 2, idleTimeoutSeconds: 7200)),
             MacSlotHolder(name: "keeper", status: VMRunStatus(state: .running, pid: 3)),
+            MacSlotHolder(name: "going", status: VMRunStatus(state: .stopping, pid: 4, idleTimeoutSeconds: 7200)),
+            MacSlotHolder(name: "kept-going", status: VMRunStatus(state: .stopping, pid: 5)),
         ], now: now)
         #expect(report == [
             "  one: \(starter.text(now: now)); deleted after 1h 30m more idle",
             "  two: in use, so its idle timeout isn't counting",
             "  keeper: no idle timeout, so it runs until stopped",
+            "  going: stopping",
+            "  kept-going: stopping",
         ])
     }
 
