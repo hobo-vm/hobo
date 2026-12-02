@@ -489,6 +489,8 @@ struct Start: OutputCommand {
     @Flag(help: "If \(VMLifecycle.macVMLimit) macOS VMs are running, wait for one to stop.")
     var waitForSlot = false
 
+    // `<d>`, not `<duration>` as elsewhere: the longer name wraps the help onto a second line, and
+    // the usage text the skill asks for must stay under its size budget (UsageTests).
     @Option(
         help: ArgumentHelp("Wait for a slot, but only this long (90s, 30m, 2h).", valueName: "d"),
         transform: parseWholeDuration
