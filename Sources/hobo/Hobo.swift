@@ -447,9 +447,8 @@ struct List: OutputCommand {
         guard summary.state == .running, summary.phase == nil, summary.windowShown == false else { return nil }
         let left = [summary.idleSecondsRemaining, summary.lifeSecondsRemaining].compactMap { $0 }.min()
             .map { timeLeft(seconds: $0) + " left" }
-        if summary.idleTimeoutSeconds != nil, summary.idleSecondsRemaining == nil {
-            return ["busy", left].compactMap { $0 }.joined(separator: ", ")
-        }
+        let busy = summary.idleTimeoutSeconds != nil && summary.idleSecondsRemaining == nil
+        if busy { return ["busy", left].compactMap { $0 }.joined(separator: ", ") }
         return left ?? "no timeout"
     }
 
