@@ -55,6 +55,27 @@ struct ListTableTests {
         #expect(state(phase: "stopping") == "stopping, ephemeral")
     }
 
+    /// One countdown, to whichever limit ends the run first; the maximum life goes on counting
+    /// while a request holds the idle timeout.
+    @Test func anEphemeralRowSaysWhenItStopsByEitherLimit() {
+        var ephemeral = config
+        ephemeral.ephemeral = true
+        func state(timeout: Int? = 1800, idle: Int? = nil, life: Int? = 10800, lifeLeft: Int? = nil) -> String {
+            var running = summary(.running(ephemeral, pid: 4242))
+            running.windowShown = false
+            running.idleTimeoutSeconds = timeout
+            running.idleSecondsRemaining = idle
+            running.maxLifeSeconds = life
+            running.lifeSecondsRemaining = lifeLeft
+            return List.row(running)[1]
+        }
+        #expect(state(idle: 1680, lifeLeft: 9000) == "running, ephemeral, 28m left")
+        #expect(state(idle: 1680, lifeLeft: 600) == "running, ephemeral, 10m left")
+        #expect(state(lifeLeft: 4320) == "running, ephemeral, busy, 1h 12m left", "a request holds only the idle timeout")
+        #expect(state(timeout: nil, lifeLeft: 600) == "running, ephemeral, 10m left")
+        #expect(state(timeout: nil, life: nil) == "running, ephemeral, no timeout")
+    }
+
     @Test func aNormalVMsRowHasNoIdleTimeout() {
         var running = summary(.running(config, pid: 4242))
         running.windowShown = false
@@ -72,12 +93,15 @@ struct ListTableTests {
         #expect(List.row(running)[1] == "running, ephemeral, \(text)")
     }
 
-    @Test func startSaysTheAddressAndTheIdleTimeout() {
+    @Test func startSaysTheAddressAndTheLimits() {
         #expect(Start.details(nil) == "")
         #expect(Start.details(VMRunStatus(state: .running, pid: 1)) == "")
         #expect(Start.details(VMRunStatus(state: .running, pid: 1, ipAddress: "192.168.64.5")) == " (192.168.64.5)")
         #expect(Start.details(VMRunStatus(state: .running, pid: 1, ipAddress: "192.168.64.5", idleTimeoutSeconds: 1800))
             == " (192.168.64.5); deleted after 30m idle")
+        #expect(Start.details(VMRunStatus(state: .running, pid: 1, idleTimeoutSeconds: 1800, maxLifeSeconds: 10800))
+            == "; deleted after 30m idle or 3h running")
+        #expect(Start.details(VMRunStatus(state: .running, pid: 1, maxLifeSeconds: 10800)) == "; deleted after 3h running")
     }
 
     @Test func aRunningRowsStateIsWhatItsProcessSays() {

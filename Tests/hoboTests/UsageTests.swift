@@ -160,19 +160,24 @@ struct WaitForSlotFlagTests {
     }
 }
 
-struct IdleTimeoutOptionTests {
+struct LeaseOptionTests {
     /// A typo mustn't reach the VM process, whose missing option would mean the standard timeout.
     @Test func startRefusesATypo() throws {
         #expect(try Start.parse(["dev", "--ephemeral"]).idleTimeout == nil)
         #expect(try Start.parse(["dev", "--ephemeral", "--idle-timeout", "off"]).idleTimeout == .off)
         #expect(try Start.parse(["dev", "--ephemeral", "--idle-timeout", "90s"]).idleTimeout == .after(seconds: 90))
+        #expect(try Start.parse(["dev", "--ephemeral"]).maxLife == nil)
+        #expect(try Start.parse(["dev", "--ephemeral", "--max-life", "off"]).maxLife == .off)
+        #expect(try Start.parse(["dev", "--ephemeral", "--max-life", "8h"]).maxLife == .after(seconds: 28800))
         #expect(throws: (any Error).self) { try Start.parse(["dev", "--ephemeral", "--idle-timeout", "30"]) }
+        #expect(throws: (any Error).self) { try Start.parse(["dev", "--ephemeral", "--max-life", "3"]) }
     }
 
     @Test func theVMProcessReadsTheOptionItIsGiven() throws {
         #expect(try VMRun.parse(["dev"]).idleTimeout == nil)
         #expect(try VMRun.parse(["dev", "--idle-timeout", "off"]).idleTimeout == .off)
         #expect(try VMRun.parse(["dev", "--idle-timeout", "90s"]).idleTimeout == .after(seconds: 90))
+        #expect(try VMRun.parse(["dev", "--max-life", "8h"]).maxLife == .after(seconds: 28800))
     }
 }
 

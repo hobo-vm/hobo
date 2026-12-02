@@ -7,8 +7,8 @@ sidebar:
 
 `hobo clone` copies a stopped VM instantly, since APFS shares the disk blocks until either VM
 changes them, and the copy can run beside the original. `hobo start --ephemeral` goes one step
-further: it boots a throwaway clone that deletes itself when it stops, or after half an hour
-idle. Build a VM once, then try anything in a fresh copy.
+further: it boots a throwaway clone that deletes itself when it stops, after half an hour idle, or
+after three hours however busy. Build a VM once, then try anything in a fresh copy.
 
 ```console
 $ hobo start dev --ephemeral
@@ -16,7 +16,7 @@ Cloned dev to dev-6b62
 Starting dev-6b62
   waiting for a DHCP lease
   waiting for SSH on 192.168.64.6
-dev-6b62 is running (192.168.64.6); deleted after 30m idle
+dev-6b62 is running (192.168.64.6); deleted after 30m idle or 3h running
 
 $ hobo stop dev-6b62
   shutting down over SSH
@@ -47,6 +47,7 @@ A clone is left stopped, and `clone` says how to boot it. For a throwaway copy t
 ```sh
 hobo start dev --ephemeral                    # clone, start, print the clone's name
 hobo start dev --ephemeral --idle-timeout 2h  # or 90s, 30m, off
+hobo start dev --ephemeral --max-life 8h      # for a session longer than 3 hours
 hobo start dev --ephemeral --wait-for-slot    # wait if two macOS VMs are already running
 ```
 
@@ -55,7 +56,10 @@ it has left. It's deleted:
 
 - when it stops, however it stops: `hobo stop`, a shutdown inside the guest, or a crash;
 - when it has sat idle for its timeout, 30 minutes unless `--idle-timeout` says otherwise. Any
-  hobo command on it except `list` resets the clock; plain SSH doesn't.
+  hobo command on it except `list` resets the clock; plain SSH doesn't;
+- when it has run for its maximum life, 3 hours unless `--max-life` says otherwise, however busy
+  it is, so a script left polling it with `hobo exec` can't keep it up. Only a showing window holds
+  it off; closing the window then stops the VM.
 
 `hobo list -v` says what started each one: the process that ran `hobo start` (or the
 `hobo snapshot restore` that set it running again), and in which directory, which tells apart the

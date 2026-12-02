@@ -166,8 +166,8 @@ Full guide → [hobo.gsquared.app/snapshots](https://hobo.gsquared.app/snapshots
 
 `hobo clone` copies a stopped VM instantly, since APFS shares the disk blocks until either VM
 changes them, and the copy can run beside the original. `hobo start --ephemeral` goes one step
-further: it boots a throwaway clone that deletes itself when it stops, or after half an hour
-idle. Build a VM once, then try anything in a fresh copy.
+further: it boots a throwaway clone that deletes itself when it stops, after half an hour idle, or
+after three hours however busy. Build a VM once, then try anything in a fresh copy.
 
 ```console
 $ hobo start dev --ephemeral
@@ -175,7 +175,7 @@ Cloned dev to dev-6b62
 Starting dev-6b62
   waiting for a DHCP lease
   waiting for SSH on 192.168.64.6
-dev-6b62 is running (192.168.64.6); deleted after 30m idle
+dev-6b62 is running (192.168.64.6); deleted after 30m idle or 3h running
 
 $ hobo stop dev-6b62
   shutting down over SSH

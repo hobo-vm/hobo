@@ -87,12 +87,18 @@ public struct VMRunStatus: Codable, Equatable, Sendable {
     /// What is left of it, rounded up. Absent while it isn't counting: until the boot sequence ends,
     /// while a request is running or the window is showing, and once the VM is stopping.
     public var idleSecondsRemaining: Int?
+    /// The maximum life this run has, if it has one: only an ephemeral VM does (decision 18).
+    public var maxLifeSeconds: Int?
+    /// What is left of it, rounded up. Absent until the boot sequence ends, while the window is
+    /// showing, and once the VM is stopping; a running request doesn't hold it.
+    public var lifeSecondsRemaining: Int?
     /// What started this run (see `VMStarter`).
     public var startedBy: VMStarter?
 
     public init(
         state: State, pid: Int32, detail: String? = nil, ipAddress: String? = nil, windowShown: Bool = false,
-        idleTimeoutSeconds: Int? = nil, idleSecondsRemaining: Int? = nil, startedBy: VMStarter? = nil
+        idleTimeoutSeconds: Int? = nil, idleSecondsRemaining: Int? = nil, maxLifeSeconds: Int? = nil,
+        lifeSecondsRemaining: Int? = nil, startedBy: VMStarter? = nil
     ) {
         self.state = state
         self.pid = pid
@@ -101,6 +107,8 @@ public struct VMRunStatus: Codable, Equatable, Sendable {
         self.windowShown = windowShown
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.idleSecondsRemaining = idleSecondsRemaining
+        self.maxLifeSeconds = maxLifeSeconds
+        self.lifeSecondsRemaining = lifeSecondsRemaining
         self.startedBy = startedBy
     }
 }

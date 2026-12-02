@@ -40,6 +40,12 @@ public struct VMSummary: Encodable, Equatable, Sendable {
     /// What is left of it, rounded up. Absent while a request or window holds it or it isn't
     /// counting yet. Only from `VMLifecycle.listing()`.
     public var idleSecondsRemaining: Int?
+    /// The maximum life a `running` ephemeral VM's process says this run has; absent with `off`.
+    /// Only from `VMLifecycle.listing()`.
+    public var maxLifeSeconds: Int?
+    /// What is left of it, rounded up. Absent while a window holds it or it isn't counting yet;
+    /// a running request doesn't hold it. Only from `VMLifecycle.listing()`.
+    public var lifeSecondsRemaining: Int?
     /// What started a `running` VM's run (see `VMStarter`), as its process reports it. Only from
     /// `VMLifecycle.listing()`.
     public var startedBy: VMStarter?

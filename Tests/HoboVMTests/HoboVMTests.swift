@@ -672,10 +672,10 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
     /// Decision 18 on a real clone of the stopped VM `litest`: a renewal restarts the timeout, a request
     /// outlasting it holds it, `list` shows the countdown without renewing it, and expiry stops and
     /// deletes the clone. `set --keep`, an unreadable `config.json` and `off` each spare a clone past a
-    /// timeout that has passed.
+    /// timeout that has passed. A maximum life ends a clone that is kept busy (#57).
     private func checkIdleTimeout(hobo: String, work: URL, vms: URL, env: [String: String]) throws {
-        func start(_ timeout: String) throws -> (name: String, text: String) {
-            let started = try output(hobo, ["start", "litest", "--ephemeral", "--idle-timeout", timeout], environment: env)
+        func start(_ timeout: String, _ more: [String] = []) throws -> (name: String, text: String) {
+            let started = try output(hobo, ["start", "litest", "--ephemeral", "--idle-timeout", timeout] + more, environment: env)
             let name = try #require(started.firstMatch(of: /(litest-[0-9a-f]{4}) is running/)?.1, "\(started)")
             return (String(name), started)
         }
@@ -700,6 +700,17 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
             Thread.sleep(forTimeInterval: 2)
         }
         #expect(!exists(expiring), "expired and deleted")
+
+        // A watcher's `exec` every few seconds renews the idle timeout but not the maximum life.
+        let (watched, watchedText) = try start("30m", ["--max-life", "40s"])
+        defer { _ = try? run(hobo, ["stop", "--force", watched], in: work, environment: env) }
+        #expect(watchedText.contains("deleted after 30m idle or 40s running"), "\(watchedText)")
+        let lifeDeadline = Date.now.addingTimeInterval(180)
+        while exists(watched), Date.now < lifeDeadline {
+            _ = try? run(hobo, ["exec", watched, "--", "true"], in: work, environment: env)
+            Thread.sleep(forTimeInterval: 3)
+        }
+        #expect(!exists(watched), "its maximum life ended it however busy")
 
         let (kept, _) = try start("20s")
         defer { _ = try? run(hobo, ["stop", "--force", kept], in: work, environment: env) }

@@ -17,7 +17,7 @@ public final class VMRunner {
     nonisolated static let outputChunkBytes = 64 << 10
 
     /// Stops while the host sleeps, along with whatever was using the VM.
-    private let idleClock = SuspendingClock()
+    private let leaseClock = SuspendingClock()
 
     let store: VMStore
     let name: String
@@ -27,8 +27,9 @@ public final class VMRunner {
     let activateWindow: Bool
     /// `start --share`: shares for this run only, on top of `config.json`'s.
     let runShares: [VMShare]
-    /// `start --idle-timeout`, in place of the standard one. Only an ephemeral VM has one.
-    let idleTimeout: IdleTimeout?
+    /// `start --idle-timeout` and `--max-life`, in place of the standard ones. Only an ephemeral VM
+    /// has a lease.
+    let leaseLimits: LeaseLimits
     let log: @Sendable (String) -> Void
 
     /// The process's one runner, held here because nothing else keeps it alive between control
@@ -47,11 +48,11 @@ public final class VMRunner {
     private var snapshotSave: Task<ControlResponse, Never>?
     /// The VM's name as its bundle spells it, once found; `name` may differ in case.
     private var bundleName: String?
-    /// Nil if this run has no idle timeout: a normal VM, `--idle-timeout off`, or `hobo set --keep`.
-    private var idleTimer: IdleTimer?
+    /// Nil if nothing ends this run on its own: a normal VM, both limits off, or `hobo set --keep`.
+    private var lease: Lease?
 
     public init(
-        store: VMStore = .standard(), name: String, gui: Bool = false, activateWindow: Bool = true, runShares: [VMShare] = [], idleTimeout: IdleTimeout? = nil,
+        store: VMStore = .standard(), name: String, gui: Bool = false, activateWindow: Bool = true, runShares: [VMShare] = [], leaseLimits: LeaseLimits = LeaseLimits(),
         startedBy: VMStarter? = nil, log: @escaping @Sendable (String) -> Void
     ) {
         self.store = store
@@ -59,7 +60,7 @@ public final class VMRunner {
         self.gui = gui
         self.activateWindow = activateWindow
         self.runShares = runShares
-        self.idleTimeout = idleTimeout
+        self.leaseLimits = leaseLimits
         // What started this run (see `VMStarter`), which every status reports.
         status.startedBy = startedBy
         self.log = log
@@ -89,9 +90,7 @@ public final class VMRunner {
         let config = try VMConfig.load(from: vm.bundle.appending(path: VMStore.configFile))
         // From now on, the VM going without a process and saved state deletes it.
         if config.ephemeral { try Data().write(to: vm.bundle.appending(path: VMStore.startedMarker)) }
-        if config.ephemeral, case .after(let seconds) = idleTimeout ?? .standard {
-            idleTimer = IdleTimer(timeout: .seconds(seconds))
-        }
+        if config.ephemeral { lease = leaseLimits.lease() }
         guard let mac = VZMACAddress(string: config.macAddress) else { throw RunnerError.badMACAddress(config.macAddress) }
 
         server = try ControlServer(path: job.socket) { [weak self] request, reply in
@@ -138,7 +137,7 @@ public final class VMRunner {
         }
         Task {
             await waitUntilReachable(guest, resumed: saved != nil)
-            startIdleCountdown()
+            startLeaseCountdown()
             // Only once the guest answers: its login prompt or login window shows well before
             // it is usable. After a timeout it shows anyway, so a stuck boot can be looked at.
             if gui, status.state != .stopping { showWindow(guest, activate: activateWindow) }
@@ -237,50 +236,57 @@ public final class VMRunner {
     /// Decision 18: once the boot sequence has ended, however it ended, so a short timeout can't end
     /// a guest still booting and a stuck boot still gets cleaned up. A 1 s tick rather than a sleep
     /// until the deadline, which requests and the window keep moving.
-    private func startIdleCountdown() {
-        guard idleTimer != nil else { return }
-        idleTimer?.start(at: idleClock.now)
+    private func startLeaseCountdown() {
+        guard lease != nil else { return }
+        lease?.start(at: leaseClock.now)
         Task {
-            while idleTimer != nil {
-                try? await Task.sleep(for: .seconds(1), clock: idleClock)
-                checkIdleTimer()
+            while lease != nil {
+                try? await Task.sleep(for: .seconds(1), clock: leaseClock)
+                checkLease()
             }
         }
     }
 
-    private func checkIdleTimer() {
+    private func checkLease() {
         guard status.state != .stopping else { return }
-        let now = idleClock.now
-        idleTimer?.setWindowShown(window?.isShown ?? false, at: now)
-        guard let timer = idleTimer, timer.hasExpired(at: now) else { return }
-        guard refreshIdleTimerFromConfig() else {
+        let now = leaseClock.now
+        lease?.setWindowShown(window?.isShown ?? false, at: now)
+        guard let expiry = lease?.expiry(at: now) else { return }
+        guard refreshLeaseFromConfig() else {
             // It may have been kept; only `config.json` can say, so nothing is deleted on a guess.
-            log("warning: \(VMStore.configFile) is unreadable, so \(name) stays up past its idle timeout")
-            idleTimer?.renew(at: now)
+            log("warning: \(VMStore.configFile) is unreadable, so \(name) stays up past its lease")
+            lease?.postpone(at: now)
             return
         }
-        guard idleTimer != nil else { return } // Kept since the timer started.
-        log("Idle for \(IdleTimeout.after(seconds: timer.timeoutSeconds)); stopping")
+        guard lease != nil else { return } // Kept since the countdown started.
+        switch expiry {
+        case .idle(let timeout): log("Idle for \(TimeLimit.after(seconds: timeout.secondsRoundedUp)); stopping")
+        case .maxLife(let life): log("Up for its maximum life of \(TimeLimit.after(seconds: life.secondsRoundedUp)); stopping")
+        }
         beginStop(force: false)
     }
 
-    /// `hobo set --keep` only changes `config.json`, so it is read again wherever the timer matters:
-    /// a kept VM has no idle timeout from then on. Returns whether the file could be read.
-    private func refreshIdleTimerFromConfig() -> Bool {
+    /// `hobo set --keep` only changes `config.json`, so it is read again wherever the lease matters:
+    /// a kept VM has no lease from then on. Returns whether the file could be read.
+    private func refreshLeaseFromConfig() -> Bool {
         guard let config = try? VMConfig.load(from: store.bundle(for: name).appending(path: VMStore.configFile)) else { return false }
-        if !config.ephemeral { idleTimer = nil }
+        if !config.ephemeral { lease = nil }
         return true
     }
 
     private func currentStatus() -> VMRunStatus {
         var status = status
         status.windowShown = window?.isShown ?? false
-        if idleTimer != nil { _ = refreshIdleTimerFromConfig() }
-        let now = idleClock.now
-        idleTimer?.setWindowShown(status.windowShown, at: now)
-        if let idleTimer {
-            status.idleTimeoutSeconds = idleTimer.timeoutSeconds
-            if status.state != .stopping { status.idleSecondsRemaining = idleTimer.secondsRemaining(at: now) }
+        if lease != nil { _ = refreshLeaseFromConfig() }
+        let now = leaseClock.now
+        lease?.setWindowShown(status.windowShown, at: now)
+        if let lease {
+            status.idleTimeoutSeconds = lease.idleTimeout?.secondsRoundedUp
+            status.maxLifeSeconds = lease.maxLife?.secondsRoundedUp
+            if status.state != .stopping {
+                status.idleSecondsRemaining = lease.idleRemaining(at: now)?.secondsRoundedUp
+                status.lifeSecondsRemaining = lease.lifeRemaining(at: now)?.secondsRoundedUp
+            }
         }
         return status
     }
@@ -288,11 +294,11 @@ public final class VMRunner {
     private func handle(_ request: ControlRequest, reply: ControlReply) async -> ControlResponse {
         // `renew` restarts the countdown without holding it: its answer reports the time left, and a
         // request holding the timer would leave none to report.
-        if request == .renew { idleTimer?.renew(at: idleClock.now) }
-        // Other activity holds the countdown for as long as it runs: a long `exec` is the opposite of
-        // idle. A client that hangs up cancels its request, so an abandoned one can't hold it.
-        if request.holdsIdleTimeout { idleTimer?.requestBegan(at: idleClock.now) }
-        defer { if request.holdsIdleTimeout { idleTimer?.requestEnded(at: idleClock.now) } }
+        if request == .renew { lease?.renew(at: leaseClock.now) }
+        // Other activity holds the idle countdown for as long as it runs: a long `exec` is the opposite
+        // of idle. It doesn't hold the maximum life, or a watcher's `exec` could keep a clone up forever. A client that hangs up cancels its request, so an abandoned one can't hold it.
+        if request.holdsIdleTimeout { lease?.requestBegan(at: leaseClock.now) }
+        defer { if request.holdsIdleTimeout { lease?.requestEnded(at: leaseClock.now) } }
         switch request {
         case .status, .renew:
             return .status(currentStatus())

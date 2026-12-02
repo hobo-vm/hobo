@@ -436,15 +436,21 @@ struct List: OutputCommand {
         case .stopped, .building, .failed, .broken: summary.state.rawValue
         }
         guard summary.config?.ephemeral == true else { return state }
-        return [state, "ephemeral", idleTimeoutState(summary)].compactMap { $0 }.joined(separator: ", ")
+        return [state, "ephemeral", leaseState(summary)].compactMap { $0 }.joined(separator: ", ")
     }
 
-    /// An ephemeral VM's idle timeout, for a VM plainly running whose process answered (only then is
-    /// `windowShown` set). A showing window explains itself, and holds the countdown.
-    private static func idleTimeoutState(_ summary: VMSummary) -> String? {
+    /// When an ephemeral VM stops on its own, by whichever of its idle timeout and maximum life
+    /// comes first, for a VM plainly running whose process answered (only then is `windowShown`
+    /// set). A showing window explains itself, and holds both. `busy` while a request holds the
+    /// idle timeout, with the maximum life's time left, which goes on counting.
+    private static func leaseState(_ summary: VMSummary) -> String? {
         guard summary.state == .running, summary.phase == nil, summary.windowShown == false else { return nil }
-        if let remaining = summary.idleSecondsRemaining { return timeLeft(seconds: remaining) + " left" }
-        return summary.idleTimeoutSeconds == nil ? "no timeout" : "busy"
+        let left = [summary.idleSecondsRemaining, summary.lifeSecondsRemaining].compactMap { $0 }.min()
+            .map { timeLeft(seconds: $0) + " left" }
+        if summary.idleTimeoutSeconds != nil, summary.idleSecondsRemaining == nil {
+            return ["busy", left].compactMap { $0 }.joined(separator: ", ")
+        }
+        return left ?? "no timeout"
     }
 
     /// `45s`, `28m` or `1h 30m`: up to the next minute, with seconds only under a minute.
@@ -503,14 +509,25 @@ struct Start: OutputCommand {
     @Option(
         help: ArgumentHelp(
             """
-            How long an ephemeral VM may sit idle before it stops, which deletes it: 90s, 30m, 2h, or off. Defaults to \
-            \(IdleTimeout.standard). Using the VM through hobo resets the clock; raw SSH doesn't.
+            How long an ephemeral VM may sit idle before it stops and is deleted: 90s, 30m, 2h, or off. Defaults to \
+            \(LeaseLimits.standardIdleTimeout). Using it through hobo resets the clock.
             """,
             valueName: "duration"
         ),
-        transform: IdleTimeout.init(parsing:)
+        transform: TimeLimit.init(parsing:)
     )
-    var idleTimeout: IdleTimeout?
+    var idleTimeout: TimeLimit?
+
+    @Option(
+        help: ArgumentHelp(
+            """
+            The most it may run, however busy. Defaults to \(LeaseLimits.standardMaxLife).
+            """,
+            valueName: "duration"
+        ),
+        transform: TimeLimit.init(parsing:)
+    )
+    var maxLife: TimeLimit?
 
     @Flag(help: "If the Mac is already running its \(VMLifecycle.macVMLimit) macOS VMs, wait for one to stop instead of failing. It waits until interrupted.")
     var waitForSlot = false
@@ -540,9 +557,10 @@ struct Start: OutputCommand {
         let start = {
             // Taken at each try, so a run that waited for a slot says when it really started.
             let startedBy = VMStarter.current()
+            let limits = LeaseLimits(idleTimeout: idleTimeout, maxLife: maxLife)
             return ephemeral
-                ? try await lifecycle.startEphemeral(from: self.name, gui: gui, shares: shares, idleTimeout: idleTimeout, startedBy: startedBy)
-                : (self.name, try await lifecycle.start(self.name, gui: gui, cold: cold, shares: shares, idleTimeout: idleTimeout, startedBy: startedBy))
+                ? try await lifecycle.startEphemeral(from: self.name, gui: gui, shares: shares, leaseLimits: limits, startedBy: startedBy)
+                : (self.name, try await lifecycle.start(self.name, gui: gui, cold: cold, shares: shares, leaseLimits: limits, startedBy: startedBy))
         }
         let (name, result) = waitForSlot
             ? try await lifecycle.waitingForMacSlot(waiting: { now in waitingForSlot.withLock { $0 = now } }, start)
@@ -555,12 +573,15 @@ struct Start: OutputCommand {
         return Reply(NamedStartResult(name: name, result: result), text: text)
     }
 
-    /// What follows the outcome: e.g. ` (192.168.64.5); deleted after 30m idle`. The timeout is said
-    /// up front because a VM that expires leaves nothing behind to say why it is gone.
+    /// What follows the outcome: e.g. ` (192.168.64.5); deleted after 30m idle or 3h running`. The
+    /// limits are said up front because a VM that expires leaves nothing behind to say why it is gone.
     static func details(_ status: VMRunStatus?) -> String {
         let address = status?.ipAddress.map { " (\($0))" } ?? ""
-        let timeout = status?.idleTimeoutSeconds.map { "; deleted after \(IdleTimeout.after(seconds: $0)) idle" } ?? ""
-        return address + timeout
+        let limits = [
+            status?.idleTimeoutSeconds.map { "\(TimeLimit.after(seconds: $0)) idle" },
+            status?.maxLifeSeconds.map { "\(TimeLimit.after(seconds: $0)) running" },
+        ].compactMap { $0 }
+        return address + (limits.isEmpty ? "" : "; deleted after " + limits.joined(separator: " or "))
     }
 }
 
@@ -956,8 +977,10 @@ struct VMRun: ParsableCommand {
     @Flag(name: .customLong("no-activate")) var noActivate = false
     /// `start --share`, as `VMShare.argument` wrote them: absolute paths.
     @Option(name: .customLong("share")) var shares: [String] = []
-    /// `start --idle-timeout`, as `IdleTimeout.description` wrote it.
-    @Option(name: .customLong("idle-timeout"), transform: IdleTimeout.init(parsing:)) var idleTimeout: IdleTimeout?
+    /// `start --idle-timeout`, as `TimeLimit.description` wrote it.
+    @Option(name: .customLong("idle-timeout"), transform: TimeLimit.init(parsing:)) var idleTimeout: TimeLimit?
+    /// `start --max-life`, as `TimeLimit.description` wrote it.
+    @Option(name: .customLong("max-life"), transform: TimeLimit.init(parsing:)) var maxLife: TimeLimit?
     /// What ran `hobo start` or `hobo snapshot restore`, as `VMStarter.argument` wrote it.
     @Option(name: .customLong("started-by"), transform: VMStarter.init(argument:)) var startedBy: VMStarter?
 
@@ -965,7 +988,7 @@ struct VMRun: ParsableCommand {
         let name = name
         let gui = gui
         let activateWindow = !noActivate
-        let idleTimeout = idleTimeout
+        let leaseLimits = LeaseLimits(idleTimeout: idleTimeout, maxLife: maxLife)
         let startedBy = startedBy
         let runShares = try shares.map { try VMShare.parse($0, currentDirectory: URL(filePath: "/")) }
         // `Entry` calls this on the main thread, before anything else is running.
@@ -974,7 +997,7 @@ struct VMRun: ParsableCommand {
             // Never in the Dock, and takes focus only when `hobo view` or `--gui` shows the window.
             app.setActivationPolicy(.accessory)
             Task {
-                await VMRunner(name: name, gui: gui, activateWindow: activateWindow, runShares: runShares, idleTimeout: idleTimeout, startedBy: startedBy) { line in
+                await VMRunner(name: name, gui: gui, activateWindow: activateWindow, runShares: runShares, leaseLimits: leaseLimits, startedBy: startedBy) { line in
                     print("\(Date.now.formatted(.iso8601)) \(line)")
                     fflush(stdout)
                 }.start()

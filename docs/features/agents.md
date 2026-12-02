@@ -72,6 +72,6 @@ holds, so the skill has an agent name the commands it will use.
 ## Leaving no trace
 
 [Ephemeral VMs](./clones.md#ephemeral-vms) are made for agents: each one is deleted when it stops,
-and stops itself after 30 minutes idle, so an agent session that ends abruptly doesn't leave VMs
-running. VM windows never take focus unless a person opens one, so agents can work while you keep
+and stops itself after 30 minutes idle or 3 hours running, so an agent session that ends abruptly
+doesn't leave VMs running. VM windows never take focus unless a person opens one, so agents can work while you keep
 using the Mac.

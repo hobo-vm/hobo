@@ -12,6 +12,8 @@ says how the file is kept).
 
 ### Fixed
 
+- An ephemeral VM stops after 3 hours running however busy it is (`hobo start --max-life` changes that), so a script that keeps running commands in a forgotten clone no longer keeps it up for good (#57)
+
 ## 0.5.0 - 2026-12-01
 
 ### Added

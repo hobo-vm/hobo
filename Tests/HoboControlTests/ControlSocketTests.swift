@@ -58,11 +58,13 @@ import Synchronization
         #expect(try await ControlClient.send(.view(), to: socket) == .accepted)
     }
 
-    @Test func idleTimeoutFieldsRoundTripAndAreAbsentWithoutOne() throws {
-        let timed = ControlResponse.status(VMRunStatus(state: .running, pid: 7, idleTimeoutSeconds: 1800, idleSecondsRemaining: 90))
+    @Test func leaseFieldsRoundTripAndAreAbsentWithoutOne() throws {
+        let timed = ControlResponse.status(VMRunStatus(
+            state: .running, pid: 7, idleTimeoutSeconds: 1800, idleSecondsRemaining: 90, maxLifeSeconds: 10800, lifeSecondsRemaining: 600
+        ))
         #expect(try ControlSocket.decode(ControlResponse.self, from: ControlSocket.encode(timed).dropLast()) == timed)
-        let untimed = try ControlSocket.encode(VMRunStatus(state: .running, pid: 7))
-        #expect(!String(decoding: untimed, as: UTF8.self).contains("idle"))
+        let untimed = String(decoding: try ControlSocket.encode(VMRunStatus(state: .running, pid: 7)), as: UTF8.self)
+        #expect(!untimed.contains("idle") && !untimed.contains("Life"))
     }
 
     /// A plain look isn't use, or a polling `hobo list` would keep a forgotten VM alive; a `renew`

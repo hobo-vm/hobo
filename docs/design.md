@@ -845,6 +845,19 @@ global VMs on 2026-11-01.
       the timeout, since an expiry leaves nothing behind to say why the VM is gone (a kept log or
       record would pile up, as decision 12 says of logs); `hobo usage` and `AgentGuidance` say a VM
       not found mid-session has probably expired.
+    - A maximum life bounds the run however busy it is (2026-12-02, #57): a stopped test run left
+      two clones up for 11 hours, holding both macOS slots, because a watcher script ran `hobo exec`
+      in each every minute and every request renews the idle timeout. `start --max-life <d>` (same
+      form, or `off`) defaults to 3h. Like the idle timeout it counts the host's awake time from the
+      end of the boot sequence, lasts one run (a resume starts it over), can't change on a running
+      VM, and ends with `set --keep`. Nothing renews it, and a running request doesn't hold it, so
+      an `exec` in flight fails as under any stop; only a showing window holds it, and closing one
+      past it stops the VM at once. `hobo list` shows whichever limit ends first (`busy, 1h12m left`
+      while a request holds the idle timeout), `--json` adds `maxLifeSeconds` and
+      `lifeSecondsRemaining`, and `start` says both (`deleted after 30m idle or 3h running`).
+      Rejected: expiring once the starter has exited, since an agent's `hobo start` runs from a
+      tool call's shell that exits at once; and an `exec` flag that doesn't renew, which helps only
+      a watcher whose author knew to pass it.
     - `hobo list` says what started each running VM (2026-12-01, #53): sessions sharing a Mac
       couldn't tell their clones apart. `start` records its parent process (`hobo` itself exits),
       that process's command line and pid, the directory `start` ran in, and the time, and passes

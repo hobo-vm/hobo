@@ -29,13 +29,13 @@ public struct VMLifecycle: Sendable {
     /// boots it instead. With `gui`, the VM's window opens once the guest answers SSH, or at once if
     /// it is already running. `shares` are for this run only, on top of the VM's own; they can't be
     /// added to a VM that's already running, or to a resumed one, whose saved state fits only the
-    /// shares it had. `idleTimeout` is for this run of an ephemeral VM, in place of the standard one;
-    /// a normal VM can't have one, and a running VM's can't change. `startedBy` is what the run
+    /// shares it had. `leaseLimits` are for this run of an ephemeral VM, in place of the standard
+    /// ones; a normal VM can't have them, and a running VM's can't change. `startedBy` is what the run
     /// reports started it; a VM already running keeps its own. It has no default, so that no
     /// command that starts a run forgets to say.
     public func start(
         _ name: String, gui: Bool = false, activate: Bool = true, cold: Bool = false, shares: [VMShare] = [],
-        idleTimeout: IdleTimeout? = nil, startedBy: VMStarter?, timeout: Duration = .seconds(10 * 60)
+        leaseLimits: LeaseLimits = LeaseLimits(), startedBy: VMStarter?, timeout: Duration = .seconds(10 * 60)
     ) async throws -> StartResult {
         let vm = try store.find(name)
         let job = store.job(for: vm.name)
@@ -44,8 +44,8 @@ public struct VMLifecycle: Sendable {
         switch vm.status {
         case .running(let stored, _):
             if !shares.isEmpty { throw LifecycleError.sharesNeedStop(vm.name, stop: vm.stopHint(kept: "first")) }
-            if idleTimeout != nil {
-                throw stored.ephemeral ? LifecycleError.idleTimeoutNeedsStop(vm.name) : LifecycleError.idleTimeoutNeedsEphemeral(vm.name)
+            if !leaseLimits.isStandard {
+                throw stored.ephemeral ? LifecycleError.leaseNeedsStop(vm.name) : LifecycleError.leaseNeedsEphemeral(vm.name)
             }
             if gui { try await view(vm.name, activate: activate) }
             return .alreadyRunning(try? await ControlClient.renew(at: job.socket))
@@ -71,7 +71,7 @@ public struct VMLifecycle: Sendable {
         case .broken:
             throw LifecycleError.notStartable(vm.name, "its bundle has no valid \(VMStore.configFile)")
         }
-        if idleTimeout != nil, !config.ephemeral { throw LifecycleError.idleTimeoutNeedsEphemeral(vm.name) }
+        if !leaseLimits.isStandard, !config.ephemeral { throw LifecycleError.leaseNeedsEphemeral(vm.name) }
         try checkMacSlot(for: config)
         guard Entitlements.has(Entitlements.virtualization) else { throw LifecycleError.unsigned(executable.path) }
         try ControlSocket.checkPath(job.socket.path)
@@ -90,7 +90,7 @@ public struct VMLifecycle: Sendable {
         let plist = try Launchd.plist(
             label: job.label,
             arguments: Self.runArguments(
-                executable: executable, name: vm.name, gui: gui, activate: activate, shares: shares, idleTimeout: idleTimeout,
+                executable: executable, name: vm.name, gui: gui, activate: activate, shares: shares, leaseLimits: leaseLimits,
                 startedBy: startedBy
             ),
             environment: ["HOBO_VMS": store.directory.path, "HOBO_HOME": store.home.root.path],
@@ -162,12 +162,15 @@ public struct VMLifecycle: Sendable {
 
     /// The VM process's command line, as launchd runs it.
     static func runArguments(
-        executable: URL, name: String, gui: Bool, activate: Bool = true, shares: [VMShare] = [], idleTimeout: IdleTimeout? = nil,
+        executable: URL, name: String, gui: Bool, activate: Bool = true, shares: [VMShare] = [], leaseLimits: LeaseLimits = LeaseLimits(),
         startedBy: VMStarter? = nil
     ) -> [String] {
-        [executable.path, "_vm-run", name] + (gui ? ["--gui"] : []) + (gui && !activate ? ["--no-activate"] : []) + shares.flatMap { ["--share", $0.argument] }
-            + (idleTimeout.map { ["--idle-timeout", $0.description] } ?? [])
-            + (startedBy.map { ["--started-by", $0.argument] } ?? [])
+        var arguments = [executable.path, "_vm-run", name] + (gui ? ["--gui"] : []) + (gui && !activate ? ["--no-activate"] : [])
+        arguments += shares.flatMap { ["--share", $0.argument] }
+        if let idleTimeout = leaseLimits.idleTimeout { arguments += ["--idle-timeout", idleTimeout.description] }
+        if let maxLife = leaseLimits.maxLife { arguments += ["--max-life", maxLife.description] }
+        if let startedBy { arguments += ["--started-by", startedBy.argument] }
+        return arguments
     }
 
     /// Shows the window of a running (or booting) VM and brings it to the front.
@@ -328,6 +331,8 @@ public struct VMLifecycle: Sendable {
             listing.vms[index].windowShown = status.windowShown
             listing.vms[index].idleTimeoutSeconds = status.idleTimeoutSeconds
             listing.vms[index].idleSecondsRemaining = status.idleSecondsRemaining
+            listing.vms[index].maxLifeSeconds = status.maxLifeSeconds
+            listing.vms[index].lifeSecondsRemaining = status.lifeSecondsRemaining
             listing.vms[index].startedBy = status.startedBy
             if status.state != .running {
                 listing.vms[index].phase = status.state.rawValue
@@ -402,8 +407,8 @@ public enum LifecycleError: Error, Equatable, CustomStringConvertible {
     case sharesNeedCold(String)
     case suspended(String)
     case cantResume(String, String)
-    case idleTimeoutNeedsEphemeral(String)
-    case idleTimeoutNeedsStop(String)
+    case leaseNeedsEphemeral(String)
+    case leaseNeedsStop(String)
     case macVMLimit(running: [String])
 
     public var description: String {
@@ -428,10 +433,10 @@ public enum LifecycleError: Error, Equatable, CustomStringConvertible {
             "\(name) is suspended (hobo start \(name) resumes it; hobo discard \(name) throws its saved state away)"
         case .cantResume(let name, let reason):
             "can't resume \(name): \(reason) (hobo start --cold \(name) boots it fresh, discarding its saved state)"
-        case .idleTimeoutNeedsEphemeral(let name):
-            "\(name) isn't ephemeral, and only ephemeral VMs have an idle timeout (hobo start \(name) --ephemeral boots a clone that does)"
-        case .idleTimeoutNeedsStop(let name):
-            "\(name) is already running, and a run's idle timeout can't change (hobo set \(name) --keep keeps the VM instead)"
+        case .leaseNeedsEphemeral(let name):
+            "\(name) isn't ephemeral, and only ephemeral VMs have an idle timeout or a maximum life (hobo start \(name) --ephemeral boots a clone that does)"
+        case .leaseNeedsStop(let name):
+            "\(name) is already running, and a run's idle timeout and maximum life can't change (hobo set \(name) --keep keeps the VM instead)"
         case .macVMLimit(let running):
             // Fewer than the limit are this store's when it was VZ that refused: it also counts
             // the VMs of other stores and other apps, which hobo can't see.

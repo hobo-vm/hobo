@@ -157,28 +157,30 @@ import Testing
         #expect(requests.withLock { $0 } == [.renew])
     }
 
-    @Test func aNormalVMCantHaveAnIdleTimeout() async throws {
+    @Test(arguments: [LeaseLimits(idleTimeout: .off), LeaseLimits(maxLife: .off)])
+    func aNormalVMCantHaveALease(limits: LeaseLimits) async throws {
         defer { cleanUp() }
-        await #expect(throws: LifecycleError.idleTimeoutNeedsEphemeral("dev")) { try await lifecycle.start("dev", idleTimeout: .off, startedBy: nil) }
+        await #expect(throws: LifecycleError.leaseNeedsEphemeral("dev")) { try await lifecycle.start("dev", leaseLimits: limits, startedBy: nil) }
         launchctl.pid.withLock { $0 = 4242 }
-        await #expect(throws: LifecycleError.idleTimeoutNeedsEphemeral("dev")) { try await lifecycle.start("dev", idleTimeout: .off, startedBy: nil) }
+        await #expect(throws: LifecycleError.leaseNeedsEphemeral("dev")) { try await lifecycle.start("dev", leaseLimits: limits, startedBy: nil) }
     }
 
     /// Refused before the saved state is thrown away.
     @Test func aColdStartWithAnIdleTimeoutOnANormalVMKeepsTheState() async throws {
         defer { cleanUp() }
         try suspend()
-        await #expect(throws: LifecycleError.idleTimeoutNeedsEphemeral("dev")) {
-            try await lifecycle.start("dev", cold: true, idleTimeout: .standard, startedBy: nil)
+        await #expect(throws: LifecycleError.leaseNeedsEphemeral("dev")) {
+            try await lifecycle.start("dev", cold: true, leaseLimits: LeaseLimits(idleTimeout: LeaseLimits.standardIdleTimeout), startedBy: nil)
         }
         #expect(isSuspended)
     }
 
-    @Test func aRunningEphemeralVMsIdleTimeoutCantChange() async throws {
+    @Test(arguments: [LeaseLimits(idleTimeout: .after(seconds: 60)), LeaseLimits(maxLife: .after(seconds: 60))])
+    func aRunningEphemeralVMsLeaseCantChange(limits: LeaseLimits) async throws {
         defer { cleanUp() }
         try makeEphemeral()
         launchctl.pid.withLock { $0 = 4242 }
-        await #expect(throws: LifecycleError.idleTimeoutNeedsStop("dev")) { try await lifecycle.start("dev", idleTimeout: .standard, startedBy: nil) }
+        await #expect(throws: LifecycleError.leaseNeedsStop("dev")) { try await lifecycle.start("dev", leaseLimits: limits, startedBy: nil) }
     }
 
     @Test func listingStillShowsARunningVMWhoseProcessIsSilent() async throws {
@@ -627,13 +629,14 @@ import Testing
     }
 
     /// Left out unless given, so the VM process applies the standard timeout, and only if ephemeral.
-    @Test func aRunsIdleTimeoutGoesToTheVMProcess() throws {
-        func arguments(_ timeout: IdleTimeout?) -> [String] {
-            VMLifecycle.runArguments(executable: URL(filePath: "/bin/hobo"), name: "dev", gui: false, idleTimeout: timeout)
+    @Test func aRunsLeaseLimitsGoToTheVMProcess() throws {
+        func arguments(_ limits: LeaseLimits) -> [String] {
+            VMLifecycle.runArguments(executable: URL(filePath: "/bin/hobo"), name: "dev", gui: false, leaseLimits: limits)
         }
-        #expect(arguments(nil) == ["/bin/hobo", "_vm-run", "dev"])
-        #expect(arguments(.off) == ["/bin/hobo", "_vm-run", "dev", "--idle-timeout", "off"])
-        #expect(arguments(.after(seconds: 90)) == ["/bin/hobo", "_vm-run", "dev", "--idle-timeout", "90s"])
+        #expect(arguments(LeaseLimits()) == ["/bin/hobo", "_vm-run", "dev"])
+        #expect(arguments(LeaseLimits(idleTimeout: .off)) == ["/bin/hobo", "_vm-run", "dev", "--idle-timeout", "off"])
+        #expect(arguments(LeaseLimits(idleTimeout: .after(seconds: 90))) == ["/bin/hobo", "_vm-run", "dev", "--idle-timeout", "90s"])
+        #expect(arguments(LeaseLimits(maxLife: .after(seconds: 28800))) == ["/bin/hobo", "_vm-run", "dev", "--max-life", "8h"])
     }
 
     @Test func whatStartedARunGoesToTheVMProcess() throws {
