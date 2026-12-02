@@ -491,12 +491,7 @@ struct Start: OutputCommand {
 
     @Option(
         help: ArgumentHelp("Wait for a slot, but only this long (90s, 30m, 2h).", valueName: "d"),
-        transform: { text in
-            guard let timeout = WholeDuration(parsing: text) else {
-                throw ValidationError("give a whole number and a unit (90s, 30m, 2h)")
-            }
-            return timeout
-        }
+        transform: parseWholeDuration
     )
     var waitTimeout: WholeDuration?
 
@@ -707,12 +702,7 @@ struct Exec: OutputCommand {
             "End the command after this long (90s, 30m, 2h) and exit \(GuestCommandResult.timedOutStatus).",
             valueName: "duration"
         ),
-        transform: { text in
-            guard let timeout = WholeDuration(parsing: text) else {
-                throw ValidationError("give a whole number and a unit (90s, 30m, 2h)")
-            }
-            return timeout
-        }
+        transform: parseWholeDuration
     )
     var timeout: WholeDuration?
 
@@ -1371,6 +1361,14 @@ struct ClaudeUninstall: OutputCommand {
 /// A `--share` argument, resolved against the current directory.
 private func parseShare(_ argument: String) throws -> VMShare {
     try VMShare.parse(argument, currentDirectory: .currentDirectory())
+}
+
+/// What `start --wait-timeout` and `exec --timeout` take.
+private func parseWholeDuration(_ argument: String) throws -> WholeDuration {
+    guard let duration = WholeDuration(parsing: argument) else {
+        throw ValidationError("give a whole number and a unit (90s, 30m, 2h)")
+    }
+    return duration
 }
 
 private func createdText(_ snapshot: Snapshot) -> String {
