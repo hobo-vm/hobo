@@ -64,7 +64,7 @@ import Synchronization
         ))
         #expect(try ControlSocket.decode(ControlResponse.self, from: ControlSocket.encode(timed).dropLast()) == timed)
         let untimed = String(decoding: try ControlSocket.encode(VMRunStatus(state: .running, pid: 7)), as: UTF8.self)
-        #expect(!untimed.contains("idle") && !untimed.contains("Life"))
+        #expect(!untimed.contains("idle") && !untimed.localizedCaseInsensitiveContains("life"))
     }
 
     /// A plain look isn't use, or a polling `hobo list` would keep a forgotten VM alive; a `renew`
