@@ -178,6 +178,10 @@ public enum UIError: Error, CustomStringConvertible {
     case failed(String)
     case timedOut(String, AppSnapshot?)
 
+    /// Why nothing can be driven in a guest whose screen is locked. Hobo's conventions keep a
+    /// macOS guest from locking; one built before they covered its clones can still lock while idle.
+    public static let screenLocked = "the guest's screen is locked, so its apps can't be seen or driven; restarting the VM logs it in again"
+
     public var description: String {
         switch self {
         case .noAccess(let why): why

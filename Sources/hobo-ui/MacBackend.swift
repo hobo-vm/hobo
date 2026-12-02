@@ -19,6 +19,15 @@ struct MacBackend: UIBackend {
 
     func checkAccess() throws {
         guard AXIsProcessTrusted() else { throw UIError.noAccess("Accessibility isn't granted; build this VM from a recipe with [gui_testing]") }
+        if Self.screenIsLocked() { throw UIError.noAccess(UIError.screenLocked) }
+    }
+
+    /// Whether the session's screen is locked. Apps still answer accessibility under the lock
+    /// screen, but no window of theirs is on screen to find text in, crop to or click: without
+    /// this, every command failed as if what it looked for wasn't there.
+    static func screenIsLocked() -> Bool {
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return session?["CGSSessionScreenIsLocked"] as? Bool == true
     }
 
     // MARK: Apps

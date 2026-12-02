@@ -19,6 +19,8 @@ says how the file is kept).
 ### Fixed
 
 - `hobo ui key` names the element a macOS app says has the focus: in an app with a SwiftUI sidebar list it named a cell of the list whichever view had the keyboard
+- A clone of a macOS VM no longer starts its screen saver and locks its screen after 20 idle minutes; VMs built before this release still do, and need building again (#52)
+- `hobo ui` and `hobo screenshot --app` say when a macOS guest's screen is locked, where they failed as if what they looked for wasn't there or captured the lock screen (#52)
 
 ## 0.4.0 - 2026-11-24
 
