@@ -104,17 +104,20 @@ import Testing
         #expect(summary.phase == nil && summary.phaseDetail == nil)
     }
 
-    @Test func listingHasTheIdleTimeoutWithoutRenewingIt() async throws {
+    @Test func listingHasTheLeaseWithoutRenewingIt() async throws {
         defer { cleanUp() }
         launchctl.pid.withLock { $0 = 4242 }
         let requests = Mutex<[ControlRequest]>([])
         let server = try ControlServer(path: store.job(for: "dev").socket) { request, _ in
             requests.withLock { $0.append(request) }
-            return .status(VMRunStatus(state: .running, pid: 4242, idleTimeoutSeconds: 1800, idleSecondsRemaining: 90))
+            return .status(VMRunStatus(
+                state: .running, pid: 4242, idleTimeoutSeconds: 1800, idleSecondsRemaining: 90, maxLifeSeconds: 10800, lifeSecondsRemaining: 600
+            ))
         }
         defer { server.close() }
         let summary = try #require(await lifecycle.listing().vms.first)
         #expect(summary.idleTimeoutSeconds == 1800 && summary.idleSecondsRemaining == 90)
+        #expect(summary.maxLifeSeconds == 10800 && summary.lifeSecondsRemaining == 600)
         #expect(requests.withLock { $0 } == [.status])
     }
 

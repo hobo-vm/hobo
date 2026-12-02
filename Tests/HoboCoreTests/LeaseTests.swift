@@ -176,6 +176,14 @@ struct LeaseTests {
         #expect(idleOnly.expiry(at: at(249)) == nil && idleOnly.expiry(at: at(250)) == .idle(.seconds(100)))
     }
 
+    @Test func postponingWithoutAnIdleTimeoutLeavesAMinute() {
+        var lease = Lease(idleTimeout: nil, maxLife: .seconds(300))
+        lease.start(at: start)
+        lease.postpone(at: at(400))
+        #expect(lease.lifeRemaining(at: at(400)) == .seconds(60))
+        #expect(lease.expiry(at: at(459)) == nil && lease.expiry(at: at(460)) == .maxLife(.seconds(300)))
+    }
+
     @Test func postponingALifeNotYetOverLeavesIt() {
         var lease = counting(maxLife: 300)
         lease.postpone(at: at(100))
