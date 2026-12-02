@@ -563,8 +563,9 @@ public struct MacSlotHolder: Equatable, Sendable {
         self.status = status
     }
 
-    /// What makes it the same holder as last time: its time left changes as the wait goes on, and
-    /// saying so every few seconds would bury the rest.
+    /// What the wait compares to decide whether the holders have changed and are worth reporting
+    /// again: the name and starter, not the time left, which changes on every poll and would repeat
+    /// the report every few seconds.
     struct Identity: Equatable {
         var name: String
         var startedBy: VMStarter?
@@ -575,7 +576,7 @@ public struct MacSlotHolder: Equatable, Sendable {
     /// `dev-1a2b: started by 4821 make vm-test, in ~/src/app, 14:02; deleted after 28m more idle`.
     func text(now: Date) -> String {
         guard let status else { return "\(name): its VM process isn't answering" }
-        let idle = if status.state == .stopping {
+        let timeLeft = if status.state == .stopping {
             // Its timeout no longer counts, with or without one, and its slot is about to be free.
             "stopping"
         } else if status.idleTimeoutSeconds == nil {
@@ -586,7 +587,7 @@ public struct MacSlotHolder: Equatable, Sendable {
             // Its countdown waits for its requests or window, or for the boot to end.
             "in use, so its idle timeout isn't counting"
         }
-        return "\(name): " + ((status.startedBy.map { [$0.text(now: now)] } ?? []) + [idle]).joined(separator: "; ")
+        return "\(name): " + [status.startedBy?.text(now: now), timeLeft].compactMap { $0 }.joined(separator: "; ")
     }
 
     /// A line for each of `holders`, indented, then one for the slots they leave to VMs hobo
