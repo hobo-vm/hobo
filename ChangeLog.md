@@ -8,6 +8,14 @@ says how the file is kept).
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## 0.6.0 - 2026-12-02
+
+### Added
+
 - `hobo start --wait-for-slot` says which VMs hold the macOS VM slots, what started each and how long each has left, and `--wait-timeout 2h` gives up after that long instead of waiting for ever (#58)
 
 ### Changed
