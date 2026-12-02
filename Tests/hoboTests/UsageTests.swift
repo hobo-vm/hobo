@@ -158,6 +158,12 @@ struct WaitForSlotFlagTests {
         #expect(try Start.parse(["dev", "--ephemeral", "--wait-for-slot"]).waitForSlot)
         #expect(try Start.parse(["dev", "--wait-for-slot"]).waitForSlot)
     }
+
+    @Test func startTakesAWaitTimeoutAndRefusesATypo() throws {
+        #expect(try Start.parse(["dev", "--wait-timeout", "2h"]).waitTimeout == WholeDuration(seconds: 7200))
+        #expect(try Start.parse(["dev"]).waitTimeout == nil)
+        #expect(throws: (any Error).self) { try Start.parse(["dev", "--wait-timeout", "2"]) }
+    }
 }
 
 struct IdleTimeoutOptionTests {
@@ -173,6 +179,25 @@ struct IdleTimeoutOptionTests {
         #expect(try VMRun.parse(["dev"]).idleTimeout == nil)
         #expect(try VMRun.parse(["dev", "--idle-timeout", "off"]).idleTimeout == .off)
         #expect(try VMRun.parse(["dev", "--idle-timeout", "90s"]).idleTimeout == .after(seconds: 90))
+    }
+}
+
+struct ExecTimeoutOptionTests {
+    @Test func execTakesADurationAndRefusesATypo() throws {
+        #expect(try Exec.parse(["dev", "--", "true"]).timeout == nil)
+        #expect(try Exec.parse(["dev", "--timeout", "30m", "--", "true"]).timeout == WholeDuration(seconds: 1800))
+        // A bare number would otherwise read as seconds to some and minutes to others.
+        #expect(throws: (any Error).self) { try Exec.parse(["dev", "--timeout", "30", "--", "true"]) }
+        #expect(throws: (any Error).self) { try Exec.parse(["dev", "--timeout", "off", "--", "true"]) }
+    }
+}
+
+struct StartedByOptionTests {
+    @Test func theVMProcessReadsWhatStartedIt() throws {
+        let starter = VMStarter(pid: 4821, command: "bash 'run it.sh'", directory: "/src/my app", at: Date(timeIntervalSince1970: 1_800_000_000))
+        #expect(try VMRun.parse(["dev"]).startedBy == nil)
+        #expect(try VMRun.parse(["dev", "--started-by", starter.argument]).startedBy == starter)
+        #expect(throws: (any Error).self) { try VMRun.parse(["dev", "--started-by", "not json"]) }
     }
 }
 

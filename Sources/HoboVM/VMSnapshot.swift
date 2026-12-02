@@ -75,7 +75,10 @@ extension VMLifecycle {
     /// again. A running or suspended VM has something to lose, so it takes `force`, which powers it
     /// off or discards its state; a stopped VM's disk is simply replaced. A window showing on a
     /// running VM comes back when a live snapshot does, since someone is watching that VM.
-    public func restoreSnapshot(_ name: String, tag: String, force: Bool, timeout: Duration = .seconds(10 * 60)) async throws -> RestoreResult {
+    /// `startedBy` is what a live snapshot's run reports started it.
+    public func restoreSnapshot(
+        _ name: String, tag: String, force: Bool, startedBy: VMStarter?, timeout: Duration = .seconds(10 * 60)
+    ) async throws -> RestoreResult {
         let vm = try store.find(name)
         let snapshot = try Snapshot.find(tag, in: vm.bundle)
         var windowWasShown = false
@@ -98,7 +101,7 @@ extension VMLifecycle {
         store.launchd.bootout(store.job(for: vm.name).label)
         log("Restored \(vm.name) to \(snapshot.tag)")
         guard snapshot.isLive else { return .stopped }
-        return .started(try await start(vm.name, gui: windowWasShown, activate: false, timeout: timeout))
+        return .started(try await start(vm.name, gui: windowWasShown, activate: false, startedBy: startedBy, timeout: timeout))
     }
 }
 

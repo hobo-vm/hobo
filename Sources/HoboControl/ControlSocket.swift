@@ -83,6 +83,8 @@ struct LineReader {
     let fd: Int32
     private var buffer = Data()
     private var atEnd = false
+    /// When set, `next()` throws `ControlError.deadlinePassed` if it would read after this.
+    var deadline: SuspendingClock.Instant?
 
     init(fd: Int32) { self.fd = fd }
 
@@ -102,12 +104,29 @@ struct LineReader {
             if buffer.count > ControlSocket.maxMessageBytes {
                 throw ControlError.badMessage("message over \(ControlSocket.maxMessageBytes) bytes")
             }
+            try waitUntilReadable()
             let count = read(fd, &chunk, chunk.count)
             if count < 0 {
                 if errno == EINTR { continue }
                 throw ControlSocket.posixError("read")
             }
             if count == 0 { atEnd = true } else { buffer.append(contentsOf: chunk[..<count]) }
+        }
+    }
+
+    /// Returns once there is something to read, or throws once the deadline has passed. It counts
+    /// the host's awake time only, as `SuspendingClock` does: asleep, the guest is frozen too.
+    private func waitUntilReadable() throws {
+        guard let deadline else { return }
+        while true {
+            let left = SuspendingClock().now.duration(to: deadline)
+            guard left > .zero else { throw ControlError.deadlinePassed }
+            // A second at a time, so a poll that counts time asleep can't overrun by more.
+            let milliseconds = Int32((min(left, .seconds(1)) / .milliseconds(1)).rounded(.up))
+            var watched = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&watched, 1, milliseconds)
+            if ready > 0 { return }
+            if ready < 0, errno != EINTR { throw ControlSocket.posixError("poll") }
         }
     }
 }
@@ -305,10 +324,12 @@ public enum ControlClient {
     }
 
     /// Sends a streaming request (`exec`, `copy`), passes each `output` response to `onOutput`, and
-    /// returns the last response. It waits as long as the request runs; closing the connection
-    /// (e.g. the client exiting on ^C) cancels it in the VM process.
+    /// returns the last response. It waits as long as the request runs, or until `deadline`, when
+    /// it throws `ControlError.deadlinePassed`; closing the connection, as that does or the client
+    /// exiting on ^C, cancels the request in the VM process.
     public static func stream(
-        _ request: ControlRequest, to path: URL, onOutput: (GuestStream, Data) throws -> Void
+        _ request: ControlRequest, to path: URL, deadline: SuspendingClock.Instant? = nil,
+        onOutput: (GuestStream, Data) throws -> Void
     ) throws -> ControlResponse {
         let fd = try connect(to: path, timeout: .seconds(10))
         defer { close(fd) }
@@ -316,6 +337,7 @@ public enum ControlClient {
         // A guest command can stay quiet for as long as it likes.
         ControlSocket.setTimeout(fd, .zero, options: [SO_RCVTIMEO])
         var reader = LineReader(fd: fd)
+        reader.deadline = deadline
         while true {
             let response = try nextResponse(&reader)
             guard case .output(let stream, let data) = response else { return response }

@@ -8,20 +8,14 @@ public enum IdleTimeout: Equatable, Sendable {
     /// What a run gets without `--idle-timeout`.
     public static let standard = IdleTimeout.after(seconds: 30 * 60)
 
-    /// Largest first, for `description`.
-    private static let units: [(suffix: Character, seconds: Int)] = [("h", 3600), ("m", 60), ("s", 1)]
-
     /// Refuses a bare number, even `0`: a typo mustn't turn the cleanup off, or expire a VM at once.
     public init(parsing text: String) throws {
         if text == "off" {
             self = .off
             return
         }
-        guard let suffix = text.last, let unit = Self.units.first(where: { $0.suffix == suffix }),
-              text.dropLast().allSatisfy({ $0.isASCII && $0.isNumber }), let value = Int(text.dropLast()), value > 0,
-              case (let seconds, false) = value.multipliedReportingOverflow(by: unit.seconds)
-        else { throw IdleTimeoutError.invalid(text) }
-        self = .after(seconds: seconds)
+        guard let duration = WholeDuration(parsing: text) else { throw IdleTimeoutError.invalid(text) }
+        self = .after(seconds: duration.seconds)
     }
 }
 
@@ -29,8 +23,17 @@ extension IdleTimeout: CustomStringConvertible {
     /// The form `init(parsing:)` reads, in the largest unit that divides evenly: `90s`, `30m`, `off`.
     public var description: String {
         guard case .after(let seconds) = self else { return "off" }
-        let unit = Self.units.first { seconds % $0.seconds == 0 } ?? (suffix: "s", seconds: 1)
-        return "\(seconds / unit.seconds)\(unit.suffix)"
+        return WholeDuration(seconds: seconds).description
+    }
+
+    /// What is left of a run's idle timeout, as `hobo list` and the wait for a macOS VM slot show
+    /// it: `45s`, `28m` or `1h 30m`, up to the next minute, with seconds only under a minute.
+    public static func timeLeft(seconds: Int) -> String {
+        if seconds < 60 { return "\(seconds)s" }
+        // Not `(seconds + 59) / 60`: `--idle-timeout` takes values large enough to overflow that.
+        let minutes = seconds / 60 + (seconds % 60 == 0 ? 0 : 1)
+        if minutes < 60 { return "\(minutes)m" }
+        return "\(minutes / 60)h" + (minutes % 60 == 0 ? "" : " \(minutes % 60)m")
     }
 }
 

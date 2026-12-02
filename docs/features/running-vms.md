@@ -72,8 +72,13 @@ showing, `hobo list` says `running (window)`.
 
 ```sh
 hobo list        # every VM, its state, address and disk use
-hobo list -v     # with each VM's snapshots
+hobo list -v     # with what started each running VM, and each VM's snapshots
 ```
+
+What started a running VM is the process that ran its `hobo start` (its pid and command line),
+the directory it ran in, and when: `started by 4821 bash run.sh, in ~/src/app, 2:17 PM`. It tells
+apart VMs that several runs of one script started, as `--json` `startedBy` does. For a VM that
+`hobo snapshot restore` set running again, it is what ran that restore.
 
 `USED` is a VM's own files, in full even where a clone shares them. `TOTAL` counts every block once,
 so it can be less than the rows add up to.

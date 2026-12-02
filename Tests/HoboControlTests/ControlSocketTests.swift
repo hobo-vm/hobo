@@ -31,6 +31,7 @@ import Synchronization
         let responses: [ControlResponse] = [
             .status(VMRunStatus(state: .stopping, pid: 7, detail: "line one\nline two", ipAddress: "192.168.64.5")),
             .status(VMRunStatus(state: .running, pid: 7, windowShown: true)),
+            .status(VMRunStatus(state: .running, pid: 7, startedBy: VMStarter(pid: 9, command: nil, directory: "/x", at: .now))),
             .accepted, .error("nope"), .output(.stderr, Data([0, 10, 255])), .exited(-15),
         ]
         for response in responses {
@@ -143,6 +144,52 @@ import Synchronization
         var iterator = cancelled.makeAsyncIterator()
         await iterator.next()
         #expect(ContinuousClock.now - start < .seconds(5))
+    }
+
+    /// A handler that runs until cancelled, sending `chunk` every 50 ms if given, and says when it is cancelled.
+    private func endlessHandler(chunk: Data? = nil) -> (ControlServer.Handler, AsyncStream<Void>) {
+        let (cancelled, signal) = AsyncStream.makeStream(of: Void.self)
+        let handler: ControlServer.Handler = { _, reply in
+            await withTaskCancellationHandler {
+                while !Task.isCancelled {
+                    if let chunk { try? reply.send(.output(.stdout, chunk)) }
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            } onCancel: {
+                signal.yield()
+            }
+            return .exited(0)
+        }
+        return (handler, cancelled)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [nil, Data("still going\n".utf8)])
+    func aStreamPastItsDeadlineThrowsAndCancelsTheRequest(chunk: Data?) async throws {
+        // A quiet command, as mdfind was, and one whose output keeps coming: neither outlives it.
+        let (handler, cancelled) = endlessHandler(chunk: chunk)
+        let server = try ControlServer(path: socket, handler: handler)
+        defer { server.close() }
+        let socket = socket
+        let start = SuspendingClock.now
+        await #expect(throws: ControlError.deadlinePassed) {
+            try await offPool {
+                try ControlClient.stream(.exec(command: ["sleep", "60"]), to: socket, deadline: start.advanced(by: .milliseconds(500))) { _, _ in }
+            }
+        }
+        #expect(SuspendingClock.now - start >= .milliseconds(500))
+        var iterator = cancelled.makeAsyncIterator()
+        await iterator.next()
+        #expect(SuspendingClock.now - start < .seconds(5))
+    }
+
+    @Test func aStreamThatEndsBeforeItsDeadlineReturnsItsResponse() throws {
+        let server = try ControlServer(path: socket) { _, reply in
+            try? reply.send(.output(.stdout, Data("hi\n".utf8)))
+            return .exited(3)
+        }
+        defer { server.close() }
+        let deadline = SuspendingClock.now.advanced(by: .seconds(30))
+        #expect(try ControlClient.stream(.exec(command: ["true"]), to: socket, deadline: deadline) { _, _ in } == .exited(3))
     }
 
     /// The flag goes on the wire as a plain bool, not wrapped.

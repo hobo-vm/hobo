@@ -8,8 +8,23 @@ says how the file is kept).
 
 ### Added
 
+- `hobo start --wait-for-slot` says which VMs hold the macOS VM slots, what started each and how long each has left, and `--wait-timeout 2h` gives up after that long instead of waiting for ever (#58)
+
+### Changed
+
+### Fixed
+
+- A clone of a macOS VM no longer starts its screen saver and locks its screen after 20 idle minutes; VMs built before this release still do, and need building again (#52)
+- `hobo ui` and `hobo screenshot --app` say when a macOS guest's screen is locked, where they failed as if what they looked for wasn't there or captured the lock screen (#52)
+
+## 0.5.0 - 2026-12-01
+
+### Added
+
 - `hobo start --wait-for-slot` waits for a macOS VM slot instead of failing when two macOS VMs are running (#16)
 - `hobo ui hover` moves the pointer to an element or a point without clicking, for what an app shows under the pointer
+- `hobo exec --timeout 30m` ends a guest command still running after that long and exits 124, so a command that hangs, such as an install stuck in a clone, no longer waits for ever (#51)
+- `hobo list -v` says what started each running VM, the script or command that ran `hobo start` and the directory it ran in, so runs sharing a Mac can tell their ephemeral clones apart; `hobo list --json` has it as `startedBy` (#53)
 
 ### Changed
 
@@ -19,8 +34,6 @@ says how the file is kept).
 ### Fixed
 
 - `hobo ui key` names the element a macOS app says has the focus: in an app with a SwiftUI sidebar list it named a cell of the list whichever view had the keyboard
-- A clone of a macOS VM no longer starts its screen saver and locks its screen after 20 idle minutes; VMs built before this release still do, and need building again (#52)
-- `hobo ui` and `hobo screenshot --app` say when a macOS guest's screen is locked, where they failed as if what they looked for wasn't there or captured the lock screen (#52)
 
 ## 0.4.0 - 2026-11-24
 

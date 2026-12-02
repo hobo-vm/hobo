@@ -437,6 +437,15 @@ global VMs on 2026-11-01.
       output already written is never cut off. What comes later is read and dropped, so the
       process that writes it neither blocks nor dies of a closed pipe. ssh waits for the pipes
       instead, which is the hang this avoids.
+    - `exec --timeout <d>` (2026-12-01, #51) ends a command still running after `d`, in
+      `start --idle-timeout`'s form (`90s`, `30m`, `2h`), and exits 124, as coreutils `timeout`
+      does, saying so on stderr; `--json` adds `"timedOut": true`. The client hangs up at the
+      deadline, which cancels the request as ^C does, so the agent kills the process group. It
+      counts from the request, `--gui`'s wait for the desktop included, in the host's awake time.
+      There is no default, so a long build is never cut short unasked: a `brew install` in a
+      clone had waited 9h45m on a hung `mdfind`, and a running request holds an ephemeral VM's
+      idle timeout, so nothing else ended it. A report on stderr after a silence was rejected,
+      since such runs are unattended.
     - A macOS guest's agent sends at most 4 KB a frame (2026-11-17): a macOS 15 guest's vsock
       loses data sent in io.Copy's 32 KB writes, and the host then reads a frame header out of the
       middle of a command's output, 1 to 2 MB in. macOS 27 guests take either.
@@ -808,9 +817,14 @@ global VMs on 2026-11-01.
     exits with its own status for that refusal (`VMLifecycle.macVMLimitExitStatus`), so `start`
     fails with the same error either way, and `start --wait-for-slot` (2026-11-25) tries again
     every 5 seconds while that error is what it gets: sessions that share a Mac were wrapping
-    `start` in a loop that matched the error's text. It has no timeout, so the caller's own bounds
-    the wait, and no queue, so waiters aren't served in order: two that see the same free slot
-    both start, and the one VZ refuses goes back to waiting. Decided
+    `start` in a loop that matched the error's text. It has no queue, so waiters aren't served in
+    order: two that see the same free slot both start, and the one VZ refuses goes back to
+    waiting. Waits of over 10 hours that printed only the holders' names (hobo#58, 2026-12-01)
+    added what started each holder and its idle time left (`MacSlotHolder`), said when the wait
+    begins and again when the holders or their starters change, not as their time runs down; a
+    slot VZ counts but this store doesn't hold is reported only as outside it, in another store
+    or app, since nothing more about it can be known. `--wait-timeout <d>` gives up after `d`
+    with the same report, so a caller needn't bound the wait itself. Decided
     2026-11-04 (hobo-r86):
     - Only ephemeral VMs have one; normal VMs were kept on purpose, and aren't deleted anyway.
       `start --idle-timeout <d>` takes a whole number and a unit (`90s`, `30m`, `2h`) or `off`, and
@@ -836,6 +850,16 @@ global VMs on 2026-11-01.
       the timeout, since an expiry leaves nothing behind to say why the VM is gone (a kept log or
       record would pile up, as decision 12 says of logs); `hobo usage` and `AgentGuidance` say a VM
       not found mid-session has probably expired.
+    - `hobo list` says what started each running VM (2026-12-01, #53): sessions sharing a Mac
+      couldn't tell their clones apart. `start` records its parent process (`hobo` itself exits),
+      that process's command line and pid, the directory `start` ran in, and the time, and passes
+      them to `_vm-run`, whose status reports them: they last one run, like the idle timeout, and
+      aren't in `config.json`. Two runs of one script have the same command, so the directory is
+      what tells them apart once they've exited. A `--label` was left out: every caller would
+      have to pass one, and `clone <src> <name> --ephemeral` already lets one choose a name.
+      `--json` has `startedBy` on a running VM, and `list -v` a line under it. `snapshot restore`
+      records its own parent the same way when it resumes a live snapshot, as that run is its
+      doing; `VMLifecycle.start` has no default for it, so each command that starts a run says.
 19. **MCP.** `hobo mcp` is a stdio server with typed tools mirroring the CLI: lifecycle, `exec`
     (with `gui`), `copy_in`/`copy_out`, `screenshot` (image content), `view`, `clone`, `snapshot`, `set`,
     `provision`, `list`. Destructive tools go through the client's normal permission prompts.

@@ -40,6 +40,9 @@ public struct VMSummary: Encodable, Equatable, Sendable {
     /// What is left of it, rounded up. Absent while a request or window holds it or it isn't
     /// counting yet. Only from `VMLifecycle.listing()`.
     public var idleSecondsRemaining: Int?
+    /// What started a `running` VM's run (see `VMStarter`), as its process reports it. Only from
+    /// `VMLifecycle.listing()`.
+    public var startedBy: VMStarter?
 
     public init(_ vm: VMStore.VM) {
         name = vm.name

@@ -5,6 +5,14 @@ import Synchronization
 import Testing
 @testable import HoboControl
 
+/// Runs a blocking client call on a GCD thread. The fake VM process's handler needs Swift
+/// concurrency's pool, which parallel tests blocking on their own clients can otherwise exhaust.
+func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+    try await withCheckedThrowingContinuation { continuation in
+        DispatchQueue.global().async { continuation.resume(with: Result(catching: body)) }
+    }
+}
+
 /// `GuestChannel` against a fake launchd and a real control socket standing in for the VM process.
 @Suite struct GuestChannelTests {
     let launchctl = VMLifecycleTests.FakeLaunchctl()
@@ -38,14 +46,6 @@ import Testing
     func serve(_ handler: @escaping ControlServer.Handler) throws -> ControlServer {
         launchctl.pid.withLock { $0 = 4242 }
         return try ControlServer(path: store.job(for: "dev").socket, handler: handler)
-    }
-
-    /// Runs a blocking client call on a GCD thread. The fake VM process's handler needs Swift
-    /// concurrency's pool, which parallel tests blocking on their own clients can otherwise exhaust.
-    func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global().async { continuation.resume(with: Result(catching: body)) }
-        }
     }
 
     @Test func refusesAStoppedVM() {
@@ -111,6 +111,43 @@ import Testing
         var output = Data()
         #expect(try channel.exec("dev", command: ["echo", "hi"]) { _, data in output += data } == 7)
         #expect(output == Data("hi\n".utf8))
+    }
+
+    @Test(.timeLimit(.minutes(1))) func execPastItsTimeoutEndsTheCommandAndSaysSo() async throws {
+        defer { cleanUp() }
+        let channel = channel
+        let (cancelled, signal) = AsyncStream.makeStream(of: Void.self)
+        let server = try serve { _, reply in
+            try? reply.send(.output(.stdout, Data("waiting\n".utf8)))
+            await withTaskCancellationHandler {
+                try? await Task.sleep(for: .seconds(60))
+            } onCancel: {
+                signal.yield()
+            }
+            return .exited(0)
+        }
+        defer { server.close() }
+        let output = Mutex(Data())
+        await #expect(throws: GuestChannelError.timedOut("dev", WholeDuration(seconds: 1))) {
+            try await offPool {
+                try channel.exec("dev", command: ["mdfind", "x"], timeout: WholeDuration(seconds: 1)) { _, data in
+                    output.withLock { $0 += data }
+                }
+            }
+        }
+        // What came before the deadline was passed on.
+        #expect(output.withLock { $0 } == Data("waiting\n".utf8))
+        var iterator = cancelled.makeAsyncIterator()
+        await iterator.next()
+        #expect(GuestChannelError.timedOut("dev", WholeDuration(seconds: 1800)).description.contains("after 30m"))
+    }
+
+    @Test func execWithinItsTimeoutReturnsTheExitStatus() async throws {
+        defer { cleanUp() }
+        let channel = channel
+        let server = try serve { _, _ in .exited(5) }
+        defer { server.close() }
+        #expect(try await offPool { try channel.exec("dev", command: ["true"], timeout: WholeDuration(seconds: 30)) { _, _ in } } == 5)
     }
 
     @Test func execAsksForTheDesktopSessionOnlyWithGUI() async throws {
@@ -313,5 +350,6 @@ import Testing
     @Test func shapes() throws {
         #expect(try json(GuestAddress(name: "dev", ipAddress: "192.168.64.5")) == #"{"ipAddress":"192.168.64.5","name":"dev"}"#)
         #expect(try json(GuestCommandResult(exitStatus: 7)) == #"{"exitStatus":7}"#)
+        #expect(try json(GuestCommandResult(exitStatus: 124, timedOut: true)) == #"{"exitStatus":124,"timedOut":true}"#)
     }
 }

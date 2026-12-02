@@ -47,9 +47,13 @@ hobo exec win -- powershell.exe -Command 'Get-Process | Select-Object -First 5'
   keeps running, so `hobo exec dev -- sh -c 'server >server.log 2>&1 &'` starts a server and
   comes straight back. What such a process writes to the command's own output after that is
   dropped, so send its output to a file.
+- `--timeout 30m` ends a command still running after that long, and `hobo exec` exits 124
+  saying so. Without it a command that hangs, such as an install stuck on a prompt nobody can
+  see, waits for ever, and keeps an ephemeral VM from timing out while it does.
 - `--gui` runs the command in the desktop session instead. See
   [Screenshots and GUI testing](./gui-testing.md).
-- `--json` prints `{"exitStatus": …}` and sends the command's output to stderr.
+- `--json` prints `{"exitStatus": …}`, with `"timedOut": true` when `--timeout` ended the
+  command, and sends the command's output to stderr.
 
 ## Copy files
 

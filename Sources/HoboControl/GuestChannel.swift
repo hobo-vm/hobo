@@ -26,8 +26,22 @@ public struct GuestChannel: Sendable {
     }
 
     /// Runs `command` in the guest, in its desktop session if `gui`, and returns its exit status.
-    public func exec(_ name: String, command: [String], gui: Bool = false, onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
-        try stream(.exec(command: command, gui: gui), name: name, onOutput: onOutput)
+    /// With a `timeout`, a command still running when it has passed is ended, and this throws
+    /// `GuestChannelError.timedOut`.
+    public func exec(
+        _ name: String, command: [String], gui: Bool = false, timeout: WholeDuration? = nil,
+        onOutput: (GuestStream, Data) throws -> Void
+    ) throws -> Int32 {
+        let request = ControlRequest.exec(command: command, gui: gui)
+        guard let timeout else { return try stream(request, name: name, onOutput: onOutput) }
+        do {
+            let deadline = SuspendingClock().now.advanced(by: timeout.duration)
+            return try stream(request, name: name, deadline: deadline, onOutput: onOutput)
+        } catch ControlError.deadlinePassed {
+            // stream() has closed the connection, which cancels the request: the VM process has the
+            // agent kill the command's process group.
+            throw GuestChannelError.timedOut(name, timeout)
+        }
     }
 
     /// `hobo ui`: runs hobo-ui in a macOS guest with `arguments`, or the driver in the VM process for
@@ -114,9 +128,12 @@ public struct GuestChannel: Sendable {
         try stream(.provision(recipeFile: recipeFile.path), name: name, onOutput: onOutput)
     }
 
-    private func stream(_ request: ControlRequest, name: String, onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
+    private func stream(
+        _ request: ControlRequest, name: String, deadline: SuspendingClock.Instant? = nil,
+        onOutput: (GuestStream, Data) throws -> Void
+    ) throws -> Int32 {
         let (vm, job) = try runningJob(name)
-        let response = try ControlClient.stream(request, to: job.socket, onOutput: onOutput)
+        let response = try ControlClient.stream(request, to: job.socket, deadline: deadline, onOutput: onOutput)
         switch response {
         case .exited(let status): return status
         case .error(let message): throw LifecycleError.refused(vm.name, message)
@@ -148,8 +165,16 @@ public struct GuestAddress: Codable, Equatable, Sendable {
 /// or removal's) exit status. Its output went to stderr, keeping stdout for this.
 public struct GuestCommandResult: Codable, Equatable, Sendable {
     public var exitStatus: Int32
+    /// `exec --timeout` ended the command, and `exitStatus` is `timedOutStatus`; absent otherwise.
+    public var timedOut: Bool?
 
-    public init(exitStatus: Int32) { self.exitStatus = exitStatus }
+    public init(exitStatus: Int32, timedOut: Bool? = nil) {
+        self.exitStatus = exitStatus
+        self.timedOut = timedOut
+    }
+
+    /// `exec --timeout`'s exit status for a command it ended, coreutils `timeout`'s.
+    public static let timedOutStatus: Int32 = 124
 }
 
 public enum GuestChannelError: Error, Equatable, CustomStringConvertible {
@@ -157,6 +182,8 @@ public enum GuestChannelError: Error, Equatable, CustomStringConvertible {
     case noIPAddress(String, String?)
     case screenshotFailed(String, String)
     case uiNeedsNewerGuest(String, String)
+    /// `exec --timeout` ended the command.
+    case timedOut(String, WholeDuration)
 
     public var description: String {
         switch self {
@@ -165,6 +192,7 @@ public enum GuestChannelError: Error, Equatable, CustomStringConvertible {
         case .screenshotFailed(let name, let reason): "can't screenshot \(name): \(reason)"
         case .uiNeedsNewerGuest(let name, let os):
             "hobo ui needs a guest on macOS \(Conventions.uiToolMinimumMajor) or later, and \(name) runs \(os); exec --gui and screenshot work there"
+        case .timedOut(let name, let timeout): "the command in \(name) was still running after \(timeout), so hobo ended it"
         }
     }
 }

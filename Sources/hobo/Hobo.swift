@@ -355,7 +355,7 @@ struct List: OutputCommand {
             """
     )
 
-    @Flag(name: .shortAndLong, help: "Also list each VM's snapshots, each with what deleting it alone would free.")
+    @Flag(name: .shortAndLong, help: "Also list what started each running VM, and each VM's snapshots, each with what deleting it alone would free.")
     var verbose = false
 
     @Flag(help: #"Print {"vms":[…],"totalBytes":…,…} (sizes in bytes). Each VM has its name, state and snapshots at the top, and what it is set to (os, cpus, memory, ephemeral, guiTesting, …) under "config"."#)
@@ -375,19 +375,24 @@ struct List: OutputCommand {
         }
         let total = ["TOTAL", "", "", "", "", "", fileSize(listing.totalBytes), Self.snapshotsCell(count: listing.snapshotCount, bytes: listing.totalSnapshotBytes)]
         let rows = [["NAME", "STATE", "ADDRESS", "OS", "CPUS", "MEMORY", "DISK (USED/SIZE)", "SNAPSHOTS"]] + vmRows + [total]
-        return verbose ? Self.tableWithSnapshots(rows, snapshots: listing.vms.map { $0.snapshots ?? [] }) : Table.format(rows)
+        return verbose ? Self.tableWithDetails(rows, vms: listing.vms) : Table.format(rows)
     }
 
-    /// The table of `rows` (a header, a row per VM, the total), with each VM's snapshots after its
-    /// line, lined up under the STATE column.
-    static func tableWithSnapshots(_ rows: [[String]], snapshots: [[Snapshot]]) -> String {
+    /// The table of `rows` (a header, a row per VM, the total), with what started each running VM
+    /// and each VM's snapshots after its line, lined up under the STATE column.
+    static func tableWithDetails(_ rows: [[String]], vms: [VMSummary]) -> String {
         let indent = String(repeating: " ", count: (rows.map { $0[0].count }.max() ?? 0) + 2)
         let lines = Table.format(rows).components(separatedBy: "\n")
-        let snapshotsUnderLines = [[]] + snapshots + [[]] // Neither the header nor the total has any.
-        return zip(lines, snapshotsUnderLines).flatMap { line, snapshots -> [String] in
-            guard !snapshots.isEmpty else { return [line] }
-            let details = Table.format(snapshots.map { [$0.tag, $0.isLive ? "live" : "disk", createdText($0), fileSize($0.uniqueBytes ?? 0)] })
-            return [line] + details.components(separatedBy: "\n").map { indent + $0 }
+        let detailsPerVM = vms.map { vm -> [String] in
+            let snapshots = vm.snapshots ?? []
+            let snapshotLines = snapshots.isEmpty ? [] : Table.format(
+                snapshots.map { [$0.tag, $0.isLive ? "live" : "disk", createdText($0), fileSize($0.uniqueBytes ?? 0)] }
+            ).components(separatedBy: "\n")
+            return (vm.startedBy.map { [$0.text()] } ?? []) + snapshotLines
+        }
+        let detailsUnderLines = [[]] + detailsPerVM + [[]] // Neither the header nor the total has any.
+        return zip(lines, detailsUnderLines).flatMap { line, details in
+            [line] + details.map { indent + $0 }
         }.joined(separator: "\n")
     }
 
@@ -421,17 +426,8 @@ struct List: OutputCommand {
     /// `windowShown` set). A showing window explains itself, and holds the countdown.
     private static func idleTimeoutState(_ summary: VMSummary) -> String? {
         guard summary.state == .running, summary.phase == nil, summary.windowShown == false else { return nil }
-        if let remaining = summary.idleSecondsRemaining { return timeLeft(seconds: remaining) + " left" }
+        if let remaining = summary.idleSecondsRemaining { return IdleTimeout.timeLeft(seconds: remaining) + " left" }
         return summary.idleTimeoutSeconds == nil ? "no timeout" : "busy"
-    }
-
-    /// `45s`, `28m` or `1h 30m`: up to the next minute, with seconds only under a minute.
-    private static func timeLeft(seconds: Int) -> String {
-        if seconds < 60 { return "\(seconds)s" }
-        // Not `(seconds + 59) / 60`: `--idle-timeout` takes values large enough to overflow that.
-        let minutes = seconds / 60 + (seconds % 60 == 0 ? 0 : 1)
-        if minutes < 60 { return "\(minutes)m" }
-        return "\(minutes / 60)h" + (minutes % 60 == 0 ? "" : " \(minutes % 60)m")
     }
 
     private static func crashedState(exitStatus status: Int32) -> String {
@@ -490,8 +486,16 @@ struct Start: OutputCommand {
     )
     var idleTimeout: IdleTimeout?
 
-    @Flag(help: "If the Mac is already running its \(VMLifecycle.macVMLimit) macOS VMs, wait for one to stop instead of failing. It waits until interrupted.")
+    @Flag(help: "If \(VMLifecycle.macVMLimit) macOS VMs are running, wait for one to stop.")
     var waitForSlot = false
+
+    // `<d>`, not `<duration>` as elsewhere: the longer name wraps the help onto a second line, and
+    // the usage text the skill asks for must stay under its size budget (UsageTests).
+    @Option(
+        help: ArgumentHelp("Wait for a slot, but only this long (90s, 30m, 2h).", valueName: "d"),
+        transform: parseWholeDuration
+    )
+    var waitTimeout: WholeDuration?
 
     @Flag(help: #"Print progress as {"event":"log","message":…} lines, then {"event":"result","result":{"name":…,"outcome":…,"status":{"state":…,"pid":…,"ipAddress":…}}}. With --ephemeral, result.name is the clone's."#)
     var json = false
@@ -516,12 +520,14 @@ struct Start: OutputCommand {
         defer { interrupt.cancel() }
         let lifecycle = VMLifecycle(log: output.log)
         let start = {
-            ephemeral
-                ? try await lifecycle.startEphemeral(from: self.name, gui: gui, shares: shares, idleTimeout: idleTimeout)
-                : (self.name, try await lifecycle.start(self.name, gui: gui, cold: cold, shares: shares, idleTimeout: idleTimeout))
+            // Taken at each try, so a run that waited for a slot says when it really started.
+            let startedBy = VMStarter.current()
+            return ephemeral
+                ? try await lifecycle.startEphemeral(from: self.name, gui: gui, shares: shares, idleTimeout: idleTimeout, startedBy: startedBy)
+                : (self.name, try await lifecycle.start(self.name, gui: gui, cold: cold, shares: shares, idleTimeout: idleTimeout, startedBy: startedBy))
         }
-        let (name, result) = waitForSlot
-            ? try await lifecycle.waitingForMacSlot(waiting: { now in waitingForSlot.withLock { $0 = now } }, start)
+        let (name, result) = waitForSlot || waitTimeout != nil
+            ? try await lifecycle.waitingForMacSlot(timeout: waitTimeout, waiting: { now in waitingForSlot.withLock { $0 = now } }, start)
             : try await start()
         let text = switch result {
         case .started(let status): "\(name) is running\(Self.details(status))"
@@ -693,7 +699,16 @@ struct Exec: OutputCommand {
     @Flag(help: "Run in the hobo user's desktop session rather than a background one.")
     var gui = false
 
-    @Flag(help: "Print the command's exit status as JSON; its output goes to stderr.")
+    @Option(
+        help: ArgumentHelp(
+            "End the command after this long (90s, 30m, 2h) and exit \(GuestCommandResult.timedOutStatus).",
+            valueName: "duration"
+        ),
+        transform: parseWholeDuration
+    )
+    var timeout: WholeDuration?
+
+    @Flag(help: #"Print {"exitStatus":…} ("timedOut":true if --timeout ended it); output goes to stderr."#)
     var json = false
 
     @Argument(parsing: .postTerminator, help: ArgumentHelp("The command, after --.", valueName: "command"))
@@ -706,8 +721,16 @@ struct Exec: OutputCommand {
     }
 
     func execute(_ output: Output) async throws -> Reply {
-        let status = try GuestChannel().exec(name, command: command, gui: gui, onOutput: writeOutput)
-        return Reply(GuestCommandResult(exitStatus: status), text: nil, exitStatus: status)
+        do {
+            let status = try GuestChannel().exec(name, command: command, gui: gui, timeout: timeout, onOutput: writeOutput)
+            return Reply(GuestCommandResult(exitStatus: status), text: nil, exitStatus: status)
+        } catch let error as GuestChannelError {
+            guard case .timedOut = error else { throw error }
+            // Reported as the command's outcome, not hobo's failure, so --json still says the status.
+            try FileHandle.standardError.write(contentsOf: Data("hobo: \(error)\n".utf8))
+            let status = GuestCommandResult.timedOutStatus
+            return Reply(GuestCommandResult(exitStatus: status, timedOut: true), text: nil, exitStatus: status)
+        }
     }
 }
 
@@ -912,12 +935,15 @@ struct VMRun: ParsableCommand {
     @Option(name: .customLong("share")) var shares: [String] = []
     /// `start --idle-timeout`, as `IdleTimeout.description` wrote it.
     @Option(name: .customLong("idle-timeout"), transform: IdleTimeout.init(parsing:)) var idleTimeout: IdleTimeout?
+    /// What ran `hobo start` or `hobo snapshot restore`, as `VMStarter.argument` wrote it.
+    @Option(name: .customLong("started-by"), transform: VMStarter.init(argument:)) var startedBy: VMStarter?
 
     func run() throws {
         let name = name
         let gui = gui
         let activateWindow = !noActivate
         let idleTimeout = idleTimeout
+        let startedBy = startedBy
         let runShares = try shares.map { try VMShare.parse($0, currentDirectory: URL(filePath: "/")) }
         // `Entry` calls this on the main thread, before anything else is running.
         MainActor.assumeIsolated {
@@ -925,7 +951,7 @@ struct VMRun: ParsableCommand {
             // Never in the Dock, and takes focus only when `hobo view` or `--gui` shows the window.
             app.setActivationPolicy(.accessory)
             Task {
-                await VMRunner(name: name, gui: gui, activateWindow: activateWindow, runShares: runShares, idleTimeout: idleTimeout) { line in
+                await VMRunner(name: name, gui: gui, activateWindow: activateWindow, runShares: runShares, idleTimeout: idleTimeout, startedBy: startedBy) { line in
                     print("\(Date.now.formatted(.iso8601)) \(line)")
                     fflush(stdout)
                 }.start()
@@ -1146,7 +1172,7 @@ struct SnapshotRestore: OutputCommand {
     static let jsonStyle = Output.JSONStyle.events
 
     func execute(_ output: Output) async throws -> Reply {
-        let result = try await VMLifecycle(log: output.log).restoreSnapshot(name, tag: tag, force: force)
+        let result = try await VMLifecycle(log: output.log).restoreSnapshot(name, tag: tag, force: force, startedBy: VMStarter.current())
         let text = switch result {
         case .stopped: "\(name) is stopped, as it was at \(tag)"
         case .started(.resumed(let status)), .started(.started(let status)):
@@ -1337,6 +1363,14 @@ struct ClaudeUninstall: OutputCommand {
 /// A `--share` argument, resolved against the current directory.
 private func parseShare(_ argument: String) throws -> VMShare {
     try VMShare.parse(argument, currentDirectory: .currentDirectory())
+}
+
+/// What `start --wait-timeout` and `exec --timeout` take.
+private func parseWholeDuration(_ argument: String) throws -> WholeDuration {
+    guard let duration = WholeDuration(parsing: argument) else {
+        throw ValidationError("give a whole number and a unit (90s, 30m, 2h)")
+    }
+    return duration
 }
 
 private func createdText(_ snapshot: Snapshot) -> String {

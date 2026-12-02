@@ -118,6 +118,18 @@ import Testing
         #expect(requests.withLock { $0 } == [.status])
     }
 
+    @Test func listingSaysWhatStartedARunningVM() async throws {
+        defer { cleanUp() }
+        launchctl.pid.withLock { $0 = 4242 }
+        let starter = VMStarter(pid: 4821, command: "bash run.sh", directory: "/src/app", at: Date(timeIntervalSince1970: 1_800_000_000))
+        let server = try serve(.status(VMRunStatus(state: .running, pid: 4242, startedBy: starter)))
+        defer { server.close() }
+        let summary = try #require(await lifecycle.listing().vms.first)
+        #expect(summary.startedBy == starter)
+        let json = String(decoding: try CLIJSON.line(summary), as: UTF8.self)
+        #expect(json.contains(#""startedBy":{"#) && json.contains(#""pid":4821"#))
+    }
+
     @Test func aStoppedVMsSummaryHasNoIdleTimeoutFields() throws {
         defer { cleanUp() }
         let summary = VMSummary(try store.find("dev"))
@@ -141,15 +153,15 @@ import Testing
             return .status(VMRunStatus(state: .running, pid: 4242))
         }
         defer { server.close() }
-        #expect(try await lifecycle.start("dev") == .alreadyRunning(VMRunStatus(state: .running, pid: 4242)))
+        #expect(try await lifecycle.start("dev", startedBy: nil) == .alreadyRunning(VMRunStatus(state: .running, pid: 4242)))
         #expect(requests.withLock { $0 } == [.renew])
     }
 
     @Test func aNormalVMCantHaveAnIdleTimeout() async throws {
         defer { cleanUp() }
-        await #expect(throws: LifecycleError.idleTimeoutNeedsEphemeral("dev")) { try await lifecycle.start("dev", idleTimeout: .off) }
+        await #expect(throws: LifecycleError.idleTimeoutNeedsEphemeral("dev")) { try await lifecycle.start("dev", idleTimeout: .off, startedBy: nil) }
         launchctl.pid.withLock { $0 = 4242 }
-        await #expect(throws: LifecycleError.idleTimeoutNeedsEphemeral("dev")) { try await lifecycle.start("dev", idleTimeout: .off) }
+        await #expect(throws: LifecycleError.idleTimeoutNeedsEphemeral("dev")) { try await lifecycle.start("dev", idleTimeout: .off, startedBy: nil) }
     }
 
     /// Refused before the saved state is thrown away.
@@ -157,7 +169,7 @@ import Testing
         defer { cleanUp() }
         try suspend()
         await #expect(throws: LifecycleError.idleTimeoutNeedsEphemeral("dev")) {
-            try await lifecycle.start("dev", cold: true, idleTimeout: .standard)
+            try await lifecycle.start("dev", cold: true, idleTimeout: .standard, startedBy: nil)
         }
         #expect(isSuspended)
     }
@@ -166,7 +178,7 @@ import Testing
         defer { cleanUp() }
         try makeEphemeral()
         launchctl.pid.withLock { $0 = 4242 }
-        await #expect(throws: LifecycleError.idleTimeoutNeedsStop("dev")) { try await lifecycle.start("dev", idleTimeout: .standard) }
+        await #expect(throws: LifecycleError.idleTimeoutNeedsStop("dev")) { try await lifecycle.start("dev", idleTimeout: .standard, startedBy: nil) }
     }
 
     @Test func listingStillShowsARunningVMWhoseProcessIsSilent() async throws {
@@ -404,7 +416,7 @@ import Testing
             return request == .renew ? .status(status) : .accepted
         }
         defer { server.close() }
-        #expect(try await lifecycle.start("dev", gui: gui) == .alreadyRunning(status))
+        #expect(try await lifecycle.start("dev", gui: gui, startedBy: nil) == .alreadyRunning(status))
         #expect(requests.withLock { $0 } == (gui ? [.view(), .renew] : [.renew]))
     }
 
@@ -413,7 +425,7 @@ import Testing
         launchctl.pid.withLock { $0 = 4242 }
         let share = VMShare(name: "tmp", path: "/tmp", readOnly: false)
         let refusal = LifecycleError.sharesNeedStop("dev", stop: "hobo stop dev first")
-        await #expect(throws: refusal) { try await lifecycle.start("dev", shares: [share]) }
+        await #expect(throws: refusal) { try await lifecycle.start("dev", shares: [share], startedBy: nil) }
         #expect(
             refusal.description
                 == "dev is already running, and shares can't be added to a running VM "
@@ -430,7 +442,7 @@ import Testing
         let refusal = LifecycleError.sharesNeedStop(
             "dev", stop: "hobo stop dev deletes it, since it is ephemeral, unless hobo set dev --keep comes first"
         )
-        await #expect(throws: refusal) { try await lifecycle.start("dev", shares: [share]) }
+        await #expect(throws: refusal) { try await lifecycle.start("dev", shares: [share], startedBy: nil) }
         #expect(
             refusal.description
                 == "dev is already running, and shares can't be added to a running VM "
@@ -461,14 +473,14 @@ import Testing
         defer { cleanUp() }
         try suspend()
         let share = VMShare(name: "tmp", path: "/tmp", readOnly: false)
-        await #expect(throws: LifecycleError.sharesNeedCold("dev")) { try await lifecycle.start("dev", shares: [share]) }
+        await #expect(throws: LifecycleError.sharesNeedCold("dev")) { try await lifecycle.start("dev", shares: [share], startedBy: nil) }
         #expect(isSuspended)
     }
 
     @Test func resumeNeedsTheRecordedShareFolders() async throws {
         defer { cleanUp() }
         try suspend(shares: [VMShare(name: "gone", path: "/nonexistent-\(UUID().uuidString)", readOnly: false)])
-        await #expect { try await lifecycle.start("dev") } throws: { error in
+        await #expect { try await lifecycle.start("dev", startedBy: nil) } throws: { error in
             guard case LifecycleError.cantResume("dev", let reason) = error else { return false }
             return reason.contains("nonexistent")
         }
@@ -478,7 +490,7 @@ import Testing
     @Test func resumeNeedsARunFile() async throws {
         defer { cleanUp() }
         try suspend(shares: nil)
-        await #expect(throws: LifecycleError.cantResume("dev", "its run.json is unreadable")) { try await lifecycle.start("dev") }
+        await #expect(throws: LifecycleError.cantResume("dev", "its run.json is unreadable")) { try await lifecycle.start("dev", startedBy: nil) }
     }
 
     /// The test binary lacks the virtualization entitlement, so this start fails, and must do so
@@ -486,7 +498,7 @@ import Testing
     @Test func coldStartKeepsTheStateIfItCantBoot() async throws {
         defer { cleanUp() }
         try suspend()
-        await #expect(throws: LifecycleError.unsigned("/bin/hobo")) { try await lifecycle.start("dev", cold: true) }
+        await #expect(throws: LifecycleError.unsigned("/bin/hobo")) { try await lifecycle.start("dev", cold: true, startedBy: nil) }
         #expect(isSuspended)
     }
 
@@ -512,24 +524,72 @@ import Testing
     }
 
     /// `start --wait-for-slot` tries again for as long as the limit refuses, says once who holds
-    /// the slots, and says again when that changes.
+    /// the slots, and says again when that changes, but not when only their time left does.
     @Test func waitingForAMacSlotTriesUntilOneIsFree() async throws {
         defer { cleanUp() }
         let logged = Mutex<[String]>([])
         let lifecycle = VMLifecycle(store: store, executable: URL(filePath: "/bin/hobo")) { line in logged.withLock { $0.append(line) } }
         let refusals: Mutex<[[String]]> = Mutex([["one", "two"], ["one", "two"], ["one"], []])
         let waits = Mutex<[Bool]>([])
-        let started = try await lifecycle.waitingForMacSlot(poll: .milliseconds(1), waiting: { now in waits.withLock { $0.append(now) } }) {
+        let remaining = Mutex(1800)
+        let started = try await lifecycle.waitingForMacSlot(
+            poll: .milliseconds(1),
+            status: { name in
+                name == "one" ? VMRunStatus(state: .running, pid: 1, idleTimeoutSeconds: 1800, idleSecondsRemaining: remaining.withLock { $0 -= 60; return $0 }) : nil
+            },
+            waiting: { now in waits.withLock { $0.append(now) } }
+        ) {
             if let running = refusals.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) { throw LifecycleError.macVMLimit(running: running) }
             return "dev-1234"
         }
         #expect(started == "dev-1234")
         #expect(logged.withLock { $0 } == [
-            "Waiting for a macOS VM slot: one and two are running",
-            "Waiting for a macOS VM slot: VMs outside this store hold one",
-            "Waiting for a macOS VM slot: VMs outside this store hold them",
+            "Waiting for a macOS VM slot, held by:\n  one: deleted after 29m more idle\n  two: its VM process isn't answering",
+            "Waiting for a macOS VM slot, held by:\n  one: deleted after 27m more idle\n"
+                + "  1 VM outside this store, in another hobo store or another app (VirtualBuddy, UTM, Parallels), which hobo can't see",
+            "Waiting for a macOS VM slot, held by:\n"
+                + "  2 VMs outside this store, in another hobo store or another app (VirtualBuddy, UTM, Parallels), which hobo can't see",
         ])
         #expect(waits.withLock { $0 } == [true, false, true, false, true, false, true, false])
+    }
+
+    /// Each holder says what started it and how long it has left, whatever state its timeout is in.
+    @Test func aMacSlotHolderSaysWhatStartedItAndItsTimeLeft() {
+        let now = Date.now
+        let starter = VMStarter(pid: 7, command: "make vm-test", directory: "/src/app", at: now)
+        let report = MacSlotHolder.report([
+            MacSlotHolder(name: "one", status: VMRunStatus(state: .running, pid: 1, idleTimeoutSeconds: 7200, idleSecondsRemaining: 5400, startedBy: starter)),
+            MacSlotHolder(name: "two", status: VMRunStatus(state: .running, pid: 2, idleTimeoutSeconds: 7200)),
+            MacSlotHolder(name: "keeper", status: VMRunStatus(state: .running, pid: 3)),
+            MacSlotHolder(name: "going", status: VMRunStatus(state: .stopping, pid: 4, idleTimeoutSeconds: 7200)),
+            MacSlotHolder(name: "kept-going", status: VMRunStatus(state: .stopping, pid: 5)),
+        ], now: now)
+        #expect(report == [
+            "  one: \(starter.text(now: now)); deleted after 1h 30m more idle",
+            "  two: in use, so its idle timeout isn't counting",
+            "  keeper: no idle timeout, so it runs until stopped",
+            "  going: stopping",
+            "  kept-going: stopping",
+        ])
+    }
+
+    /// `--wait-timeout` gives up once it has passed, with the same report of who holds the slots.
+    @Test func waitingForAMacSlotGivesUpAfterTheTimeout() async throws {
+        defer { cleanUp() }
+        let tries = Mutex(0)
+        let refusal = await #expect(throws: LifecycleError.self) {
+            try await lifecycle.waitingForMacSlot(poll: .milliseconds(1), timeout: WholeDuration(seconds: 1), status: { _ in nil }) {
+                tries.withLock { $0 += 1 }
+                throw LifecycleError.macVMLimit(running: ["one", "two"])
+            }
+        }
+        #expect(refusal == .macSlotWaitTimedOut(
+            after: "1s", holders: ["  one: its VM process isn't answering", "  two: its VM process isn't answering"]
+        ))
+        #expect(refusal?.description == "gave up after 1s waiting for a macOS VM slot, held by:\n"
+            + "  one: its VM process isn't answering\n  two: its VM process isn't answering")
+        // It tried for the whole second, not once.
+        #expect(tries.withLock { $0 } > 10)
     }
 
     /// Only the limit is waited on: a start that fails for anything else fails at once.
@@ -539,7 +599,7 @@ import Testing
         await #expect(throws: LifecycleError.unsigned("/bin/hobo")) {
             try await lifecycle.waitingForMacSlot(poll: .milliseconds(1)) {
                 tries.withLock { $0 += 1 }
-                _ = try await lifecycle.start("dev")
+                _ = try await lifecycle.start("dev", startedBy: nil)
             }
         }
         #expect(tries.withLock { $0 } == 1)
@@ -622,6 +682,13 @@ import Testing
         #expect(arguments(nil) == ["/bin/hobo", "_vm-run", "dev"])
         #expect(arguments(.off) == ["/bin/hobo", "_vm-run", "dev", "--idle-timeout", "off"])
         #expect(arguments(.after(seconds: 90)) == ["/bin/hobo", "_vm-run", "dev", "--idle-timeout", "90s"])
+    }
+
+    @Test func whatStartedARunGoesToTheVMProcess() throws {
+        let starter = VMStarter(pid: 4821, command: "bash 'run it.sh'", directory: "/src/my app", at: Date(timeIntervalSince1970: 1_800_000_000))
+        let arguments = VMLifecycle.runArguments(executable: URL(filePath: "/bin/hobo"), name: "dev", gui: false, startedBy: starter)
+        #expect(arguments.prefix(4) == ["/bin/hobo", "_vm-run", "dev", "--started-by"])
+        #expect(try VMStarter(argument: arguments[4]) == starter)
     }
 
     @Test(arguments: [false, true])
