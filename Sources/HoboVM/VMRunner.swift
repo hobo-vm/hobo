@@ -292,11 +292,13 @@ public final class VMRunner {
     }
 
     private func handle(_ request: ControlRequest, reply: ControlReply) async -> ControlResponse {
-        // `renew` restarts the countdown without holding it: its answer reports the time left, and a
-        // request holding the timer would leave none to report.
+        // `renew` restarts the idle countdown without holding it: its answer reports the time left,
+        // and a request holding the countdown would leave none to report.
         if request == .renew { lease?.renew(at: leaseClock.now) }
-        // Other activity holds the idle countdown for as long as it runs: a long `exec` is the opposite
-        // of idle. It doesn't hold the maximum life, or a watcher's `exec` could keep a clone up forever. A client that hangs up cancels its request, so an abandoned one can't hold it.
+        // Other activity holds the idle countdown for as long as it runs: a long `exec` is the
+        // opposite of idle. It doesn't hold the maximum life, or a watcher's `exec` could keep a
+        // clone up forever. A client that hangs up cancels its request, so an abandoned one can't
+        // hold it.
         if request.holdsIdleTimeout { lease?.requestBegan(at: leaseClock.now) }
         defer { if request.holdsIdleTimeout { lease?.requestEnded(at: leaseClock.now) } }
         switch request {
