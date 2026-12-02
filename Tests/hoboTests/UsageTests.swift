@@ -158,6 +158,12 @@ struct WaitForSlotFlagTests {
         #expect(try Start.parse(["dev", "--ephemeral", "--wait-for-slot"]).waitForSlot)
         #expect(try Start.parse(["dev", "--wait-for-slot"]).waitForSlot)
     }
+
+    @Test func startTakesAWaitTimeoutAndRefusesATypo() throws {
+        #expect(try Start.parse(["dev", "--wait-timeout", "2h"]).waitTimeout == WholeDuration(seconds: 7200))
+        #expect(try Start.parse(["dev"]).waitTimeout == nil)
+        #expect(throws: (any Error).self) { try Start.parse(["dev", "--wait-timeout", "2"]) }
+    }
 }
 
 struct IdleTimeoutOptionTests {

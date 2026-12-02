@@ -817,9 +817,14 @@ global VMs on 2026-11-01.
     exits with its own status for that refusal (`VMLifecycle.macVMLimitExitStatus`), so `start`
     fails with the same error either way, and `start --wait-for-slot` (2026-11-25) tries again
     every 5 seconds while that error is what it gets: sessions that share a Mac were wrapping
-    `start` in a loop that matched the error's text. It has no timeout, so the caller's own bounds
-    the wait, and no queue, so waiters aren't served in order: two that see the same free slot
-    both start, and the one VZ refuses goes back to waiting. Decided
+    `start` in a loop that matched the error's text. It has no queue, so waiters aren't served in
+    order: two that see the same free slot both start, and the one VZ refuses goes back to
+    waiting. Waits of over 10 hours that printed only the holders' names (hobo#58, 2026-12-01)
+    added what started each holder and its idle time left (`MacSlotHolder`), said when the wait
+    begins and again when the holders or their starters change, not as their time runs down; a
+    slot VZ counts but this store doesn't hold is reported only as outside it, in another store
+    or app, since nothing more about it can be known. `--wait-timeout <d>` gives up after `d`
+    with the same report, so a caller needn't bound the wait itself. Decided
     2026-11-04 (hobo-r86):
     - Only ephemeral VMs have one; normal VMs were kept on purpose, and aren't deleted anyway.
       `start --idle-timeout <d>` takes a whole number and a unit (`90s`, `30m`, `2h`) or `off`, and

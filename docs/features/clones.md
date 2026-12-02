@@ -64,8 +64,12 @@ clones of runs that share a Mac.
 A suspended ephemeral VM is kept, and `hobo discard` deletes it. Ephemeral VMs can't have snapshots.
 
 Apple lets a Mac run two macOS VMs at once, so a third `hobo start` fails, naming the two that are
-running. With `--wait-for-slot` it waits for one of them to stop instead, until you interrupt it,
-which suits test runs that share a Mac. It works without `--ephemeral` too.
+running. With `--wait-for-slot` it waits for one of them to stop instead, which suits test runs
+that share a Mac. It works without `--ephemeral` too. While it waits it says which VMs hold the
+slots, what started each and how long each has left before its idle timeout deletes it, and says
+so again when the holders change. A slot held by another app's VM (VirtualBuddy, UTM, Parallels) or
+another hobo store's is counted, but hobo can't see whose it is. It waits until you interrupt it,
+or with `--wait-timeout 2h` (or `90s`, `30m`) gives up after that long, with the same report.
 
 ## Keep one
 

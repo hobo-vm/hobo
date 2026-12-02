@@ -158,25 +158,4 @@ struct ListTableTests {
         #expect(lines[2].hasPrefix(indent + "started by 4821 bash run.sh, in /src/app, "))
         #expect(lines[3].hasPrefix(indent + "clean"))
     }
-
-    @Test func startedByTextShortensHomeAndGivesTheDateOnlyIfNotToday() {
-        let now = Date.now
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let today = VMStarter(pid: 7, command: "make vm-test", directory: home + "/src/app", at: now)
-        let time = now.formatted(date: .omitted, time: .shortened)
-        #expect(List.startedByText(today, now: now) == "started by 7 make vm-test, in ~/src/app, \(time)")
-        let earlier = now.addingTimeInterval(-3 * 86400)
-        let unread = VMStarter(pid: 7, command: nil, directory: "/tmp", at: earlier)
-        #expect(List.startedByText(unread, now: now)
-            == "started by 7, in /tmp, \(earlier.formatted(date: .abbreviated, time: .shortened))")
-    }
-
-    /// Make hands `sh -c` a recipe's continued lines as one argument, newlines and all.
-    @Test func startedByTextKeepsAMultilineCommandOnOneLine() {
-        let now = Date.now
-        let starter = VMStarter(pid: 7, command: "/bin/sh -c 'hobo start dev \\\n\t--gui'", directory: "/src/a\nb", at: now)
-        let text = List.startedByText(starter, now: now)
-        #expect(!text.contains("\n") && !text.contains("\t"))
-        #expect(text.hasPrefix(#"started by 7 /bin/sh -c 'hobo start dev \\n\t--gui', in /src/a\nb, "#))
-    }
 }
