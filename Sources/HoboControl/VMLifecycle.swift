@@ -148,6 +148,7 @@ public struct VMLifecycle: Sendable {
         status: (@Sendable (String) async -> VMRunStatus?)? = nil,
         waiting: (Bool) -> Void = { _ in }, _ start: () async throws -> T
     ) async throws -> T {
+        let status = status ?? { [self] name in await runStatus(name) }
         let deadline = timeout.map { ContinuousClock.now + $0.duration }
         var said: [MacSlotHolder.Identity]?
         while true {
@@ -157,8 +158,7 @@ public struct VMLifecycle: Sendable {
                 waiting(true)
                 var holders: [MacSlotHolder] = []
                 for name in running {
-                    let answer = if let status { await status(name) } else { await runStatus(name) }
-                    holders.append(MacSlotHolder(name: name, status: answer))
+                    holders.append(MacSlotHolder(name: name, status: await status(name)))
                 }
                 let identities = holders.map(\.identity)
                 if identities != said {
