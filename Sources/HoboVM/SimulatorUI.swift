@@ -123,10 +123,13 @@ struct SimulatorFrameworks {
         let out = Pipe()
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return "/Applications/Xcode.app/Contents/Developer" }
+        let fallback = "/Applications/Xcode.app/Contents/Developer"
+        guard (try? process.run()) != nil else { return fallback }
         let data = out.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        // With no developer folder chosen it fails and prints nothing, which would name no path at all.
+        let chosen = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return process.terminationStatus == 0 && !chosen.isEmpty ? chosen : fallback
     }
 }
 
