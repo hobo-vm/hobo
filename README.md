@@ -74,8 +74,9 @@ Full guide → [hobo.gsquared.app/guests](https://hobo.gsquared.app/guests/)
 
 Hobo also runs iOS simulators, the ones Xcode installs, with the commands it has for VMs: a
 simulator is made from a recipe, kept in `~/Hobo`, cloned in seconds, and started as a throwaway
-copy that deletes itself. It runs headless, and Simulator.app never opens. Prepare one simulator
-with your app's settings, then give each test run a fresh clone.
+copy that deletes itself. It runs headless, and `hobo view` opens a window onto it, in its
+device's frame, when you want to watch it or use it. Prepare one simulator with your app's
+settings, then give each test run a fresh clone.
 
 ```console
 $ hobo init --os ios && hobo create iphone

@@ -347,8 +347,8 @@ let runtimesJSON = Data("""
 
     @Test func aVMOnlyCommandRefusesASimulatorWithOneError() throws {
         try vm.requireVM(for: .suspend, name: "dev")
-        #expect { try simulator.requireVM(for: .window, name: "iphone") } throws: {
-            "\($0)" == "A window (hobo view, start --gui) isn't available for an iOS simulator, which iphone is"
+        #expect { try simulator.requireVM(for: .snapshots, name: "iphone") } throws: {
+            "\($0)" == "hobo snapshot isn't available for an iOS simulator, which iphone is"
         }
         #expect { try simulator.requireVM(for: .ip, name: "iphone") } throws: {
             "\($0)" == "hobo ip isn't available for an iOS simulator, which iphone is (it shares this Mac's network, so it reaches a server on 127.0.0.1 as it is)"

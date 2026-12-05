@@ -9,6 +9,7 @@ says how the file is kept).
 ### Added
 
 - hobo runs iOS simulators with the commands it has for VMs: `hobo init --os ios` and `hobo create` make one from a runtime Xcode has installed, `hobo start --ephemeral` boots a throwaway clone of it headless in a few seconds, `hobo app install` and `hobo app launch` put an app in it and start it, and `hobo exec` and `hobo screenshot` work on it; Simulator.app never opens, and `hobo ui` on a simulator is still to come (#37)
+- `hobo view` and `hobo start --gui` open a window onto an iOS simulator, showing its screen live inside the frame of the device it is: click or drag to touch it, type to use it as a hardware keyboard, and press the buttons on its frame; closing the window keeps it running or shuts it down (#67)
 
 ### Changed
 

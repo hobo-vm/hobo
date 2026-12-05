@@ -1,14 +1,15 @@
 ---
 title: iOS simulators
-description: Keep, clone and run iOS simulators headless, with the same commands as a VM.
+description: Keep, clone and run iOS simulators headless or in a window, with the same commands as a VM.
 sidebar:
   order: 25
 ---
 
 Hobo also runs iOS simulators, the ones Xcode installs, with the commands it has for VMs: a
 simulator is made from a recipe, kept in `~/Hobo`, cloned in seconds, and started as a throwaway
-copy that deletes itself. It runs headless, and Simulator.app never opens. Prepare one simulator
-with your app's settings, then give each test run a fresh clone.
+copy that deletes itself. It runs headless, and `hobo view` opens a window onto it, in its
+device's frame, when you want to watch it or use it. Prepare one simulator with your app's
+settings, then give each test run a fresh clone.
 
 ```console
 $ hobo init --os ios && hobo create iphone
@@ -113,9 +114,24 @@ hobo screenshot iphone --crop 0,0,600,400
   status. There is no `ssh`.
 - `screenshot` captures the device's screen, whole or cropped.
 
+## Its window
+
+```sh
+hobo view iphone                  # a window onto a running simulator
+hobo start iphone --gui           # boot it and open the window
+```
+
+The window shows the simulator's screen live, inside the frame of the device it is, with the
+device's buttons on its sides. Click or drag on the screen to touch it, type to use it as a
+hardware keyboard, and click a button on the frame to press it; the Device menu also has Home
+(⇧⌘H) and Lock (⌘L). Drag the frame to move the window, and resize it from its edges.
+
+Closing the window asks whether to keep the simulator running headless or shut it down; `hobo view`
+brings the window back. While it shows, an ephemeral clone's idle timeout and maximum life wait, as
+they do for a VM's window. The window is hobo's own: Simulator.app still never opens.
+
 ## What a simulator doesn't do
 
 These refuse a simulator, with an error that says so: `hobo ui` and `screenshot --app` or `--ref`
-(tracked in [#61](https://github.com/hobo-vm/hobo/issues/61)), `ssh`, `cp`, `rm`, `ip`, `view` and
-`start --gui`, `suspend`, `snapshot`, `provision`, shared folders, and `set` for anything but
-`--keep`.
+(tracked in [#61](https://github.com/hobo-vm/hobo/issues/61)), `ssh`, `cp`, `rm`, `ip`, `suspend`,
+`snapshot`, `provision`, shared folders, and `set` for anything but `--keep`.

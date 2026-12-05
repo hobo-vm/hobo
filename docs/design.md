@@ -1140,7 +1140,27 @@ global VMs on 2026-11-01.
       (`Simctl.retire`), an ephemeral one found without its process included. Deleting also removes
       the logs CoreSimulator keeps per UDID in `~/Library/Logs/CoreSimulator`, which `simctl` leaves.
       A simulator needs no entitlement and takes no macOS guest slot, since both belong to the
-      Virtualization framework. It is headless, and nothing in hobo opens Simulator.app.
+      Virtualization framework. It runs headless, and nothing in hobo opens Simulator.app.
+    - **Window.** (Decided 2026-12-05, #67.) `view` and `start --gui` show a simulator in a window
+      its own process draws (`SimulatorWindow`), as a VM's process draws `VMWindow`, and it comes
+      and goes as that one does: a regular app while it shows, `activate: false` for tests, and a
+      close that asks Keep Running or Shut Down (there is no state to suspend to). Simulator.app
+      was the other way, and was rejected: Xcode 27 no longer ships it (DeviceHub replaced it), and
+      it showed one device set at a time, chosen by a preference global to the user's own copy.
+      The window uses Xcode's private simulator frameworks, by name through the Objective-C
+      runtime, as idb does: CoreSimulator's display port hands over the screen as an IOSurface,
+      drawn in a layer and refreshed on each frame, and SimulatorKit's HID client
+      (`SimDeviceLegacyHIDClient` with the `IndigoHIDMessageFor…` functions) takes the mouse as a
+      finger, typing as a hardware keyboard, and button presses. SimulatorKit's own views were no
+      use: they are set up through Swift-only API. Around the screen goes the device's frame,
+      drawn from the DeviceKit bundle its device type names (`SimulatorChrome`): nine PDF pieces
+      for the body, which reaches `sizing` points past the screen on each side, and the buttons
+      `chrome.json` places against its edges, each pressing the HID usage it gives. The window is
+      clear, so the device stands alone with a shadow of its own shape, as in Xcode's Simulator,
+      which is also what makes a capture of it look like the device. A missing framework or
+      method refuses the window with an error and leaves the simulator running. Agents still work
+      headless, and open a window only when the person asks for one. #61's input for `hobo ui`
+      can reuse the same HID client.
     - **exec** runs `simctl spawn <udid> <tool> …`: one of the runtime's tools, with no shell, since
       the runtime has none (no `sh`, no `sshd`). Output and exit status pass through as for a VM,
       and a client that hangs up ends the tool.
@@ -1156,7 +1176,7 @@ global VMs on 2026-11-01.
       request of its own), where a VM's is a command run in the guest. `--crop` works on the PNG
       as for any guest.
     - **Refused:** `ssh`, `ip` (the simulator shares the host's network, so 127.0.0.1 is the
-      host), `cp`, `rm`, `view` and `start --gui`, `start --cold`, `suspend`, `discard`, `snapshot`,
+      host), `cp`, `rm`, `start --cold`, `suspend`, `discard`, `snapshot`,
       `provision`, shares, and `set` but for `--keep`. `hobo ui`, with `screenshot --app` and
       `--ref`, is #61: a simulator has no place for hobo's agent, so the tree and input need a
       mechanism of their own (an XCUITest runner, CoreSimulator's private frameworks, or idb),

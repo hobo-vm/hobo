@@ -5,8 +5,9 @@ import HoboCore
 /// An iOS simulator's process (decision 28): `hobo _vm-run <name>` for a bundle whose `config.json`
 /// says iOS. It is to a simulator what `VMRunner` is to a VM, so everything that looks for a
 /// running VM (launchd's job table, the control socket, an ephemeral clone's lease) finds a
-/// simulator the same way. It boots the bundle's device headless with `simctl`, and exits when the
-/// device is shut down, by `hobo stop`, its lease, a signal, or anything else that shuts it down.
+/// simulator the same way. It boots the bundle's device headless with `simctl`, shows its window
+/// when asked (`SimulatorWindow`), and exits when the device is shut down, by `hobo stop`, its
+/// lease, the window, a signal, or anything else that shuts it down.
 /// CoreSimulator, not this process, runs the simulator, so every way out of here shuts the device
 /// down first: one left booted would run on with nothing to stop it.
 @MainActor
@@ -16,6 +17,10 @@ public final class SimulatorRunner {
 
     let store: VMStore
     let name: String
+    /// Whether to show the window once the simulator has booted (`start --gui`).
+    let gui: Bool
+    /// Whether showing it then activates hobo.
+    let activateWindow: Bool
     let leaseLimits: LeaseLimits
     let log: @Sendable (String) -> Void
 
@@ -34,15 +39,19 @@ public final class SimulatorRunner {
     /// sent during the boot could leave the device booted with no process.
     private var booting: Task<Void, any Error>?
     private var signals: [any DispatchSourceSignal] = []
+    /// Made the first time it is shown, and only hidden after that.
+    private var window: SimulatorWindow?
 
     private var simctl: Simctl { store.simctl }
 
     public init(
-        store: VMStore = .standard(), name: String, leaseLimits: LeaseLimits = LeaseLimits(), startedBy: VMStarter? = nil,
-        log: @escaping @Sendable (String) -> Void
+        store: VMStore = .standard(), name: String, gui: Bool = false, activateWindow: Bool = true, leaseLimits: LeaseLimits = LeaseLimits(),
+        startedBy: VMStarter? = nil, log: @escaping @Sendable (String) -> Void
     ) {
         self.store = store
         self.name = name
+        self.gui = gui
+        self.activateWindow = activateWindow
         self.leaseLimits = leaseLimits
         status.startedBy = startedBy
         self.log = log
@@ -101,8 +110,9 @@ public final class SimulatorRunner {
         status.state = .running
         status.detail = nil
         log("Running")
+        if gui, let failure = showWindow(activate: activateWindow) { log("error: \(failure)") }
         lease?.startCountdown(
-            windowShown: { false },
+            windowShown: { [weak self] in self?.window?.isShown ?? false },
             isStopping: { [weak self] in self?.status.state == .stopping },
             expire: { [weak self] in self?.beginStop() }
         )
@@ -155,6 +165,7 @@ public final class SimulatorRunner {
 
     private func currentStatus() -> VMRunStatus {
         var status = status
+        status.windowShown = window?.isShown ?? false
         lease?.report(in: &status)
         return status
     }
@@ -192,12 +203,33 @@ public final class SimulatorRunner {
             }
         case .suspend: return refusal(.suspend)
         case .snapshot: return refusal(.snapshots)
-        case .view: return refusal(.window)
+        case .view(let activate):
+            guard status.state == .running else {
+                return .error(status.state == .stopping ? "\(name) is shutting down" : "\(name) hasn't booted yet; try again in a moment")
+            }
+            return showWindow(activate: activate).map { .error($0) } ?? .accepted
         case .ui: return refusal(.ui)
         case .copy: return refusal(.copy)
         case .remove: return refusal(.remove)
         case .provision: return refusal(.provision)
         }
+    }
+
+    /// Shows the window, making it the first time, and returns why it can't be shown, if it can't.
+    private func showWindow(activate: Bool) -> String? {
+        if window == nil {
+            guard let device, let deviceSet else { return "\(name) hasn't booted yet; try again in a moment" }
+            do {
+                let kit = try SimulatorKitDevice(developerDirectory: try Simctl.developerDirectory(), deviceSet: deviceSet, udid: device.udid, log: log)
+                let window = try SimulatorWindow(device: kit, name: name)
+                window.onShutDown = { [weak self] in self?.beginStop() }
+                self.window = window
+            } catch {
+                return "can't show \(name)'s window: \(error)"
+            }
+        }
+        window?.show(activate: activate)
+        return nil
     }
 
     /// The client refuses these before asking; this answers one that asked anyway.

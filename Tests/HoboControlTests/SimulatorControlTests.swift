@@ -66,7 +66,6 @@ import Testing
 
     @Test func startRefusesWhatOnlyAVMHas() async throws {
         defer { cleanUp() }
-        await #expect(throws: refusal(.window)) { try await lifecycle.start("iphone", gui: true, startedBy: nil) }
         await #expect(throws: refusal(.coldStart)) { try await lifecycle.start("iphone", cold: true, startedBy: nil) }
         let share = VMShare(name: "tmp", path: "/tmp", readOnly: false)
         await #expect(throws: refusal(.shares)) { try await lifecycle.start("iphone", shares: [share], startedBy: nil) }
@@ -93,11 +92,40 @@ import Testing
         #expect(plist?["ProgramArguments"] as? [String] == ["/bin/hobo", "_vm-run", "iphone"])
     }
 
-    @Test func suspendDiscardAndViewRefuseASimulator() async throws {
+    @Test func suspendAndDiscardRefuseASimulator() async throws {
         defer { cleanUp() }
         await #expect(throws: refusal(.suspend)) { try await lifecycle.suspend("iphone") }
         #expect(throws: refusal(.discard)) { try lifecycle.discard("iphone") }
-        await #expect(throws: refusal(.window)) { try await lifecycle.view("iphone") }
+    }
+
+    /// A simulator has a window as a VM does: `view`, and `start --gui` on one already running,
+    /// ask its process for it.
+    @Test func viewAndStartGUIAskTheSimulatorsProcessForItsWindow() async throws {
+        defer { cleanUp() }
+        let asked = Mutex<[ControlRequest]>([])
+        let server = try serve { request, _ in
+            asked.withLock { $0.append(request) }
+            return request == .renew ? .status(VMRunStatus(state: .running, pid: 4242)) : .accepted
+        }
+        defer { server.close() }
+        try await lifecycle.view("iphone", activate: false)
+        _ = try await lifecycle.start("iphone", gui: true, activate: false, startedBy: nil)
+        #expect(asked.withLock { $0 } == [.view(activate: false), .view(activate: false), .renew])
+    }
+
+    /// A stopped simulator started with `--gui` has its process show the window once it has booted.
+    @Test func startGUIPassesTheWindowToTheSimulatorsProcess() async throws {
+        defer { cleanUp() }
+        let job = store.job(for: "iphone")
+        launchctl.label.withLock { $0 = job.label }
+        let server = try ControlServer(path: job.socket) { [launchctl] _, _ in
+            launchctl.pid.withLock { $0 = 4242 }
+            return .status(VMRunStatus(state: .running, pid: 4242))
+        }
+        defer { server.close() }
+        _ = try await lifecycle.start("iphone", gui: true, activate: false, startedBy: nil, timeout: .seconds(10))
+        let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: job.plist), format: nil) as? [String: Any]
+        #expect(plist?["ProgramArguments"] as? [String] == ["/bin/hobo", "_vm-run", "iphone", "--gui", "--no-activate"])
     }
 
     /// A simulator outlives a process of its own that was killed: CoreSimulator runs it.
