@@ -127,10 +127,11 @@ func start(spec commandSpec) (process, error) {
 		commandLine = powerShellRunningFile(lineFile)
 	}
 	proc := &windowsProcess{lineFile: lineFile}
-	// If start fails, no PowerShell will remove the line's file.
+	// On a failed start, close its ends of the pipes and remove the line's file: no PowerShell will.
 	started := false
 	defer func() {
 		if !started {
+			proc.closeAll()
 			proc.removeLineFile()
 		}
 	}()
@@ -172,7 +173,6 @@ func start(spec commandSpec) (process, error) {
 	for i := range outputs {
 		var read syscall.Handle
 		if err := syscall.CreatePipe(&read, &writeEnds[i], inheritable, 0); err != nil {
-			proc.closeStdin()
 			return nil, err
 		}
 		syscall.SetHandleInformation(read, handleFlagInherit, 0)
@@ -182,7 +182,6 @@ func start(spec commandSpec) (process, error) {
 
 	environment, err := environmentBlock(token)
 	if err != nil {
-		proc.closeAll()
 		return nil, err
 	}
 	defer procDestroyEnvironmentBlock.Call(uintptr(unsafe.Pointer(environment)))
@@ -211,7 +210,6 @@ func start(spec commandSpec) (process, error) {
 		callErr = err
 	}
 	if callErr != nil {
-		proc.closeAll()
 		return nil, fmt.Errorf("starting %s: %w", commandLine, callErr)
 	}
 	defer syscall.CloseHandle(pi.Thread)
@@ -219,13 +217,11 @@ func start(spec commandSpec) (process, error) {
 	job, _, jobErr := procCreateJobObjectW.Call(0, 0)
 	if job == 0 {
 		syscall.TerminateProcess(pi.Process, 1)
-		proc.closeAll()
 		return nil, fmt.Errorf("creating a job object: %w", jobErr)
 	}
 	proc.job = syscall.Handle(job)
 	if r, _, err := procAssignProcessToJob.Call(job, uintptr(pi.Process)); r == 0 {
 		syscall.TerminateProcess(pi.Process, 1)
-		proc.closeAll()
 		return nil, fmt.Errorf("putting the command in its job: %w", err)
 	}
 	procResumeThread.Call(uintptr(pi.Thread))
@@ -400,14 +396,10 @@ func (p *windowsProcess) removeLineFile() {
 	}
 }
 
-func (p *windowsProcess) closeStdin() {
+func (p *windowsProcess) closeAll() {
 	if p.stdin != nil {
 		p.stdin.Close()
 	}
-}
-
-func (p *windowsProcess) closeAll() {
-	p.closeStdin()
 	for _, read := range p.reads {
 		read.Close()
 	}
