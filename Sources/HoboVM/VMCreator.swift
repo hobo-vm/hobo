@@ -102,7 +102,7 @@ public struct VMCreator {
             version = try await withVM(bundle, machine: machine) { vm, guest in
                 log("Waiting for cloud-init to apply the guest conventions")
                 try await guest.check(CloudInit.waitCommand, what: "cloud-init")
-                // Every guest is arm64 (as Windows' version says too), which an agent needs to know.
+                // Virtualization runs only arm64 guests; saying so tells an agent to pick arm64 downloads.
                 let version = try await guest.output(#". /etc/os-release && echo "$NAME $VERSION_ID arm64""#, what: "reading /etc/os-release")
                 try await provisionAndShutDown(vm, shell: guest, recipe: recipe, cleanupScript: CloudInit.cleanupScript)
                 return version
