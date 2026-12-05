@@ -64,9 +64,16 @@ public struct SimulatorChrome: Sendable, Equatable {
             var simpleOutsideBorder: Border?
         }
 
+        /// An input this code can't read (an anchor or alignment a later Xcode adds) is left out, as
+        /// one whose image can't be read is, rather than refusing the whole frame.
+        struct OptionalInput: Decodable {
+            var input: Input?
+            init(from decoder: any Decoder) throws { input = try? Input(from: decoder) }
+        }
+
         var identifier: String
         var images: Images
-        var inputs: [Input]?
+        var inputs: [OptionalInput]?
         var paths: Paths?
     }
 
@@ -90,7 +97,7 @@ public struct SimulatorChrome: Sendable, Equatable {
             }
             guard file.identifier == identifier else { continue }
             return SimulatorChrome(
-                identifier: identifier, resources: resources, images: file.images, inputs: file.inputs ?? [],
+                identifier: identifier, resources: resources, images: file.images, inputs: (file.inputs ?? []).compactMap(\.input),
                 cornerRadius: file.paths?.simpleOutsideBorder?.cornerRadiusX
             )
         }

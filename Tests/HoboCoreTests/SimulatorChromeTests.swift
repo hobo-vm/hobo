@@ -58,6 +58,17 @@ import Testing
         #expect(try SimulatorChrome.load(identifier: "com.apple.dt.devicekit.chrome.phone11", from: directory).identifier.hasSuffix("phone11"))
     }
 
+    /// A button of a kind a later Xcode adds is left out, and the rest of the frame still loads.
+    @Test func anInputThatCantBeReadIsLeftOut() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try write(
+            "phone11", identifier: "com.apple.dt.devicekit.chrome.phone11",
+            inputs: [Self.input("crown", anchor: "back", align: "leading", x: 0, y: 0), Self.input("power", anchor: "right", align: "leading", x: -8, y: 262)]
+        )
+        let chrome = try SimulatorChrome.load(identifier: "com.apple.dt.devicekit.chrome.phone11", from: directory)
+        #expect(chrome.inputs.map(\.name) == ["power"])
+    }
+
     @Test func aFrameThatIsntInstalledIsAnError() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         try write("phone10", identifier: "com.apple.dt.devicekit.chrome.phone10")
