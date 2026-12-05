@@ -126,10 +126,7 @@ final class SimulatorWindow: NSObject, NSWindowDelegate {
 
     @objc private func home() { deviceView.press { down in self.device.home(down: down) } }
 
-    @objc private func lock() {
-        let lock = SimulatorKitDevice.lockUsage
-        deviceView.press { down in self.device.button(usagePage: lock.page, usage: lock.usage, down: down) }
-    }
+    @objc private func lock() { deviceView.press { down in self.device.button(SimulatorKitDevice.lockUsage, down: down) } }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         let alert = NSAlert()
@@ -273,12 +270,12 @@ final class SimulatorDeviceView: NSView {
         if layout.screen.contains(point) {
             touching = true
             device.touch(.began, at: screenPoint(event))
-        } else if let button = layout.buttons.last(where: { $0.input.pressable && $0.frame.contains(point) }),
-                  let page = button.input.usagePage, let usage = button.input.usage
+        } else if let button = layout.buttons.last(where: { $0.input.press != nil && $0.frame.contains(point) }),
+                  let usage = button.input.press
         {
             pressed = button
             needsDisplay = true
-            device.button(usagePage: page, usage: usage, down: true)
+            device.button(usage, down: true)
         } else {
             window?.performDrag(with: event)
         }
@@ -292,10 +289,10 @@ final class SimulatorDeviceView: NSView {
         if touching {
             touching = false
             device.touch(.ended, at: screenPoint(event))
-        } else if let button = pressed, let page = button.input.usagePage, let usage = button.input.usage {
+        } else if let usage = pressed?.input.press {
             pressed = nil
             needsDisplay = true
-            device.button(usagePage: page, usage: usage, down: false)
+            device.button(usage, down: false)
         }
     }
 

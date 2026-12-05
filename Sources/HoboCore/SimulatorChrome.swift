@@ -54,8 +54,22 @@ public struct SimulatorChrome: Sendable, Equatable {
         public var onTop: Bool?
         public var offsets: Offsets
 
-        /// Whether pressing it sends its usage to the device.
-        public var pressable: Bool { type == "button" && usagePage != nil && usage != nil }
+        /// The usage pressing it sends to the device, or nil for an input that does nothing.
+        public var press: HIDUsage? {
+            guard type == "button", let usagePage, let usage else { return nil }
+            return HIDUsage(page: usagePage, usage: usage)
+        }
+    }
+
+    /// A HID usage, which a press of a hardware button sends.
+    public struct HIDUsage: Sendable, Equatable {
+        public var page: UInt32
+        public var usage: UInt32
+
+        public init(page: UInt32, usage: UInt32) {
+            self.page = page
+            self.usage = usage
+        }
     }
 
     private struct File: Decodable {

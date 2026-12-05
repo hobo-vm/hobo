@@ -46,7 +46,7 @@ import Testing
         let chrome = try SimulatorChrome.load(identifier: "com.apple.dt.devicekit.chrome.phone11", from: directory)
         #expect(chrome.resources.standardizedFileURL == resources.standardizedFileURL)
         #expect(chrome.images.topLeft == "TL" && chrome.images.sizing.leftWidth == 18)
-        #expect(chrome.inputs.map(\.name) == ["power"] && chrome.inputs[0].pressable)
+        #expect(chrome.inputs.map(\.name) == ["power"] && chrome.inputs[0].press == SimulatorChrome.HIDUsage(page: 12, usage: 48))
         #expect(chrome.cornerRadius == 80)
         #expect(chrome.file(for: "TL").lastPathComponent == "TL.pdf")
     }
@@ -113,7 +113,7 @@ import Testing
             CGRect(x: 9 + 438 - 8, y: 262, width: 16, height: 34),
             CGRect(x: 1, y: 100, width: 16, height: 34),
         ])
-        #expect(layout.buttons.map(\.input.pressable) == [true, true, false])
+        #expect(layout.buttons.map { $0.input.press != nil } == [true, true, false])
     }
 
     /// An iPad's buttons on its top edge, from either end, and a Home button on its face, drawn

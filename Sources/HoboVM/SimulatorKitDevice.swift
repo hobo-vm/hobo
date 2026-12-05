@@ -146,10 +146,10 @@ final class SimulatorKitDevice {
     }
 
     /// A hardware button, by the HID usage the device frame gives it.
-    func button(usagePage: UInt32, usage: UInt32, down: Bool) {
+    func button(_ usage: SimulatorChrome.HIDUsage, down: Bool) {
         typealias Make = @convention(c) (UInt32, UInt32, UInt32, UInt32) -> UnsafeMutableRawPointer?
         guard let make = function("IndigoHIDMessageForHIDArbitrary", as: Make.self) else { return }
-        send(make(Self.hardwareTarget, usagePage, usage, Self.direction(down: down)))
+        send(make(Self.hardwareTarget, usage.page, usage.usage, Self.direction(down: down)))
     }
 
     /// The Home button, which a device with Face ID has no button in its frame for.
@@ -160,7 +160,7 @@ final class SimulatorKitDevice {
     }
 
     /// The side button's usage, which locks the device.
-    static let lockUsage: (page: UInt32, usage: UInt32) = (12, 48)
+    static let lockUsage = SimulatorChrome.HIDUsage(page: 12, usage: 48)
 
     // MARK: The HID client
 
