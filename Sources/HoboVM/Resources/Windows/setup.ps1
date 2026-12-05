@@ -1,6 +1,7 @@
 # The guest conventions for a Windows guest, run once as SYSTEM before the first logon: the host's
-# time zone, OpenSSH Server with PowerShell as its shell, the insecure key, no sleep or lock screen, shares and the
-# network watchdog. finish-setup.ps1 does the rest, after Windows' own first-run setup has finished.
+# time zone, OpenSSH Server with PowerShell as its shell, the insecure key, no sleep or lock screen,
+# shares and the network watchdog. finish-setup.ps1 does the rest, after Windows' own first-run setup
+# has finished.
 $ErrorActionPreference = 'Stop'
 $hobo = 'C:\ProgramData\Hobo'
 
