@@ -713,6 +713,7 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
 
     @Test func checkedComesFromTheValueOnMacOSAndTheStateElsewhere() {
         #expect(ElementAttributes(role: "AXCheckBox", value: "1").checked == true)
+        #expect(ElementAttributes(platform: .iOS, role: "AXCheckBox", value: "1").checked == true)
         #expect(ElementAttributes(platform: .linux, role: "check box").checked == false)
         #expect(ElementAttributes(platform: .windows, role: "CheckBox", checked: true).checked == true)
         #expect(ElementAttributes(platform: .windows, role: "Button", checked: true).checked == nil)
@@ -1250,6 +1251,19 @@ final class PhoneGuest: UITransport {
     /// An app behind the one in front has nothing to read, so naming one says how to bring it forward.
     @Test func anAppNotInFrontIsNamedWithHowToBringItForward() {
         #expect(failure(["snapshot", "--app", "Notes"]).contains("Notes isn't the app in front, and only that one can be driven on an iOS simulator; hobo app launch brings it forward"))
+    }
+
+    /// An iOS app shows no windows, so waiting for one is waiting for it to be in front.
+    @Test func waitingForAnAppIsWaitingForItInFront() throws {
+        #expect(try run(["wait", "--app", "com.apple.Preferences", "--timeout", "0.1"]).text == "Settings is in front")
+    }
+
+    /// Select All is Cmd-A, as on a Mac.
+    @Test func typeReplaceSelectsAllWithCommand() throws {
+        let guest = PhoneGuest()
+        _ = try run(["type", "--replace", "x"], guest)
+        let keys = guest.calls.filter { $0["op"] as? String == "key" }
+        #expect(keys.count == 1 && keys[0]["key"] as? String == "a" && keys[0]["mods"] as? [String] == [Modifier.command.rawValue])
     }
 
     /// rotate, keyboard and --hold are a touch screen's alone.
