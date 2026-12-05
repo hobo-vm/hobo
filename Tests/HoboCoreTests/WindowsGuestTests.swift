@@ -3,19 +3,6 @@ import Testing
 @testable import HoboCore
 
 @Suite struct WindowsGuestTests {
-    /// A double quote would need escaping on its way into PowerShell's command line.
-    @Test func noCommandHasADoubleQuote() {
-        let command = ["app.exe", #"say "hi""#, "it's"]
-        for line in [
-            WindowsGuest.execCommand(command), WindowsGuest.shutdownCommand, WindowsGuest.versionCommand,
-            WindowsGuest.growDiskCommand, WindowsGuest.cleanupCommand, WindowsGuest.setClockCommand(.now),
-            WindowsGuest.followDisplayCommand,
-        ] {
-            #expect(!line.contains("\""), "\(line)")
-            #expect(!line.contains("\n"), "\(line)")
-        }
-    }
-
     @Test func aCommandTravelsAsBase64OfJSON() throws {
         let command = ["app.exe", #"say "hi""#, "it's", "ünï"]
         let line = WindowsGuest.execCommand(command)

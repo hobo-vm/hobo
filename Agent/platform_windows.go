@@ -25,6 +25,9 @@ const stubLogPath = `C:\ProgramData\Hobo\hobo-agent.log`
 // on the other platforms becomes the user without one; Windows wants it for a logon of its own.
 const windowsPassword = "hobo"
 
+// The longest command line CreateProcessWithTokenW takes (CreateProcessAsUser takes 32767).
+const maxCommandLine = 1024
+
 var (
 	advapi32                    = syscall.NewLazyDLL("advapi32.dll")
 	procLogonUserW              = advapi32.NewProc("LogonUserW")
@@ -104,7 +107,11 @@ func start(spec commandSpec) (process, error) {
 	spawnMutex.Lock()
 	defer spawnMutex.Unlock()
 
-	var commandLine string
+	home, err := profileDirectory(token)
+	if err != nil {
+		return nil, err
+	}
+	var commandLine, lineFile string
 	if spec.self != nil {
 		words := []string{syscall.EscapeArg(selfPath())}
 		for _, arg := range spec.self {
@@ -112,12 +119,33 @@ func start(spec commandSpec) (process, error) {
 		}
 		commandLine = strings.Join(words, " ")
 	} else {
-		// The output's encoding as exec.ps1 sets it, for output that isn't ASCII.
-		line := "[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false); " + spec.line
-		commandLine = `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -c ` + syscall.EscapeArg(line)
+		// The line itself goes in a file, since CreateProcessWithTokenW takes a command line of at
+		// most 1024 characters and an environment of little more than 32767. PowerShell removes it
+		// before running it, and the output's encoding is as exec.ps1 sets it, for output that isn't ASCII.
+		if lineFile, err = writeLineFile(home, spec.line); err != nil {
+			return nil, err
+		}
+		quoted := "'" + strings.ReplaceAll(lineFile, "'", "''") + "'"
+		commandLine = `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -c "` +
+			`[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false); ` +
+			`$hoboLine = [IO.File]::ReadAllText(` + quoted + `); Remove-Item -LiteralPath ` + quoted + `; Invoke-Expression $hoboLine"`
+	}
+	// Until the process has it: removed then if PowerShell never got to it.
+	proc := &windowsProcess{lineFile: lineFile}
+	ok := false
+	defer func() {
+		if !ok {
+			proc.removeLineFile()
+		}
+	}()
+	commandLineUTF16, err := syscall.UTF16FromString(commandLine)
+	if err != nil {
+		return nil, err
+	}
+	if len(commandLineUTF16)-1 > maxCommandLine {
+		return nil, fmt.Errorf("starting %s: its command line is longer than the %d characters Windows allows", commandLine, maxCommandLine)
 	}
 
-	proc := &windowsProcess{}
 	var childEnds []syscall.Handle
 	defer func() {
 		for _, h := range childEnds {
@@ -161,11 +189,6 @@ func start(spec commandSpec) (process, error) {
 		return nil, err
 	}
 	defer procDestroyEnvironmentBlock.Call(uintptr(unsafe.Pointer(environment)))
-	home, err := profileDirectory(token)
-	if err != nil {
-		proc.closeAll()
-		return nil, err
-	}
 
 	var si syscall.StartupInfo
 	si.Cb = uint32(unsafe.Sizeof(si))
@@ -179,11 +202,7 @@ func start(spec commandSpec) (process, error) {
 	// Suspended until it is in its job, so that nothing it starts can get away from a cancel; no
 	// console window, which would show on the desktop (and in screenshots).
 	flags := uint32(createSuspended | createUnicodeEnvironment | createNoWindow)
-	commandLinePtr, err := syscall.UTF16PtrFromString(commandLine)
-	if err != nil {
-		proc.closeAll()
-		return nil, err
-	}
+	commandLinePtr := &commandLineUTF16[0]
 	homePtr, _ := syscall.UTF16PtrFromString(home)
 	var pi syscall.ProcessInformation
 	var callErr error
@@ -216,7 +235,26 @@ func start(spec commandSpec) (process, error) {
 	for i, read := range proc.reads {
 		proc.output.add(read, outputs[i])
 	}
+	ok = true
 	return proc, nil
+}
+
+// writeLineFile puts line in a new file in the Temp directory of the user's profile, which only
+// they, SYSTEM and administrators can read, as their own files are.
+func writeLineFile(home, line string) (string, error) {
+	file, err := os.CreateTemp(home+`\AppData\Local\Temp`, "hobo-command-*.ps1")
+	if err != nil {
+		return "", fmt.Errorf("writing the command to a file: %w", err)
+	}
+	_, err = file.WriteString(line)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(file.Name())
+		return "", fmt.Errorf("writing the command to a file: %w", err)
+	}
+	return file.Name(), nil
 }
 
 // logonToken logs the user on with the convention's password.
@@ -309,9 +347,11 @@ type windowsProcess struct {
 	job     syscall.Handle
 	stdin   *os.File
 	reads   []*os.File
-	output  outputRelay
-	mutex   sync.Mutex
-	done    bool
+	// The command line's file, if PowerShell hasn't removed it.
+	lineFile string
+	output   outputRelay
+	mutex    sync.Mutex
+	done     bool
 }
 
 func (p *windowsProcess) Stdin() io.WriteCloser { return p.stdin }
@@ -324,6 +364,7 @@ func (p *windowsProcess) Wait() (int32, error) {
 	}
 	var code uint32
 	err := syscall.GetExitCodeProcess(p.process, &code)
+	p.removeLineFile()
 	p.output.finish()
 	p.mutex.Lock()
 	p.done = true
@@ -342,6 +383,12 @@ func (p *windowsProcess) Terminate() {
 	defer p.mutex.Unlock()
 	if !p.done {
 		procTerminateJobObject.Call(uintptr(p.job), 1)
+	}
+}
+
+func (p *windowsProcess) removeLineFile() {
+	if p.lineFile != "" {
+		os.Remove(p.lineFile)
 	}
 }
 

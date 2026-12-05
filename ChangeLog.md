@@ -12,6 +12,8 @@ says how the file is kept).
 
 ### Fixed
 
+- `hobo exec` on a Windows guest runs a command of any length up to the 32767 characters Windows allows on a command line, where one of about 700 characters failed with "The parameter is incorrect"; past that limit it now says so, in Windows VMs built from this release on (#62)
+
 ## 0.6.0 - 2026-12-02
 
 ### Added

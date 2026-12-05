@@ -945,9 +945,13 @@ global VMs on 2026-11-01.
       `RealTimeIsUniversal`, since VZ's runs on UTC. Growing the disk restores the GPT disk GUID
       afterwards: `diskutil image resize` replaces it, and Windows' BCD names its disk by it. What
       Hobo sends is PowerShell (`WindowsGuest`), which the agent runs as sshd runs its shell
-      (Win32-OpenSSH, a pinned MSI, with PowerShell 5.1 as `DefaultShell`), kept free of double
-      quotes, which would need escaping on their way into PowerShell's command line; a command's
-      argv travels as base64 of JSON. The ISO is the user's, and virtio-win, OpenSSH and WinFsp are
+      (Win32-OpenSSH, a pinned MSI, with PowerShell 5.1 as `DefaultShell`). The agent passes the
+      line in a file in the user's Temp directory, which PowerShell reads and removes before
+      running it, not on PowerShell's command line: outside the desktop session
+      `CreateProcessWithTokenW` starts it, which takes a command line of at most 1024 characters
+      and an environment of not much more than 32767 (#62). A command's own command line, which
+      `exec.ps1` starts, can be 32767 characters, as with `--gui`. A command's argv travels as
+      base64 of JSON, which needs no PowerShell quoting. The ISO is the user's, and virtio-win, OpenSSH and WinFsp are
       pinned downloads through the image index.
     - **Display: 1024×768 unless the recipe opts in to a patched driver.** virtio-win's `viogpudo`
       can't leave its 1024×768 startup mode under VZ, so by default the VM's display is 1024×768,

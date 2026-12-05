@@ -1,9 +1,9 @@
 import Foundation
 
 /// The commands Hobo sends a Windows guest, which hobo-agent runs with PowerShell, as Windows' sshd
-/// does with Hobo's `DefaultShell`. Each is one line with no double quotes, which would need
-/// escaping on their way into PowerShell's command line. The scripts it names were installed by
-/// create (`Sources/HoboVM/Resources/Windows`).
+/// does with Hobo's `DefaultShell`. The agent hands PowerShell each one in a file, not on its
+/// command line, so a command may be long and needs no escaping. The scripts it names
+/// were installed by create (`Sources/HoboVM/Resources/Windows`).
 public enum WindowsGuest {
     public static let scriptsDirectory = #"C:\ProgramData\Hobo"#
     /// hobo-agent's stub, in `scriptsDirectory`.
@@ -75,7 +75,7 @@ public enum WindowsGuest {
     /// `powerShellScript(_:)` for text Hobo already has as a string.
     public static func powerShellScript(_ text: String) -> String { "\u{FEFF}" + text }
 
-    /// A command as `common.ps1` reads it: base64 of a JSON array, needing no quoting on the way.
+    /// A command as `common.ps1` reads it: base64 of a JSON array, needing no PowerShell quoting.
     static func encoded(_ command: [String]) -> String {
         // An array of strings always encodes.
         (try! JSONEncoder().encode(command)).base64EncodedString()
