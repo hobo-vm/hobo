@@ -164,6 +164,13 @@ public struct VMStore: Sendable {
         try FileManager.default.removeItem(at: bundle)
     }
 
+    /// Shuts down a stopped simulator's device that is still booted, as one is after its process
+    /// was killed: `simctl` can't clone a booted device, and one whose files moved would run on
+    /// from where they were.
+    private func shutDownOrphanedDevice(of vm: VM) {
+        if vm.config?.os == .iOS { simctl.retire(deviceSet: vm.simulatorDevices, keepingLogs: true) }
+    }
+
     /// Throws if `vm` is being built, running (unless `allowRunning`), or holding saved state
     /// (unless `allowSuspended`).
     /// Saved state fits only the disk, configuration and platform identity it was saved with, so
@@ -218,6 +225,7 @@ public struct VMStore: Sendable {
         try checkStopped(
             vm, allowSuspended: true, runningAlternative: "hobo suspend \(vm.name) keeps what it is doing through a rename"
         )
+        shutDownOrphanedDevice(of: vm)
         try FileManager.default.moveItem(at: vm.bundle, to: bundle(for: new))
         forgetJob(of: vm.name)
     }
@@ -248,6 +256,7 @@ public struct VMStore: Sendable {
                 vm.name, "its guest finds its network card by MAC, so a clone would have no network; create it again to clone it"
             )
         }
+        shutDownOrphanedDevice(of: vm)
         let recipe = try Data(contentsOf: vm.bundle.appending(path: Self.recipeFile))
         let bundle = try beginCreate(destination)
         do {

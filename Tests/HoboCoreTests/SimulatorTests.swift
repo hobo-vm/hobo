@@ -432,6 +432,17 @@ let runtimesJSON = Data("""
         #expect(try store.find("iphone").config?.simulator?.udid == config.simulator?.udid)
     }
 
+    /// A simulator whose process was killed may still be booted, which neither a move nor `simctl clone` survives.
+    @Test func renamingOrCloningASimulatorShutsItsDeviceDownFirst() throws {
+        defer { cleanUp() }
+        _ = try made("iphone")
+        _ = try store.clone("iphone", to: "copy", ephemeral: false, macAddress: "", log: { _ in }) { _, _, _ in }
+        #expect(fake.commands == [["shutdown", "all"]])
+        try store.rename("iphone", to: "phone")
+        #expect(fake.commands == [["shutdown", "all"], ["shutdown", "all"]])
+        #expect(try store.find("phone").config?.simulator == config.simulator)
+    }
+
     @Test func deletingASimulatorShutsItsDeviceDownFirst() throws {
         defer { cleanUp() }
         let vm = try made("iphone")
