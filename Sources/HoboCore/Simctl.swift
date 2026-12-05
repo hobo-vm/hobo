@@ -117,7 +117,7 @@ public struct Simctl: Sendable {
 
     /// Shuts the device down. One that is already off is fine.
     public func shutdown(_ udid: String, in set: URL) throws {
-        let output = try run(["--set", set.path, "shutdown", udid], [:])
+        let output = try run(set, ["shutdown", udid])
         if output.status != 0, try state(of: udid, in: set) != .shutdown {
             throw SimulatorError.failed("shutting the simulator down", output.status, output.stderr)
         }
@@ -129,7 +129,7 @@ public struct Simctl: Sendable {
     /// set (a VM's) is left alone, and nothing failing here stops the caller.
     public func retire(deviceSet set: URL, keepingLogs: Bool = false) {
         guard let devices = try? FileManager.default.contentsOfDirectory(atPath: set.path) else { return }
-        _ = try? run(["--set", set.path, "shutdown", "all"], [:])
+        _ = try? run(set, ["shutdown", "all"])
         for udid in devices where !keepingLogs && UUID(uuidString: udid) != nil {
             try? FileManager.default.removeItem(at: Self.logs.appending(path: udid))
         }
@@ -153,7 +153,7 @@ public struct Simctl: Sendable {
 
     /// Ends the app's process. Returns false if it wasn't running.
     public func terminate(_ bundleID: String, on udid: String, in set: URL) throws -> Bool {
-        let output = try run(["--set", set.path, "terminate", udid, bundleID], [:])
+        let output = try run(set, ["terminate", udid, bundleID])
         if output.status == 0 { return true }
         // ESRCH, which is all that tells "not running" from another failure.
         if output.stderr.contains("found nothing to terminate") { return false }
@@ -168,14 +168,19 @@ public struct Simctl: Sendable {
         on udid: String, in set: URL
     ) throws -> Int32 {
         let child = Dictionary(uniqueKeysWithValues: environment.map { ("SIMCTL_CHILD_\($0.key)", $0.value) })
-        let command = ["--set", set.path, "launch", "--terminate-running-process", "--stdout=\(stdout)", "--stderr=\(stderr)", udid, bundleID] + arguments
-        let output = try run(command, child)
+        let command = ["launch", "--terminate-running-process", "--stdout=\(stdout)", "--stderr=\(stderr)", udid, bundleID] + arguments
+        let output = try run(set, command, environment: child)
         guard output.status == 0 else { throw SimulatorError.failed("launching \(bundleID)", output.status, output.stderr) }
         // `<bundle ID>: <pid>`.
         guard let pid = output.text.split(separator: ":").last.flatMap({ Int32($0.trimmingCharacters(in: .whitespaces)) }) else {
             throw SimulatorError.failed("launching \(bundleID)", 0, "simctl printed no process ID: \(output.text)")
         }
         return pid
+    }
+
+    /// Runs `command` on the device set at `set`.
+    private func run(_ set: URL, _ command: [String], environment: [String: String] = [:]) throws -> Output {
+        try run(["--set", set.path] + command, environment)
     }
 
     @discardableResult
