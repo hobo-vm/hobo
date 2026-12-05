@@ -454,8 +454,12 @@ final class SimulatorBackend: UIBackend {
     init(device: SimulatorUIDevice) throws {
         self.device = device
         scale = PixelScale(device.scale)
-        let size = device.frontmostApp().flatMap { Self.frame(of: $0) }?.size ?? device.portrait
-        screen = CGRect(origin: .zero, size: size)
+        screen = CGRect(origin: .zero, size: Self.interfaceSize(of: device))
+    }
+
+    /// The size the app in front shows at, in its interface points: the portrait screen turned with it.
+    static func interfaceSize(of device: SimulatorUIDevice) -> CGSize {
+        device.frontmostApp().flatMap { frame(of: $0) }?.size ?? device.portrait
     }
 
     static func frame(of element: NSObject) -> CGRect? {
@@ -572,7 +576,7 @@ final class SimulatorBackend: UIBackend {
     /// How the app in front shows: turned with the device if its frame is, else upright (an
     /// iPhone app that won't turn, or the home screen), or upside down on an iPad.
     var interface: HoboUI.Orientation {
-        let size = device.frontmostApp().flatMap { Self.frame(of: $0) }?.size ?? device.portrait
+        let size = Self.interfaceSize(of: device)
         let turned = device.orientation
         if size.width > size.height { return turned == .landscapeLeft ? .landscapeLeft : .landscapeRight }
         return turned == .upsideDown && device.isPad ? .upsideDown : .portrait
@@ -604,6 +608,8 @@ final class SimulatorBackend: UIBackend {
 
     /// How often a moving finger says where it is: a screen's 60 Hz.
     static let touchInterval = 1.0 / 60
+    /// How many of those a drag's finger stays still at its end before it lifts: 0.2 s.
+    static let dragSettleSteps = 12
 
     /// A finger from `start` to `end`, slowing to a stop there and held still a moment before it
     /// lifts, so the content stops where it was taken rather than flying on: iOS flings by the
@@ -624,7 +630,7 @@ final class SimulatorBackend: UIBackend {
             device.touch(portrait(point, interface), down: true)
             pause(Self.touchInterval)
         }
-        for _ in 0..<12 {
+        for _ in 0..<Self.dragSettleSteps {
             device.touch(portrait(end, interface), down: true)
             pause(Self.touchInterval)
         }
