@@ -217,8 +217,11 @@ public final class SimulatorRunner {
                 try? reply.send(.output(stream, Data(chunk)))
             }
         }
+        // Off the main actor, in a task that the client hanging up has to cancel by hand: a
+        // detached task isn't cancelled along with the one waiting for it.
+        let work = Task.detached { try await body(device, deviceSet, onOutput) }
         do {
-            return .exited(try await Task.detached { try await body(device, deviceSet, onOutput) }.value)
+            return .exited(try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() })
         } catch let error as SimulatorError {
             onOutput(.stderr, Data("\(error)\n".utf8))
             return .exited(1)
