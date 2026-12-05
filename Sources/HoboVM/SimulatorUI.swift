@@ -693,6 +693,8 @@ final class SimulatorBackend: UIBackend {
     func paste(_ text: String) throws {
         let before = device.pasteboardText()
         try device.setPasteboard(text)
+        // Put back on the way out, a paste that never went included.
+        defer { if let before { try? device.setPasteboard(before) } }
         // `simctl pbcopy` returns before the device's pasteboard has the text.
         let deadline = Date().addingTimeInterval(3)
         while device.pasteboardText() != text {
@@ -701,7 +703,6 @@ final class SimulatorBackend: UIBackend {
         }
         key(KeySpec(modifiers: [.command], key: "v"))
         pause(0.3)
-        if let before { try? device.setPasteboard(before) }
     }
 
     func rotate(to orientation: HoboUI.Orientation) throws {
