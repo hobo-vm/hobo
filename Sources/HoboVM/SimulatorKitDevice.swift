@@ -27,6 +27,8 @@ final class SimulatorKitDevice {
     private static let hardwareTarget: UInt32 = 0x33
     /// `IndigoHIDMessageForButton`'s code for the Home button.
     private static let homeButton: UInt32 = 0
+    /// The direction codes SimulatorKit's HID messages take for a button or key going down and up.
+    private static func direction(down: Bool) -> UInt32 { down ? 1 : 2 }
 
     let deviceType: DeviceType
     private let device: NSObject
@@ -140,14 +142,14 @@ final class SimulatorKitDevice {
     func button(usagePage: UInt32, usage: UInt32, down: Bool) {
         typealias Make = @convention(c) (UInt32, UInt32, UInt32, UInt32) -> UnsafeMutableRawPointer?
         guard let make = function("IndigoHIDMessageForHIDArbitrary", as: Make.self) else { return }
-        send(make(Self.hardwareTarget, usagePage, usage, down ? 1 : 2))
+        send(make(Self.hardwareTarget, usagePage, usage, Self.direction(down: down)))
     }
 
     /// The Home button, which a device with Face ID has no button in its frame for.
     func home(down: Bool) {
         typealias Make = @convention(c) (UInt32, UInt32, UInt32) -> UnsafeMutableRawPointer?
         guard let make = function("IndigoHIDMessageForButton", as: Make.self) else { return }
-        send(make(Self.homeButton, down ? 1 : 2, Self.hardwareTarget))
+        send(make(Self.homeButton, Self.direction(down: down), Self.hardwareTarget))
     }
 
     /// The side button's usage, which locks the device.
