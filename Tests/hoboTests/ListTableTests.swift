@@ -26,6 +26,15 @@ struct ListTableTests {
         #expect(state(.crashed(config, exitStatus: -9)) == "crashed (signal 9)")
     }
 
+    /// A simulator runs on the host's CPUs and memory, and has no disk of a size.
+    @Test func aSimulatorsRowHasItsDeviceAndNoHardware() {
+        let simulator = VMConfig(
+            os: .iOS, cpus: 0, memory: 0, disk: 0, macAddress: "", guestOSVersion: "27.2 (24B8117)", created: .now, recipeSHA256: "", sourceSHA256: "",
+            simulator: SimulatorDevice(udid: "U", device: "iPhone 17", deviceType: "t", runtime: "r")
+        )
+        #expect(List.row(summary(.running(simulator, pid: 4242))) == ["dev", "running", "", "iOS 27.2 (24B8117), iPhone 17", "—", "—", "1 GB / —"])
+    }
+
     @Test func anEphemeralVMsStateSaysSo() {
         var ephemeral = config
         ephemeral.ephemeral = true

@@ -14,16 +14,21 @@ public struct VMStore: Sendable {
     /// it has neither a process nor saved state (`removeIfEphemeral`); until then, a clone made
     /// with `clone --ephemeral` stays, stopped, waiting for its first start.
     public static let startedMarker = "started"
+    /// An iOS simulator's device set, with its one device (decision 28): what a VM's disk is to it.
+    public static let simulatorDevices = "devices"
 
     public var directory: URL
     /// Where the VM processes' sockets, logs and plists live.
     public var home: HoboHome
     public var launchd: Launchd
+    /// For the simulators among the VMs.
+    public var simctl: Simctl
 
-    public init(directory: URL, home: HoboHome = .standard(), launchd: Launchd = .system) {
+    public init(directory: URL, home: HoboHome = .standard(), launchd: Launchd = .system, simctl: Simctl = .system) {
         self.directory = directory
         self.home = home
         self.launchd = launchd
+        self.simctl = simctl
     }
 
     public static func standard() -> VMStore {
@@ -149,7 +154,14 @@ public struct VMStore: Sendable {
 
     /// Deletes a failed or interrupted build's bundle.
     public func abandonCreate(_ name: String) throws {
-        try FileManager.default.removeItem(at: bundle(for: name))
+        try removeBundle(bundle(for: name))
+    }
+
+    /// Deletes a bundle, a simulator's with what it has outside it: a device still booted, which
+    /// would run on with its files gone, and its logs (`Simctl.retire`).
+    private func removeBundle(_ bundle: URL) throws {
+        simctl.retire(deviceSet: bundle.appending(path: Self.simulatorDevices))
+        try FileManager.default.removeItem(at: bundle)
     }
 
     /// Throws if `vm` is being built, running (unless `allowRunning`), or holding saved state
@@ -194,7 +206,7 @@ public struct VMStore: Sendable {
         let vm = try find(name)
         try checkStopped(vm, allowSuspended: true)
         forgetJob(of: vm.name)
-        try FileManager.default.removeItem(at: vm.bundle)
+        try removeBundle(vm.bundle)
     }
 
     public func rename(_ old: String, to new: String) throws {
@@ -213,13 +225,14 @@ public struct VMStore: Sendable {
     /// `hobo clone` (decision 12): a new VM `destination` from the stopped VM `source`, with its
     /// recipe and `config.json` but a new MAC (`macAddress`), and `ephemeral` as asked. `copy`
     /// copies the platform files from the source bundle to the new one and gives the new one its
-    /// own machine identifier; it is HoboVM's, which knows each guest OS's files. The new bundle is
+    /// own machine identifier, changing the clone's config where that is recorded (a simulator's
+    /// UDID); it is HoboVM's, which knows each guest OS's files. The new bundle is
     /// marked as being built until it is complete, and deleted if anything fails. `source` is found
     /// in `sourceStore`, this store by default: the integration tests clone a kept VM from the real
     /// store into their own.
     public func clone(
         _ source: String, from sourceStore: VMStore? = nil, to destination: String, ephemeral: Bool, macAddress: String,
-        log: (String) -> Void, copy: (_ from: URL, _ to: URL, VMConfig) throws -> Void
+        log: (String) -> Void, copy: (_ from: URL, _ to: URL, inout VMConfig) throws -> Void
     ) throws -> VM {
         let vm = try (sourceStore ?? self).find(source)
         try checkStopped(vm)
@@ -241,9 +254,10 @@ public struct VMStore: Sendable {
             if !Self.sameVolume(vm.bundle, directory) {
                 log("warning: \(vm.name)'s bundle is on another volume, so cloning it is a full copy of its disk")
             }
-            try copy(vm.bundle, bundle, config)
             var cloned = config
-            cloned.macAddress = macAddress
+            try copy(vm.bundle, bundle, &cloned)
+            // A simulator has no network card of its own.
+            if cloned.os != .iOS { cloned.macAddress = macAddress }
             cloned.created = .now
             cloned.ephemeral = ephemeral
             try finishCreate(destination, config: cloned, recipe: recipe)
@@ -286,7 +300,8 @@ public struct VMStore: Sendable {
               SavedState.load(in: bundle) == nil
         else { return false }
         let job = job(for: name)
-        for file in [bundle, job.plist, job.socket] + (keepLog ? [] : [job.log]) { try? FileManager.default.removeItem(at: file) }
+        try? removeBundle(bundle)
+        for file in [job.plist, job.socket] + (keepLog ? [] : [job.log]) { try? FileManager.default.removeItem(at: file) }
         return true
     }
 

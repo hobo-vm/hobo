@@ -1,0 +1,325 @@
+import Foundation
+import HoboControl
+import HoboCore
+
+/// An iOS simulator's process (decision 28): `hobo _vm-run <name>` for a bundle whose `config.json`
+/// says iOS. It is to a simulator what `VMRunner` is to a VM, so everything that looks for a
+/// running VM (launchd's job table, the control socket, an ephemeral clone's lease) finds a
+/// simulator the same way. It boots the bundle's device headless with `simctl`, and exits when the
+/// device is shut down, by `hobo stop`, its lease, a signal, or anything else that shuts it down.
+/// CoreSimulator, not this process, runs the simulator, so every way out of here shuts the device
+/// down first: one left booted would run on with nothing to stop it.
+@MainActor
+public final class SimulatorRunner {
+    /// How often the device's state is read, to notice a simulator shut down from outside hobo.
+    static let watchInterval: Duration = .seconds(3)
+
+    let store: VMStore
+    let name: String
+    let leaseLimits: LeaseLimits
+    let log: @Sendable (String) -> Void
+
+    /// The process's one runner, held here because nothing else keeps it alive between requests.
+    private static var current: SimulatorRunner?
+
+    private var server: ControlServer?
+    private var status = VMRunStatus(state: .starting, pid: getpid(), detail: "booting")
+    /// The simulator's name as its bundle spells it, once found; `name` may differ in case.
+    private var bundleName: String?
+    private var device: SimulatorDevice?
+    private var deviceSet: URL?
+    private var lease: RunLease?
+    private var signals: [any DispatchSourceSignal] = []
+
+    private var simctl: Simctl { store.simctl }
+
+    public init(
+        store: VMStore = .standard(), name: String, leaseLimits: LeaseLimits = LeaseLimits(), startedBy: VMStarter? = nil,
+        log: @escaping @Sendable (String) -> Void
+    ) {
+        self.store = store
+        self.name = name
+        self.leaseLimits = leaseLimits
+        status.startedBy = startedBy
+        self.log = log
+    }
+
+    /// Whether `name` is a simulator, so that this and not `VMRunner` is its process. False for
+    /// anything that can't be read, which `VMRunner` then reports.
+    public static func owns(_ name: String, in store: VMStore = .standard()) -> Bool {
+        (try? store.find(name))?.config?.os == .iOS
+    }
+
+    /// Boots the simulator and returns; the process then lives until it is shut down, and exits
+    /// from here.
+    public func start() async {
+        Self.current = self
+        do {
+            try await boot()
+        } catch {
+            log("error: \(error)")
+            await shutDownAndFinish(1)
+        }
+    }
+
+    private func boot() async throws {
+        let vm = try store.find(name)
+        let job = store.job(for: vm.name)
+        // As for a VM: launchd's job table is how clients see that it is running.
+        guard getppid() == 1 else { throw RunnerError.notUnderLaunchd(vm.name) }
+        // Only from here may exiting delete an ephemeral simulator: a stray `hobo _vm-run` mustn't.
+        bundleName = vm.name
+        let configFile = vm.bundle.appending(path: VMStore.configFile)
+        let config = try VMConfig.load(from: configFile)
+        let device = try config.requireSimulator(for: "this process", name: vm.name)
+        self.device = device
+        deviceSet = vm.simulatorDevices
+        // From now on, the simulator going without a process deletes it.
+        if config.ephemeral { try Data().write(to: vm.bundle.appending(path: VMStore.startedMarker)) }
+        lease = RunLease(limits: leaseLimits, config: config, file: configFile, name: name, log: log)
+        server = try ControlServer(path: job.socket) { [weak self] request, reply in
+            await self?.handle(request, reply: reply) ?? .error("the simulator's process is shutting down")
+        }
+        watchSignals()
+
+        log("Booting \(vm.name)")
+        do {
+            try await onSimctl { simctl, set in try simctl.boot(device.udid, in: set) }
+        } catch {
+            // A stop that came during the boot shut the device down under it, and finishes the run.
+            if status.state == .stopping { return }
+            throw error
+        }
+        if status.state == .starting {
+            status.state = .running
+            status.detail = nil
+            log("Running")
+        }
+        lease?.startCountdown(
+            windowShown: { false },
+            isStopping: { [weak self] in self?.status.state == .stopping },
+            expire: { [weak self] in self?.beginStop() }
+        )
+        Task { await watch(device) }
+    }
+
+    /// launchd ends a job with SIGTERM (a `bootout`, a logout), and the process's own exit is all
+    /// that would otherwise follow: the simulator would stay booted, and an ephemeral one stay on
+    /// disk. So both signals stop it as `hobo stop` does.
+    private func watchSignals() {
+        signals = [SIGTERM, SIGINT].map { signo in
+            signal(signo, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: signo, queue: .main)
+            source.setEventHandler { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.log("Signal \(signo)")
+                    self?.beginStop()
+                }
+            }
+            source.resume()
+            return source
+        }
+    }
+
+    /// Ends the run when the device is off without hobo having shut it down: `simctl shutdown`
+    /// from a terminal, or CoreSimulator's service going away.
+    private func watch(_ device: SimulatorDevice) async {
+        while status.state != .stopping {
+            try? await Task.sleep(for: Self.watchInterval)
+            guard status.state != .stopping else { return }
+            let state: Simctl.State?
+            do {
+                state = try await onSimctl { simctl, set in try simctl.state(of: device.udid, in: set) }
+            } catch {
+                // A failed read is no news; only a device that is plainly off, or gone, ends the run.
+                continue
+            }
+            guard state == nil || state == .shutdown, status.state != .stopping else { continue }
+            log(state == nil ? "error: the simulator's device is gone" : "The simulator was shut down")
+            finish(state == nil ? 1 : 0)
+        }
+    }
+
+    /// Runs a blocking `simctl` call off the main actor, so the control socket still answers.
+    private func onSimctl<T: Sendable>(_ body: @escaping @Sendable (Simctl, URL) throws -> T) async throws -> T {
+        guard let deviceSet else { throw RunnerError.notBooted(name) }
+        let simctl = simctl
+        return try await Task.detached { try body(simctl, deviceSet) }.value
+    }
+
+    private func currentStatus() -> VMRunStatus {
+        var status = status
+        lease?.report(in: &status)
+        return status
+    }
+
+    private func handle(_ request: ControlRequest, reply: ControlReply) async -> ControlResponse {
+        // As `VMRunner.handle`: `renew` restarts the idle countdown, and anything else that is use
+        // holds it for as long as it runs.
+        if request == .renew { lease?.renew() }
+        if request.holdsIdleTimeout { lease?.requestBegan() }
+        defer { if request.holdsIdleTimeout { lease?.requestEnded() } }
+        switch request {
+        case .status, .renew:
+            return .status(currentStatus())
+        case .stop:
+            // A simulator has no slower, gentler way down for a forced stop to skip.
+            beginStop()
+            return .accepted
+        case .exec(let command, let gui):
+            if gui { return refusal(.guiExec) }
+            return await whileRunning(reply: reply) { device, set, onOutput in
+                try await StreamedProcess.run(Simctl.xcrun, Simctl.arguments(set: set, ["spawn", device.udid] + command), onOutput: onOutput)
+            }
+        case .screenshot:
+            return await whileRunning(reply: reply) { [simctl] device, set, onOutput in
+                // `simctl` writes a capture only to a file.
+                let file = FileManager.default.temporaryDirectory.appending(path: "hobo-screenshot-\(UUID().uuidString).png")
+                defer { try? FileManager.default.removeItem(at: file) }
+                try await Task.detached { try simctl.screenshot(device.udid, in: set, to: file) }.value
+                onOutput(.stdout, try Data(contentsOf: file))
+                return 0
+            }
+        case .app(let app):
+            return await whileRunning(reply: reply) { [simctl] device, set, onOutput in
+                try await SimulatorApps(simctl: simctl, device: device, deviceSet: set).run(app, onOutput: onOutput)
+            }
+        case .suspend: return refusal(.suspend)
+        case .snapshot: return refusal(.snapshots)
+        case .view: return refusal(.window)
+        case .ui: return refusal(.ui)
+        case .copy: return refusal(.copy)
+        case .remove: return refusal(.remove)
+        case .provision: return refusal(.provision)
+        }
+    }
+
+    /// The client refuses these before asking; this answers one that asked anyway.
+    private func refusal(_ feature: VMOnlyFeature) -> ControlResponse {
+        .error(String(describing: GuestKindError.notForSimulator(feature, name: name)))
+    }
+
+    /// Runs a streaming request against the simulator once it is running, sending its output to
+    /// the client and ending with its exit status. A client that hangs up cancels it. A `simctl`
+    /// failure is the request's own: its message goes to the client's stderr, with status 1.
+    private func whileRunning(
+        reply: ControlReply,
+        _ body: @escaping @Sendable (SimulatorDevice, URL, @escaping @Sendable (GuestStream, Data) -> Void) async throws -> Int32
+    ) async -> ControlResponse {
+        guard status.state == .running, let device, let deviceSet else {
+            return .error("\(name) is \(status.state.rawValue)\(status.detail.map { " (\($0))" } ?? "")")
+        }
+        let onOutput: @Sendable (GuestStream, Data) -> Void = { stream, data in
+            // Split so no message nears the control protocol's size limit once base64-encoded.
+            for start in stride(from: data.startIndex, to: data.endIndex, by: VMRunner.outputChunkBytes) {
+                let chunk = data[start..<min(start + VMRunner.outputChunkBytes, data.endIndex)]
+                // A client that is gone also cancels the request; nothing more to do here.
+                try? reply.send(.output(stream, Data(chunk)))
+            }
+        }
+        do {
+            return .exited(try await Task.detached { try await body(device, deviceSet, onOutput) }.value)
+        } catch let error as SimulatorError {
+            onOutput(.stderr, Data("\(error)\n".utf8))
+            return .exited(1)
+        } catch {
+            return .error(String(describing: error))
+        }
+    }
+
+    /// A repeated stop is ignored.
+    private func beginStop() {
+        guard status.state != .stopping else { return }
+        status.state = .stopping
+        status.detail = "shutting down the simulator"
+        log("Stop requested")
+        Task { await shutDownAndFinish(0) }
+    }
+
+    /// Shuts the device down, if the run got as far as having one, and exits: with `code`, or 1
+    /// if the device couldn't be shut down.
+    private func shutDownAndFinish(_ code: Int32) async -> Never {
+        status.state = .stopping
+        guard let device else { finish(code) }
+        do {
+            try await onSimctl { simctl, set in try simctl.shutdown(device.udid, in: set) }
+            finish(code)
+        } catch {
+            log("error: \(error)")
+            finish(1)
+        }
+    }
+
+    private func finish(_ code: Int32) -> Never {
+        server?.close()
+        // config.json is read again here, since `hobo set --keep` may have changed it meanwhile.
+        if let bundleName, store.removeIfEphemeral(bundleName, keepLog: code != 0) { log("Deleted the ephemeral simulator \(bundleName)") }
+        log("Exiting (\(code))")
+        exit(code)
+    }
+}
+
+/// `hobo app` in a running simulator: each `SimulatorApp` step, through `simctl`.
+struct SimulatorApps: Sendable {
+    /// How often a waited-for app's output files and process are looked at.
+    static let followInterval: Duration = .milliseconds(200)
+
+    let simctl: Simctl
+    let device: SimulatorDevice
+    let deviceSet: URL
+
+    /// Does `app`, and returns the request's exit status. `simctl` failing throws.
+    func run(_ app: SimulatorApp, onOutput: @escaping @Sendable (GuestStream, Data) -> Void) async throws -> Int32 {
+        switch app {
+        case .install(let path):
+            try simctl.install(URL(filePath: path), on: device.udid, in: deviceSet)
+        case .uninstall(let bundleID):
+            try simctl.uninstall(bundleID, on: device.udid, in: deviceSet)
+        case .terminate(let bundleID):
+            // An app that wasn't running is as ended as one that was.
+            _ = try simctl.terminate(bundleID, on: device.udid, in: deviceSet)
+        case .launch(let bundleID, let arguments, let environment, let wait):
+            try SimulatorApp.validate(bundleID: bundleID)
+            let output = SimulatorApp.Output(bundleID: bundleID, device: device, deviceSet: deviceSet)
+            // The last launch's output, which this one's replaces.
+            for file in [output.stdout, output.stderr] { try? FileManager.default.removeItem(at: file) }
+            let pid = try simctl.launch(
+                bundleID, arguments: arguments, environment: environment, stdout: output.stdoutInDevice, stderr: output.stderrInDevice,
+                on: device.udid, in: deviceSet
+            )
+            if wait {
+                await follow(output, pid: pid, onOutput: onOutput)
+            } else {
+                let launch = AppLaunch(bundleID: bundleID, pid: pid, stdout: output.stdout.path, stderr: output.stderr.path)
+                onOutput(.stdout, try JSONEncoder().encode(launch))
+            }
+        }
+        return 0
+    }
+
+    /// `launch --wait`: passes on what the app writes to its output files until its process is
+    /// gone, then what is left in them. A simulator's processes are this Mac's, so the app's is
+    /// watched directly. Cancelled (the client hung up), it ends the app.
+    private func follow(_ output: SimulatorApp.Output, pid: Int32, onOutput: @Sendable (GuestStream, Data) -> Void) async {
+        var offsets: [GuestStream: UInt64] = [:]
+        func drain() {
+            for (stream, file) in [(GuestStream.stdout, output.stdout), (.stderr, output.stderr)] {
+                guard let handle = try? FileHandle(forReadingFrom: file) else { continue }
+                defer { try? handle.close() }
+                try? handle.seek(toOffset: offsets[stream] ?? 0)
+                guard let data = try? handle.readToEnd(), !data.isEmpty else { continue }
+                offsets[stream, default: 0] += UInt64(data.count)
+                onOutput(stream, data)
+            }
+        }
+        while kill(pid, 0) == 0 {
+            if Task.isCancelled {
+                kill(pid, SIGTERM)
+                return
+            }
+            drain()
+            try? await Task.sleep(for: Self.followInterval)
+        }
+        drain()
+    }
+}

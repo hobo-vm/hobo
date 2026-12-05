@@ -37,8 +37,9 @@ global VMs on 2026-11-01.
    warn. A bare `hobo init` writes `ipsw = "latest"` and says to paste in the pin the first
    `create` prints (decided 2026-11-01: Apple publishes no SHA-256, so pinning there would mean a
    20 GB download); `hobo init <build>` pins a build from `hobo images` (decision 8).
-   `[source]` holds exactly one of `ipsw` (a macOS guest) or `image` (a Linux cloud image,
-   decision 21), so the key is the guest OS; an `image` is always pinned, since there is no
+   `[source]` holds exactly one of `ipsw` (a macOS guest), `image` (a Linux cloud image,
+   decision 21), `iso` (Windows, decision 20) or `simulator` (an iOS simulator, decision 28), so
+   the key is the guest OS; an `image` is always pinned, since there is no
    "latest" to resolve. Defaults follow the OS: 4 CPUs, 8 GB and 80 GB for macOS, 4 CPUs, 4 GB
    and 32 GB for Linux (enough for a desktop added by a step).
 4. **Commands.** VM-centric verbs:
@@ -49,7 +50,8 @@ global VMs on 2026-11-01.
    `suspend`, `discard`, `ssh <name> [--print] [-- cmd]`, `exec <name> [--gui] -- cmd`, `cp <src>... <dst>`, `rm <vm>:<path>...`, `ip <name>`, `view`, `screenshot`,
    `clone <src> <dst> [--ephemeral]`, `delete <name> [--yes] [--force]`, `rename <old> <new>`,
    `set <name> --cpus/--memory/--disk/--share/--unshare/--keep`, `snapshot save|restore [--force]|list|delete <name> <tag>`,
-   `provision <name> [recipe]` (re-run steps on an existing VM), `usage`,
+   `provision <name> [recipe]` (re-run steps on an existing VM),
+   `app install|launch|terminate|uninstall <name> …` (an iOS simulator's apps, decision 28), `usage`,
    `claude install|uninstall [--project] [--force]`. A recipe argument defaults
    to `./Hobo.toml`; there is no `--from` and no `--ipsw` override (decided 2026-11-01: the recipe
    names its source). Every command supports `--json` (decided 2026-11-01): a command that finishes
@@ -124,7 +126,8 @@ global VMs on 2026-11-01.
    blanking and lock, and turns accessibility on for GUI testing (decision 21); `--server` leaves
    it out.
    `--os windows` has no catalog: Microsoft offers no download Hobo could pin, so `init` takes the
-   path of an ISO the user downloaded, and hashes and checks it. Simulator images may join `--os` later.
+   path of an ISO the user downloaded, and hashes and checks it. `--os ios` lists the iOS simulator
+   runtimes Xcode has installed, and the device types of one (decision 28).
 9. **Runtime config.** The recipe supplies defaults; `create` copies them into the bundle's
    `config.json`, which is the truth thereafter: `os`, `cpus`, `memory` and `disk` (bytes),
    `macAddress` (fixed at create, so the DHCP lease and `hobo ip` are stable), `guestOSVersion`,
@@ -1081,6 +1084,76 @@ global VMs on 2026-11-01.
         it on.
     - Rosetta for Linux (the `VZLinuxRosettaDirectoryShare` + binfmt) is
       deferred (hobo-zdb): Apple has said general Rosetta winds down after macOS 27.
+28. **iOS simulators.** (Decided 2026-12-05, #37.) The host's iOS Simulator is a fourth guest OS,
+    `--os ios`, behind the existing verbs, and not a `hobo sim` family: a second kind of named
+    thing would need its own `list`, `clone`, `delete` and lease, where Windows and Linux joined by
+    going behind the verbs there were. It is not a VM (it runs on the host's kernel, under
+    CoreSimulator, driven by Xcode's `simctl`), so each verb either works on it or refuses it with
+    one error, `GuestKindError.notForSimulator`, that names the feature and gives a hint where
+    there is one.
+    - **Recipe.** `[source] simulator = "iOS 27.2"` with `device = "iPhone 17"`, the names
+      `simctl list` shows; the `simulator` key is the guest OS, as `ipsw`, `image` and `iso` are.
+      The runtime is matched by version, not build, so Xcode's updates to a runtime don't break a
+      recipe; `config.json` records the build (`guestOSVersion`) and the device (`simulator`: its
+      UDID, device type and runtime identifiers). Of two runtimes with one version, the one with
+      the shorter identifier wins, which passes over a device-specific build (`…iOS-27-2-iPhone19-4`). `cpus`, `memory`,
+      `disk`, `sha256`, `[security]`, `[gui_testing]`, `[windows]` and `[[provision]]` are refused.
+      Hobo downloads no runtime: Xcode's store of them isn't hobo's, and `xcodebuild` can't pin a
+      build. A missing one fails `create` with what is installed and how to get more.
+    - **No provision steps.** A simulator is prepared by hand (`start`, `app install`,
+      `exec -- defaults write …`, `stop`) and that state is cloned. Step types of its own (`app`,
+      `exec`) were considered and left until someone needs a simulator rebuilt from its recipe
+      alone; a `shell` step run on the host was rejected, since a recipe handed to someone would
+      then run code on their Mac.
+    - **Storage.** A bundle like any other, `~/Hobo/<name>.hobovm`, holding `config.json`,
+      `recipe.toml` and `devices/`, a `simctl` device set of its own with one device. So a vanished
+      bundle is still a deleted simulator (decision 7), `rename` is still a directory move, and
+      hobo never lists or touches the simulators in Xcode's default set; the cost is that Xcode
+      doesn't show hobo's. A shared hobo-owned set, or Xcode's own, would each need an index
+      beside the bundles. Tested 2026-12-05 on Xcode 27.2: a device set works from any path and
+      after its directory is renamed.
+    - **Clone.** `simctl clone <udid> <name> <the new bundle's devices>`, about two seconds. A
+      plain copy of the bundle keeps the device's UDID, and two devices with one UDID can't run at
+      once: the copy failed to boot and took the original down with it. So `VMStore.clone`'s copy
+      step may change the config it is given, here to record the new UDID. A clone gets no MAC
+      address, and a simulator has no snapshots to leave behind.
+    - **Create** makes the device, boots it once and shuts it down. The first boot takes about 20
+      seconds and later ones, and every clone's, two or three, so the wait is paid once at create
+      and not by the first ephemeral clone; it also proves the simulator works.
+    - **Process.** One hobo process per running simulator, as for a VM (decision 14): `start`
+      registers the same launchd job, and `hobo _vm-run` hands a simulator's bundle to
+      `SimulatorRunner`, which boots the device (`simctl bootstatus -b`), serves the control socket
+      and holds an ephemeral clone's lease (`RunLease`, shared with `VMRunner`). CoreSimulator would
+      run the device with no hobo process at all, but then nothing would hold the lease, and
+      `list`, `stop` and the lease would each need a second path. The process shuts the device down
+      and deletes an ephemeral clone on `stop`, on either limit and on SIGTERM or SIGINT, and it
+      ends the run the same way when it sees the device shut down from outside (it looks every 3
+      seconds). Killed outright, it leaves the device booted: `stop` on a simulator with no process
+      shuts its device set down, and the store does the same before it deletes a bundle
+      (`Simctl.retire`), an ephemeral one found without its process included. Deleting also removes
+      the logs CoreSimulator keeps per UDID in `~/Library/Logs/CoreSimulator`, which `simctl` leaves.
+      A simulator needs no entitlement and takes no macOS guest slot, since both belong to the
+      Virtualization framework. It is headless, and nothing in hobo opens Simulator.app.
+    - **exec** runs `simctl spawn <udid> <tool> …`: one of the runtime's tools, with no shell, since
+      the runtime has none (no `sh`, no `sshd`). Output and exit status pass through as for a VM,
+      and a client that hangs up ends the tool.
+    - **Apps** have a verb family of their own, `hobo app install|launch|terminate|uninstall`,
+      and are not overloaded onto `cp` and `exec`, which would then mean something else for one
+      kind of guest. `launch` ends a running copy first (`--terminate-running-process`), so the
+      app has this launch's environment (`--env`, passed as `SIMCTL_CHILD_*`) and arguments, and
+      returns the app's pid and the two files its stdout and stderr go to, in the device's own
+      filesystem inside the bundle. `launch --wait` follows those files until the pid is gone.
+      It exits 0 however the app ended: `simctl launch --console` reports no exit status either.
+      `hobo app` refuses a VM; the Android Emulator's APKs (#60) would fit here.
+    - **Screenshots.** The simulator's process takes one itself (`simctl io screenshot`, a control
+      request of its own), where a VM's is a command run in the guest. `--crop` works on the PNG
+      as for any guest.
+    - **Refused:** `ssh`, `ip` (the simulator shares the host's network, so 127.0.0.1 is the
+      host), `cp`, `rm`, `view` and `start --gui`, `start --cold`, `suspend`, `discard`, `snapshot`,
+      `provision`, shares, and `set` but for `--keep`. `hobo ui`, with `screenshot --app` and
+      `--ref`, is #61: a simulator has no place for hobo's agent, so the tree and input need a
+      mechanism of their own (an XCUITest runner, CoreSimulator's private frameworks, or idb),
+      chosen there after a feasibility test.
 
 ### Engineering
 

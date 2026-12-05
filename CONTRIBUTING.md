@@ -40,6 +40,8 @@ make integration-test
 
 - `HOBO_MACOS_VM=`, `HOBO_LINUX_VM=` or `HOBO_WINDOWS_VM=` set empty leaves that guest out. A kept VM
   that is missing fails its tests rather than skipping them.
+- The iOS simulator test makes its own simulator, so it needs Xcode with an iOS runtime
+  (`xcodebuild -downloadPlatform iOS`). `HOBO_IOS_SIMULATOR=` set empty leaves it out.
 - A Mac runs at most two macOS guests at once, so `make integration-test` takes a host-wide lock,
   and runs from different checkouts queue.
 - Run it for a change that touches VMs, guests or the agent. Say in the PR which guests you ran.

@@ -1,0 +1,195 @@
+import Foundation
+import HoboControl
+import HoboCore
+import Synchronization
+import Testing
+@testable import HoboVM
+
+/// What a simulator's process does around `simctl`, against stand-ins for it. Needs no simulator,
+/// so it runs without HOBO_INTEGRATION.
+@Suite struct SimulatorTests {
+    /// What came out of a streamed process or an app step, by stream.
+    final class Collected: Sendable {
+        let value: Mutex<[GuestStream: Data]> = Mutex([:])
+
+        var onOutput: @Sendable (GuestStream, Data) -> Void {
+            { stream, data in self.value.withLock { $0[stream, default: Data()] += data } }
+        }
+
+        func text(_ stream: GuestStream) -> String { String(decoding: value.withLock { $0[stream] ?? Data() }, as: UTF8.self) }
+    }
+
+    let device = SimulatorDevice(udid: "77B51B48-E89F-44EA-A7BE-DA2A443CE355", device: "iPhone 17", deviceType: "t", runtime: "r")
+    let work = FileManager.default.temporaryDirectory.appending(path: "hobo-sim-\(UUID().uuidString)", directoryHint: .isDirectory)
+
+    private func cleanUp() { try? FileManager.default.removeItem(at: work) }
+
+    @Test func aStreamedProcessPassesOnBothStreamsAndItsExitStatus() async throws {
+        let collected = Collected()
+        let status = try await StreamedProcess.run("/bin/sh", ["-c", "echo out; echo err >&2; exit 3"], onOutput: collected.onOutput)
+        #expect(status == 3)
+        #expect(collected.text(.stdout) == "out\n" && collected.text(.stderr) == "err\n")
+    }
+
+    @Test func aStreamedProcessGetsTheEnvironmentItIsGiven() async throws {
+        let collected = Collected()
+        #expect(try await StreamedProcess.run("/bin/sh", ["-c", "printf %s \"$HOBO_TEST_VALUE\""], environment: ["HOBO_TEST_VALUE": "x y"], onOutput: collected.onOutput) == 0)
+        #expect(collected.text(.stdout) == "x y")
+    }
+
+    /// A client that hangs up cancels its request, which must end what `hobo exec` started.
+    @Test func cancellingAStreamedProcessEndsIt() async throws {
+        let started = ContinuousClock.now
+        let task = Task { try await StreamedProcess.run("/bin/sleep", ["60"]) { _, _ in } }
+        try await Task.sleep(for: .milliseconds(300))
+        task.cancel()
+        #expect(try await task.value == 128 + SIGTERM)
+        #expect(ContinuousClock.now - started < .seconds(30))
+    }
+
+    /// Something left running in the background holds the pipes open; the command's own exit ends the wait.
+    @Test func aStreamedProcessDoesntWaitForWhatItLeftRunning() async throws {
+        let collected = Collected()
+        let started = ContinuousClock.now
+        #expect(try await StreamedProcess.run("/bin/sh", ["-c", "echo first; sleep 30 &"], onOutput: collected.onOutput) == 0)
+        #expect(collected.text(.stdout) == "first\n")
+        #expect(ContinuousClock.now - started < .seconds(15))
+    }
+
+    @Test func aProgramThatCantBeRunThrows() async {
+        await #expect(throws: (any Error).self) { try await StreamedProcess.run("/nonexistent/tool", []) { _, _ in } }
+    }
+
+    /// `simctl` standing in: records its calls, and for `launch` runs `app` as the app's process,
+    /// with the output files where a simulator would put them.
+    private func apps(calls: SimulatorTests.Calls, app script: String = "true") -> SimulatorApps {
+        let set = work.appending(path: "devices")
+        let output = SimulatorApp.Output(bundleID: "com.example.App", device: device, deviceSet: set)
+        let simctl = Simctl { arguments, environment in
+            calls.value.withLock { $0.append((arguments, environment)) }
+            guard arguments.contains("launch") else { return Simctl.Output(status: 0) }
+            try FileManager.default.createDirectory(at: output.stdout.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let process = Process()
+            process.executableURL = URL(filePath: "/bin/sh")
+            process.arguments = ["-c", script]
+            process.environment = ["OUT": output.stdout.path, "ERR": output.stderr.path]
+            try process.run()
+            return Simctl.Output(status: 0, stdout: Data("com.example.App: \(process.processIdentifier)\n".utf8))
+        }
+        return SimulatorApps(simctl: simctl, device: device, deviceSet: set)
+    }
+
+    final class Calls: Sendable {
+        let value: Mutex<[(arguments: [String], environment: [String: String])]> = Mutex([])
+        var commands: [[String]] { value.withLock { $0.map { Array($0.arguments.dropFirst(2)) } } }
+    }
+
+    @Test func installTerminateAndUninstallAreOneSimctlCallEach() async throws {
+        defer { cleanUp() }
+        let calls = Calls()
+        let apps = apps(calls: calls)
+        for step in [SimulatorApp.install(path: "/Build/My.app"), .terminate(bundleID: "com.example.App"), .uninstall(bundleID: "com.example.App")] {
+            #expect(try await apps.run(step) { _, _ in } == 0)
+        }
+        #expect(calls.commands == [
+            ["install", device.udid, "/Build/My.app"], ["terminate", device.udid, "com.example.App"], ["uninstall", device.udid, "com.example.App"],
+        ])
+    }
+
+    @Test func aLaunchAnswersWithTheAppsProcessAndItsOutputFiles() async throws {
+        defer { cleanUp() }
+        let calls = Calls()
+        let collected = Collected()
+        let step = SimulatorApp.launch(bundleID: "com.example.App", arguments: ["--port", "8080"], environment: ["A": "1"], wait: false)
+        #expect(try await apps(calls: calls).run(step, onOutput: collected.onOutput) == 0)
+        let launch = try JSONDecoder().decode(AppLaunch.self, from: Data(collected.text(.stdout).utf8))
+        let data = work.appending(path: "devices/\(device.udid)/data").path
+        #expect(launch.bundleID == "com.example.App" && launch.pid > 0)
+        #expect(launch.stdout == "\(data)/tmp/hobo-app/com.example.App.stdout" && launch.stderr == "\(data)/tmp/hobo-app/com.example.App.stderr")
+        #expect(calls.commands == [[
+            "launch", "--terminate-running-process", "--stdout=/tmp/hobo-app/com.example.App.stdout", "--stderr=/tmp/hobo-app/com.example.App.stderr",
+            device.udid, "com.example.App", "--port", "8080",
+        ]])
+        #expect(calls.value.withLock { $0[0].environment } == ["SIMCTL_CHILD_A": "1"])
+    }
+
+    @Test func aWaitedLaunchPassesOnWhatTheAppWritesUntilItExits() async throws {
+        defer { cleanUp() }
+        let collected = Collected()
+        let script = #"echo one > "$OUT"; sleep 0.5; echo two >> "$OUT"; echo oops > "$ERR""#
+        #expect(try await apps(calls: Calls(), app: script).run(.launch(bundleID: "com.example.App", wait: true), onOutput: collected.onOutput) == 0)
+        #expect(collected.text(.stdout) == "one\ntwo\n" && collected.text(.stderr) == "oops\n")
+    }
+
+    /// A last launch's output isn't this one's.
+    @Test func aLaunchStartsItsOutputFilesAfresh() async throws {
+        defer { cleanUp() }
+        let apps = apps(calls: Calls(), app: #"echo fresh > "$OUT""#)
+        let output = SimulatorApp.Output(bundleID: "com.example.App", device: device, deviceSet: work.appending(path: "devices"))
+        try FileManager.default.createDirectory(at: output.stdout.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("stale\n".utf8).write(to: output.stderr)
+        let collected = Collected()
+        #expect(try await apps.run(.launch(bundleID: "com.example.App", wait: true), onOutput: collected.onOutput) == 0)
+        #expect(collected.text(.stdout) == "fresh\n" && collected.text(.stderr).isEmpty)
+    }
+
+    @Test func aBundleIDThatCouldLeaveTheOutputFolderIsRefused() async {
+        defer { cleanUp() }
+        let calls = Calls()
+        await #expect(throws: SimulatorAppError.invalidBundleID("../../x")) {
+            try await apps(calls: calls).run(.launch(bundleID: "../../x")) { _, _ in }
+        }
+        #expect(calls.commands.isEmpty)
+    }
+
+    /// A store holding the simulator `iphone`, whose `simctl` answers every call with a new UDID.
+    private func simulatorStore(calls: Calls) throws -> VMStore {
+        let store = VMStore(
+            directory: work.appending(path: "vms"), home: HoboHome(root: work.appending(path: "home")), launchd: Launchd { _ in (0, "") },
+            simctl: Simctl { arguments, environment in
+                calls.value.withLock { $0.append((arguments, environment)) }
+                return Simctl.Output(status: 0, stdout: Data("11111111-2222-3333-4444-555555555555\n".utf8))
+            }
+        )
+        _ = try store.beginCreate("iphone")
+        try store.finishCreate("iphone", config: VMConfig(
+            os: .iOS, cpus: 0, memory: 0, disk: 0, macAddress: "", guestOSVersion: "27.2 (24B8117)", created: .now,
+            recipeSHA256: "a", sourceSHA256: "", ephemeral: true, simulator: device
+        ), recipe: Data())
+        return store
+    }
+
+    /// `simctl clone` is the only copy that can run beside its source: it gives the clone a new UDID.
+    @Test func cloningASimulatorIsSimctlsCloneIntoTheNewBundle() throws {
+        defer { cleanUp() }
+        let calls = Calls()
+        let store = try simulatorStore(calls: calls)
+        let clone = try store.cloneVM("iphone", to: "run") { _ in }
+        #expect(clone.config?.simulator == SimulatorDevice(udid: "11111111-2222-3333-4444-555555555555", device: "iPhone 17", deviceType: "t", runtime: "r"))
+        #expect(clone.config?.ephemeral == false && clone.config?.macAddress == "")
+        #expect(calls.value.withLock { $0.map(\.arguments) } == [[
+            "--set", store.bundle(for: "iphone").appending(path: "devices").path, "clone", device.udid, "iPhone 17",
+            store.bundle(for: "run").appending(path: "devices").path,
+        ]])
+    }
+
+    @Test func aSimulatorHasNoVMBundleAndNothingToSetButKeep() throws {
+        defer { cleanUp() }
+        let store = try simulatorStore(calls: Calls())
+        let vm = try store.find("iphone")
+        #expect(throws: GuestKindError.notForSimulator(.hardware, name: "iphone")) { try vmBundle(at: vm.bundle, config: try #require(vm.config)) }
+        #expect(throws: GuestKindError.notForSimulator(.hardware, name: "iphone")) { try VMSettings(cpus: 2).apply(to: "iphone", store: store) { _ in } }
+        let share = VMShare(name: "tmp", path: "/tmp", readOnly: false)
+        #expect(throws: GuestKindError.notForSimulator(.shares, name: "iphone")) { try VMSettings(addShares: [share]).apply(to: "iphone", store: store) { _ in } }
+        #expect(try !VMSettings(keep: true).apply(to: "iphone", store: store) { _ in }.ephemeral)
+    }
+
+    @Test func snapshotsRefuseASimulator() async throws {
+        defer { cleanUp() }
+        let lifecycle = VMLifecycle(store: try simulatorStore(calls: Calls()), executable: URL(filePath: "/bin/hobo")) { _ in }
+        await #expect(throws: GuestKindError.notForSimulator(.snapshots, name: "iphone")) { try await lifecycle.saveSnapshot("iphone", tag: "a") }
+        await #expect(throws: GuestKindError.notForSimulator(.snapshots, name: "iphone")) {
+            try await lifecycle.restoreSnapshot("iphone", tag: "a", force: false, startedBy: nil)
+        }
+    }
+}

@@ -73,6 +73,11 @@ hobo exec win -- powershell.exe -Command 'Get-ComputerInfo | Select-Object OsNam
   runs in Test Mode with a watermark on the desktop.
 - Shared folders appear as `Z:\<folder>`.
 
+## iOS
+
+An iOS simulator isn't a guest on the Virtualization framework, but hobo keeps and runs one with
+the same commands. See [iOS simulators](./simulators.md).
+
 > **Check before relying on Windows.** It runs through a private Virtualization framework setting
 > that a macOS update could remove. Microsoft authorizes only Parallels for Windows 11 on Apple
 > Silicon, so check the licence before using it for work.

@@ -1,7 +1,9 @@
 import Foundation
 import HoboCore
 
-/// The control-socket protocol between hobo clients (CLI, MCP) and a VM's `hobo _vm-run` process.
+/// The control-socket protocol between hobo clients (CLI, MCP) and a VM's `hobo _vm-run` process
+/// (`VMRunner`, or `SimulatorRunner` for an iOS simulator, which answers the requests that mean
+/// something for one).
 /// Each connection carries one request, as a line of JSON. Most get one line of JSON back;
 /// `exec`, `copy` and `remove` stream `output` lines and end with `exited`.
 public enum ControlProtocol {
@@ -44,6 +46,13 @@ public enum ControlRequest: Codable, Equatable, Sendable {
     /// hobo, as a person asking for it wants. With `activate` false (integration tests) it opens
     /// behind every other window, out of the Dock, taking nothing from whoever is at the Mac.
     case view(activate: Bool = true)
+    /// `hobo screenshot` of an iOS simulator, whose process captures its screen from the host: the
+    /// PNG as stdout `output` lines, then `exited`. A VM's screen is captured in the guest (`exec`).
+    case screenshot
+    /// `hobo app`, in an iOS simulator: `simctl`'s messages as `output` lines, then `exited`. A
+    /// launch that doesn't wait sends its `AppLaunch` as JSON on stdout; one that does sends what
+    /// the app prints.
+    case app(SimulatorApp)
 
     /// Whether this request holds the VM's idle timeout while it runs: all but `status`, which isn't
     /// use, and `renew`, which only restarts it.

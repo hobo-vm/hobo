@@ -20,6 +20,7 @@ public struct GuestChannel: Sendable {
     /// about to use the guest, so this renews its idle timeout; SSH itself never reaches the socket.
     public func address(_ name: String) throws -> GuestAddress {
         let (vm, job) = try runningJob(name)
+        try vm.requireVM(for: .ip)
         let status = try ControlClient.renew(at: job.socket)
         guard let ip = status.ipAddress else { throw GuestChannelError.noIPAddress(vm.name, status.detail) }
         return GuestAddress(name: vm.name, ipAddress: ip)
@@ -32,6 +33,7 @@ public struct GuestChannel: Sendable {
         _ name: String, command: [String], gui: Bool = false, timeout: WholeDuration? = nil,
         onOutput: (GuestStream, Data) throws -> Void
     ) throws -> Int32 {
+        if gui { try store.find(name).requireVM(for: .guiExec) }
         let request = ControlRequest.exec(command: command, gui: gui)
         guard let timeout else { return try stream(request, name: name, onOutput: onOutput) }
         do {
@@ -67,24 +69,31 @@ public struct GuestChannel: Sendable {
     private func uiUnrecorded(_ name: String, arguments: [String], onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
         let (vm, _) = try runningJob(name)
         let config = try VMConfig.load(from: vm.bundle.appending(path: VMStore.configFile))
+        try config.requireVM(for: .ui, name: vm.name)
         if let major = config.macOSMajor, major < Conventions.uiToolMinimumMajor {
             throw GuestChannelError.uiNeedsNewerGuest(vm.name, config.osDescription)
         }
         return try stream(.ui(arguments: arguments), name: name, onOutput: onOutput)
     }
 
-    /// Captures the guest's screen from inside its desktop session (decision 17).
+    /// Captures the guest's screen from inside its desktop session (decision 17), or a simulator's
+    /// from the host, by its process.
     public func screenshot(_ name: String) throws -> GuestScreenshot {
         // Says that a VM is being built or stopped, before its config.json is read.
         let (vm, _) = try runningJob(name)
         var png = Data()
         var errors = Data()
         let config = try VMConfig.load(from: vm.bundle.appending(path: VMStore.configFile))
-        let status = try exec(name, command: GuestScreenshot.command(for: config.os), gui: true) { stream, data in
+        let collect: (GuestStream, Data) -> Void = { stream, data in
             switch stream {
             case .stdout: png += data
             case .stderr: errors += data
             }
+        }
+        let status = if let command = GuestScreenshot.command(for: config.os) {
+            try exec(name, command: command, gui: true, onOutput: collect)
+        } else {
+            try stream(.screenshot, name: name, onOutput: collect)
         }
         guard status == 0 else {
             let reason = String(decoding: errors, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -100,6 +109,7 @@ public struct GuestChannel: Sendable {
 
     /// Where `subject` is on the guest's screen, asked of `hobo ui` there, for `cropped(to:)`.
     public func screenshotCrop(_ name: String, around subject: ScreenshotSubject) throws -> ScreenshotCrop {
+        try store.find(name).requireVM(for: .screenshotSubject)
         var answer = Data()
         var errors = Data()
         // hobo ui prints a failure as JSON too, so its exit status says nothing more.
@@ -114,18 +124,43 @@ public struct GuestChannel: Sendable {
 
     /// Copies and returns its exit status; the copy's messages arrive as output.
     public func copy(_ name: String, _ copy: GuestCopy, onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
-        try stream(.copy(copy), name: name, onOutput: onOutput)
+        try store.find(name).requireVM(for: .copy)
+        return try stream(.copy(copy), name: name, onOutput: onOutput)
     }
 
     /// Removes guest paths and returns the exit status; what couldn't be removed arrives as output.
     public func remove(_ name: String, _ remove: GuestRemove, onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
-        try stream(.remove(remove), name: name, onOutput: onOutput)
+        try store.find(name).requireVM(for: .remove)
+        return try stream(.remove(remove), name: name, onOutput: onOutput)
     }
 
     /// Runs the `[[provision]]` steps of the recipe at `recipeFile` in the guest; progress and the
     /// steps' output arrive as output.
     public func provision(_ name: String, recipeFile: URL, onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
-        try stream(.provision(recipeFile: recipeFile.path), name: name, onOutput: onOutput)
+        try store.find(name).requireVM(for: .provision)
+        return try stream(.provision(recipeFile: recipeFile.path), name: name, onOutput: onOutput)
+    }
+
+    /// `hobo app install`, `terminate`, `uninstall`, and `launch --wait`: does `app` in the running
+    /// simulator `name` and returns its exit status, 0 unless `simctl` failed. `simctl`'s messages,
+    /// and with `launch --wait` what the app prints, arrive as output.
+    public func app(_ name: String, _ app: SimulatorApp, onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
+        _ = try store.find(name).config?.requireSimulator(for: "hobo app", name: name)
+        return try stream(.app(app), name: name, onOutput: onOutput)
+    }
+
+    /// `hobo app launch` without `--wait`: launches the app and returns its process and where its
+    /// output goes. What `simctl` says of a launch that failed arrives as output, and this throws.
+    public func launch(
+        _ name: String, bundleID: String, arguments: [String] = [], environment: [String: String] = [:],
+        onOutput: (GuestStream, Data) throws -> Void
+    ) throws -> AppLaunch {
+        var answer = Data()
+        let status = try app(name, .launch(bundleID: bundleID, arguments: arguments, environment: environment, wait: false)) { stream, data in
+            if stream == .stdout { answer += data } else { try onOutput(stream, data) }
+        }
+        guard status == 0 else { throw GuestChannelError.appFailed(name, "launching \(bundleID)", status) }
+        return try JSONDecoder().decode(AppLaunch.self, from: answer)
     }
 
     private func stream(
@@ -184,6 +219,8 @@ public enum GuestChannelError: Error, Equatable, CustomStringConvertible {
     case uiNeedsNewerGuest(String, String)
     /// `exec --timeout` ended the command.
     case timedOut(String, WholeDuration)
+    /// A `hobo app` step failed in the simulator; `simctl`'s own message went to stderr.
+    case appFailed(String, String, Int32)
 
     public var description: String {
         switch self {
@@ -193,6 +230,7 @@ public enum GuestChannelError: Error, Equatable, CustomStringConvertible {
         case .uiNeedsNewerGuest(let name, let os):
             "hobo ui needs a guest on macOS \(Conventions.uiToolMinimumMajor) or later, and \(name) runs \(os); exec --gui and screenshot work there"
         case .timedOut(let name, let timeout): "the command in \(name) was still running after \(timeout), so hobo ended it"
+        case .appFailed(let name, let what, let status): "\(what) in \(name) failed (status \(status))"
         }
     }
 }

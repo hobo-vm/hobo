@@ -7,13 +7,21 @@ extension VMStore {
     /// `hobo clone <source> <destination> [--ephemeral]` (decision 12): an APFS clone of the
     /// stopped VM `source`, with a new machine identifier and MAC so both can run at once. The
     /// clone keeps the source's aux storage and hardware model, which it must: a macOS clone with
-    /// fresh aux storage never boots.
+    /// fresh aux storage never boots. A simulator is cloned by `simctl`, which gives the clone the
+    /// new UDID it needs to run beside its source (decision 28).
     public func cloneVM(
         _ source: String, from sourceStore: VMStore? = nil, to destination: String, ephemeral: Bool = false, log: (String) -> Void
     ) throws -> VM {
         try clone(
             source, from: sourceStore, to: destination, ephemeral: ephemeral, macAddress: VZMACAddress.randomLocallyAdministered().string, log: log
         ) { from, to, config in
+            if let simulator = config.simulator {
+                config.simulator?.udid = try simctl.clone(
+                    simulator.udid, from: from.appending(path: Self.simulatorDevices), to: to.appending(path: Self.simulatorDevices),
+                    name: simulator.device
+                )
+                return
+            }
             try vmBundle(at: from, config: config).copyPlatformFiles(to: to)
             try vmBundle(at: to, config: config).writeNewMachineIdentifier()
         }

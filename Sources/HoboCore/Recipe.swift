@@ -3,8 +3,9 @@ import TOMLKit
 
 /// A VM recipe, conventionally `Hobo.toml`: the source, default hardware and `[[provision]]` steps
 /// to build a VM from. It holds no host-specific state, so it can be handed to someone else.
-/// `[source] ipsw` builds a macOS guest, `[source] image` a Linux one (a cloud image), and
-/// `[source] iso` a Windows one (an installer ISO).
+/// `[source] ipsw` builds a macOS guest, `[source] image` a Linux one (a cloud image),
+/// `[source] iso` a Windows one (an installer ISO), and `[source] simulator` an iOS simulator,
+/// which has only its source: no hardware, and no steps (decision 28).
 public struct Recipe: Equatable, Sendable {
     /// The file `hobo init` writes and `hobo validate` reads by default.
     public static let fileName = "Hobo.toml"
@@ -12,7 +13,11 @@ public struct Recipe: Equatable, Sendable {
 
     /// Memory when the recipe gives none: enough for macOS or Windows, or for a Linux desktop.
     public static func defaultMemory(for os: VMConfig.OS) -> ByteSize {
-        ByteSize(bytes: os == .linux ? 4 << 30 : 8 << 30)
+        switch os {
+        case .macOS, .windows: ByteSize(bytes: 8 << 30)
+        case .linux: ByteSize(bytes: 4 << 30)
+        case .iOS: ByteSize(bytes: 0)
+        }
     }
 
     /// Disk when the recipe gives none. macOS updates can fail under about 50 GB, and Windows 11's
@@ -22,11 +27,14 @@ public struct Recipe: Equatable, Sendable {
         case .macOS: ByteSize(bytes: 80 << 30)
         case .linux: ByteSize(bytes: 32 << 30)
         case .windows: ByteSize(bytes: 64 << 30)
+        case .iOS: ByteSize(bytes: 0)
         }
     }
 
-    /// `.macOS` for `[source] ipsw`, `.linux` for `[source] image`, `.windows` for `[source] iso`.
+    /// `.macOS` for `[source] ipsw`, `.linux` for `[source] image`, `.windows` for `[source] iso`,
+    /// `.iOS` for `[source] simulator`.
     public var os: VMConfig.OS
+    /// 0 for a simulator, which has no hardware of its own, as `memory` and `disk` are.
     public var cpus: Int
     public var memory: ByteSize
     public var disk: ByteSize
@@ -41,12 +49,16 @@ public struct Recipe: Equatable, Sendable {
     /// The recipe's directory; relative `path`/`source` values resolve against it.
     public var directory: URL
 
-    /// Where the install image (an IPSW, a Linux cloud image, or a Windows ISO) comes from.
+    /// Where the install image (an IPSW, a Linux cloud image, or a Windows ISO) comes from, or
+    /// which simulator to make.
     public enum Source: Equatable, Sendable {
         /// The newest IPSW this host supports. Unpinned, so builds warn. macOS only.
         case latest
         case remote(URL, sha256: String)
         case local(URL, sha256: String)
+        /// An iOS runtime Xcode has installed, by name (`iOS 27.2`), and a device type's name
+        /// (`iPhone 17`). Pinned as far as it can be: Xcode updates a runtime's build in place.
+        case simulator(runtime: String, device: String)
 
         public var isPinned: Bool { self != .latest }
     }
@@ -91,9 +103,17 @@ public struct Recipe: Equatable, Sendable {
             if raw.guiTesting != nil { throw RecipeError.macOSOnly("[gui_testing]") }
         }
         if os != .windows, raw.windows != nil { throw RecipeError.windowsOnly("[windows]") }
+        if os == .iOS {
+            // A simulator runs on the host, with the host's CPUs and memory, and has no shell for a
+            // step to run in: it is prepared by hand and cloned.
+            for (key, given) in [("cpus", raw.cpus != nil), ("memory", raw.memory != nil), ("disk", raw.disk != nil)] where given {
+                throw RecipeError.notForSimulator(key)
+            }
+            if raw.provision?.isEmpty == false { throw RecipeError.notForSimulator("[[provision]]") }
+        }
         let recipe = Recipe(
             os: os,
-            cpus: raw.cpus ?? defaultCPUs,
+            cpus: raw.cpus ?? (os == .iOS ? 0 : defaultCPUs),
             memory: raw.memory ?? defaultMemory(for: os),
             disk: raw.disk ?? defaultDisk(for: os),
             source: source,
@@ -104,9 +124,11 @@ public struct Recipe: Equatable, Sendable {
             directory: directory
         )
         // Caught here rather than by diskutil or VZ after the IPSW download.
-        if recipe.cpus < 1 { throw RecipeError.invalidHardware("cpus must be at least 1") }
-        if recipe.memory.bytes == 0 { throw RecipeError.invalidHardware("memory must be more than 0") }
-        if recipe.disk.bytes == 0 { throw RecipeError.invalidHardware("disk must be more than 0") }
+        if os != .iOS {
+            if recipe.cpus < 1 { throw RecipeError.invalidHardware("cpus must be at least 1") }
+            if recipe.memory.bytes == 0 { throw RecipeError.invalidHardware("memory must be more than 0") }
+            if recipe.disk.bytes == 0 { throw RecipeError.invalidHardware("disk must be more than 0") }
+        }
         for (index, step) in recipe.provisioners.enumerated() {
             if let problem = step.problem { throw RecipeError.invalidProvisioner(index, problem) }
             // hobo-agent runs steps as hobo elevated, as SSH did, with no way to run as anything less.
@@ -144,12 +166,20 @@ public struct Recipe: Equatable, Sendable {
     }
 
     private static func source(from raw: RawRecipe.RawSource, directory: URL) throws -> (VMConfig.OS, Source) {
-        let (os, location): (VMConfig.OS, String) = switch (raw.ipsw, raw.image, raw.iso) {
-        case (let ipsw?, nil, nil): (.macOS, ipsw)
-        case (nil, let image?, nil): (.linux, image)
-        case (nil, nil, let iso?): (.windows, iso)
+        let (os, location): (VMConfig.OS, String) = switch (raw.ipsw, raw.image, raw.iso, raw.simulator) {
+        case (let ipsw?, nil, nil, nil): (.macOS, ipsw)
+        case (nil, let image?, nil, nil): (.linux, image)
+        case (nil, nil, let iso?, nil): (.windows, iso)
+        case (nil, nil, nil, let simulator?): (.iOS, simulator)
         default: throw RecipeError.sourceKind
         }
+        if os == .iOS {
+            guard SimulatorCatalog.version(of: location) != nil else { throw RecipeError.invalidSimulator(location) }
+            guard let device = raw.device, !device.isEmpty else { throw RecipeError.missingDevice }
+            if raw.sha256 != nil { throw RecipeError.notForSimulator("sha256") }
+            return (os, .simulator(runtime: location, device: device))
+        }
+        if raw.device != nil { throw RecipeError.deviceNeedsSimulator }
         // Only Apple's API resolves a "latest"; there is none for Linux images or Windows ISOs.
         if os == .macOS && location == "latest" { return (os, .latest) }
         guard let sha = raw.sha256?.lowercased() else { throw RecipeError.missingSHA256(location) }
@@ -175,13 +205,19 @@ public enum RecipeError: Error, Equatable, CustomStringConvertible {
     case invalidGUITestingClient(String)
     case amfiNeedsSIPOff
     case missingFiles([String])
+    /// A key or table an iOS simulator's recipe can't have.
+    case notForSimulator(String)
+    case invalidSimulator(String)
+    case missingDevice
+    case deviceNeedsSimulator
 
     public var description: String {
         switch self {
         case .notFound(let path):
             "no recipe at \(path)" + (path == Recipe.fileName ? " (run hobo init, or pass a recipe path)" : "")
         case .invalidSize(let value): "invalid size \"\(value)\" (expected e.g. \"512MB\" or \"8GB\")"
-        case .sourceKind: "[source] needs exactly one of ipsw (a macOS guest), image (a Linux cloud image) or iso (a Windows installer)"
+        case .sourceKind:
+            "[source] needs exactly one of ipsw (a macOS guest), image (a Linux cloud image), iso (a Windows installer) or simulator (an iOS simulator)"
         case .macOSOnly(let table): "\(table) is for macOS guests only; this recipe's [source] isn't an IPSW"
         case .windowsOnly(let table): "\(table) is for Windows guests only; this recipe's [source] isn't an ISO"
         case .missingSHA256(let source): "source \"\(source)\" needs a sha256 (only ipsw = \"latest\" may omit it)"
@@ -192,6 +228,12 @@ public enum RecipeError: Error, Equatable, CustomStringConvertible {
         case .invalidGUITestingClient(let client):
             "[gui_testing] allow entry \"\(client)\": expected an absolute path or a bundle ID"
         case .missingFiles(let paths): "recipe refers to missing files: \(paths.joined(separator: ", "))"
+        case .notForSimulator(let key):
+            "\(key) isn't available for an iOS simulator: its recipe has only [source] simulator and device"
+                + (key == "[[provision]]" ? " (prepare it with hobo app install and hobo exec, then clone it)" : "")
+        case .invalidSimulator(let name): "[source] simulator = \"\(name)\": expected an iOS runtime such as \"iOS 27.2\" (hobo images --os ios lists them)"
+        case .missingDevice: "[source] simulator needs a device, e.g. device = \"iPhone 17\" (hobo images --os ios lists them)"
+        case .deviceNeedsSimulator: "[source] device goes with simulator, for an iOS simulator"
         }
     }
 }
@@ -202,6 +244,8 @@ private struct RawRecipe: Decodable {
         var image: String?
         var iso: String?
         var sha256: String?
+        var simulator: String?
+        var device: String?
     }
 
     struct GUITesting: Decodable {
