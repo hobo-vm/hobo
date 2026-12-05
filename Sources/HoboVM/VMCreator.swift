@@ -132,7 +132,7 @@ public struct VMCreator {
         defer { try? FileManager.default.removeItem(at: media) }
         try WindowsInstallMedia.create(
             at: media, iso: iso, packages: packages,
-            computerName: WindowsGuest.computerName(for: options.name), timeZone: WindowsInstallMedia.hostTimeZone()
+            computerName: WindowsGuest.computerName(for: options.name), timeZone: .current
         )
         bundle.installMedia = media
 

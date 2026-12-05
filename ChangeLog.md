@@ -12,6 +12,8 @@ says how the file is kept).
 
 ### Fixed
 
+- A Windows VM's clock matches the Mac's even when the Windows being installed is older than the Mac's time zone: it picks a zone of its own that keeps the same time, such as for British Columbia, which no longer changes its clocks (#65)
+
 ## 0.6.0 - 2026-12-02
 
 ### Added

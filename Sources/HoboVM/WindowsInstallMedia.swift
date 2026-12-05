@@ -87,7 +87,7 @@ public enum WindowsInstallMedia {
     }
 
     /// Writes the media to `image`.
-    static func create(at image: URL, iso: URL, packages: PackageFiles, computerName: String, timeZone: String) throws {
+    static func create(at image: URL, iso: URL, packages: PackageFiles, computerName: String, timeZone: TimeZone) throws {
         let isoBytes = try fileSize(iso)
         // A whole number of MiB, since VZ won't attach a raw image of a size that isn't sectors.
         try makeSparseFile(image, bytes: roundedToMiB(isoBytes + mediaHeadroom))
@@ -102,9 +102,9 @@ public enum WindowsInstallMedia {
             // Partitioning mounts them where Finder shows them, under names another create may hold.
             try runQuietly("/usr/sbin/diskutil", ["unmountDisk", disk])
             try withMounted(["\(disk)s1", "\(disk)s2"]) { mounted in
-                let answerFile = try answerFile(computerName: computerName, timeZone: timeZone)
+                let answerFile = try answerFile(computerName: computerName)
                 try writeBootPartition(mounted[0], from: root, answerFile: answerFile)
-                try writeDataPartition(mounted[1], from: root, packages: packages, answerFile: answerFile)
+                try writeDataPartition(mounted[1], from: root, packages: packages, answerFile: answerFile, timeZone: timeZone)
             }
         }
     }
@@ -143,7 +143,7 @@ public enum WindowsInstallMedia {
     }
 
     private static func writeDataPartition(
-        _ volume: URL, from iso: URL, packages: PackageFiles, answerFile: String
+        _ volume: URL, from iso: URL, packages: PackageFiles, answerFile: String, timeZone: TimeZone
     ) throws {
         let manager = FileManager.default
         try copy(iso, to: volume)
@@ -166,6 +166,7 @@ public enum WindowsInstallMedia {
         // hobo-agent's stub, which finish-setup.ps1 starts at every boot from then on (decision 15).
         try Payloads.agent("windows").write(to: guest.appending(path: WindowsGuest.agentFile))
         try Data(Conventions.insecurePublicKey.utf8).write(to: guest.appending(path: "authorized_keys"))
+        try Data(timeZoneFile(for: timeZone).utf8).write(to: guest.appending(path: "timezone.txt"))
         try copy(packages.openSSH, to: guest.appending(path: packages.openSSH.lastPathComponent))
         try copy(packages.winFsp, to: guest.appending(path: packages.winFsp.lastPathComponent))
 
@@ -190,12 +191,11 @@ public enum WindowsInstallMedia {
         }
     }
 
-    /// The answer file with this VM's values in. They're already safe in XML: `computerName` is
-    /// letters, digits and hyphens, and a time zone comes from `hostTimeZone`.
-    static func answerFile(computerName: String, timeZone: String) throws -> String {
+    /// The answer file with this VM's name in, which is already safe in XML: letters, digits and
+    /// hyphens.
+    static func answerFile(computerName: String) throws -> String {
         String(decoding: try Payloads.windows("autounattend.xml"), as: UTF8.self)
             .replacingOccurrences(of: "@@NAME@@", with: computerName)
-            .replacingOccurrences(of: "@@TIMEZONE@@", with: timeZone)
     }
 
     /// Writes a script of `Resources/Windows`, with CRLF line ends: `cmd.exe` needs them, and they're
@@ -208,7 +208,28 @@ public enum WindowsInstallMedia {
         text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r\n")
     }
 
-    /// The Windows name of this Mac's time zone, so that the guest's clock reads the same.
+    /// What setup.ps1 sets the guest's time zone from, so that its clock reads the same as this Mac's:
+    /// the zone's Windows name on its first line, then a line for each of some moments over the coming
+    /// year, its Unix time and the zone's offset from UTC then, both in seconds. ICU's name may be
+    /// newer than the Windows being installed (`America/Vancouver`'s became `British Columbia Standard
+    /// Time` when British Columbia stopped changing its clocks), so a guest that doesn't know it takes
+    /// a zone of its own whose clock agrees at every moment. The moments are the start of each month
+    /// and either side of each change of the clocks.
+    static func timeZoneFile(for zone: TimeZone, from now: Date = Date()) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let end = calendar.date(byAdding: .year, value: 1, to: now)!
+        var moments = (0...12).map { calendar.date(byAdding: .month, value: $0, to: now)! }
+        var after = now
+        while let change = zone.nextDaylightSavingTimeTransition(after: after), change < end {
+            moments += [change.addingTimeInterval(-1), change]
+            after = change
+        }
+        let lines = moments.sorted().map { "\(Int($0.timeIntervalSince1970)) \(zone.secondsFromGMT(for: $0))" }
+        return ([hostTimeZone(identifier: zone.identifier)] + lines).joined(separator: "\n") + "\n"
+    }
+
+    /// The Windows name of a Mac time zone.
     static func hostTimeZone(identifier: String = TimeZone.current.identifier) -> String {
         var name = [UInt16](repeating: 0, count: 128)
         let id = Array(identifier.utf16)

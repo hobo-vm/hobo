@@ -52,6 +52,9 @@ struct WindowsIntegrationTests {
             try session.run(["exec", "vm", "--", "powershell.exe", "-NoProfile", "-Command", line])
         }
         #expect(try powerShell(#"Get-Content C:\Users\hobo\provisioned.txt"#).text.contains("it's here"))
+        // The guest's clock reads the same as the host's, though its zone may have another name.
+        let guestOffset = try powerShell("(Get-TimeZone).GetUtcOffset([DateTimeOffset]::UtcNow).TotalSeconds").text
+        #expect(Int(guestOffset.trimmingCharacters(in: .whitespacesAndNewlines)) == TimeZone.current.secondsFromGMT())
 
         // Setup has finished: hobo stays logged on past the point where an unfinished OOBE logs it
         // off (about a minute after logon) and clears the auto-login settings, here and after a restart.

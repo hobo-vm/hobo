@@ -2,7 +2,8 @@
 <!--
   Hobo's Windows answer file. Windows Setup reads it from the root of the install media and in its
   windowsPE pass only runs install.cmd, which does the install itself and copies this file to
-  Windows\Panther for the passes after that. @@NAME@@ and @@TIMEZONE@@ are filled in per VM.
+  Windows\Panther for the passes after that. @@NAME@@ is filled in per VM. setup.ps1 sets the time
+  zone, since Setup may not know the name of a newer one.
 -->
 <unattend xmlns="urn:schemas-microsoft-com:unattend"
           xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
@@ -31,7 +32,6 @@
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="arm64"
                publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <ComputerName>@@NAME@@</ComputerName>
-      <TimeZone>@@TIMEZONE@@</TimeZone>
     </component>
     <component name="Microsoft-Windows-Deployment" processorArchitecture="arm64"
                publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">

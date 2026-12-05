@@ -1,11 +1,31 @@
-# The guest conventions for a Windows guest, run once as SYSTEM before the first logon: OpenSSH
-# Server with PowerShell as its shell, the insecure key, no sleep or lock screen, shares and the
+# The guest conventions for a Windows guest, run once as SYSTEM before the first logon: the host's
+# time zone, OpenSSH Server with PowerShell as its shell, the insecure key, no sleep or lock screen, shares and the
 # network watchdog. finish-setup.ps1 does the rest, after Windows' own first-run setup has finished.
 $ErrorActionPreference = 'Stop'
 $hobo = 'C:\ProgramData\Hobo'
 
 # Hobo's own scripts run through hobo-agent, and provision steps as scripts, which Windows refuses by default.
 Set-ExecutionPolicy Bypass -Scope LocalMachine -Force
+
+# The host's time zone, from timezone.txt: its Windows name, then a line for each of some moments over
+# the coming year, its Unix time and the zone's offset from UTC then, in seconds. A Windows older than
+# the name takes the first zone it has whose clock agrees at every moment, and UTC if none does.
+$timeZone = Get-Content "$hobo\timezone.txt"
+$zones = Get-TimeZone -ListAvailable
+$zone = $zones | Where-Object Id -eq $timeZone[0]
+if (-not $zone) {
+    $moments = $timeZone | Select-Object -Skip 1 | ForEach-Object {
+        $time, $offset = $_ -split ' '
+        [pscustomobject]@{ At = [DateTimeOffset]::FromUnixTimeSeconds([long]$time); Offset = [double]$offset }
+    }
+    $zone = $zones | Where-Object {
+        $candidate = $_
+        -not ($moments | Where-Object { $candidate.GetUtcOffset($_.At).TotalSeconds -ne $_.Offset })
+    } | Select-Object -First 1
+}
+if (-not $zone) { $zone = Get-TimeZone -Id UTC }
+Set-TimeZone -Id $zone.Id
+"Time zone: $($zone.Id), for the host's $($timeZone[0])"
 
 function Install-Msi([string]$Pattern, [string[]]$Options = @()) {
     $msi = Get-ChildItem "$hobo\$Pattern" | Select-Object -First 1
