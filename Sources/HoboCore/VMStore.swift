@@ -166,8 +166,8 @@ public struct VMStore: Sendable {
 
     /// Shuts down a stopped simulator's device that is still booted, as one is after its process
     /// was killed: `simctl` can't clone a booted device, and one whose files moved would run on
-    /// from where they were.
-    private func shutDownOrphanedDevice(of vm: VM) {
+    /// from where they were. Does nothing for a VM.
+    public func shutDownOrphanedDevice(of vm: VM) {
         if vm.config?.os == .iOS { simctl.retire(deviceSet: vm.simulatorDevices, keepingLogs: true) }
     }
 

@@ -228,7 +228,7 @@ public struct VMLifecycle: Sendable {
             // Clears a crashed run's exit status, so the VM shows as stopped.
             store.launchd.bootout(job.label)
             // A simulator outlives a process of its own that was killed, so it is shut down here.
-            if vm.config?.os == .iOS { store.simctl.retire(deviceSet: vm.simulatorDevices, keepingLogs: true) }
+            store.shutDownOrphanedDevice(of: vm)
             return .wasNotRunning
         }
         var killed = false
@@ -255,7 +255,7 @@ public struct VMLifecycle: Sendable {
         if killed {
             store.removeIfEphemeral(vm.name, keepLog: true)
             // A kept simulator's device is still booted, with no process left to shut it down.
-            if vm.config?.os == .iOS { store.simctl.retire(deviceSet: vm.simulatorDevices, keepingLogs: true) }
+            store.shutDownOrphanedDevice(of: vm)
         }
         // An ephemeral VM is gone by now, deleted by its process as it exited or by the line above.
         return (try? store.find(vm.name)) == nil ? .deleted : .stopped
