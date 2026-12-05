@@ -12,6 +12,7 @@ says how the file is kept).
 
 - The guidance hobo gives agents says that on a Windows guest each `hobo exec` already sees what an install added to PATH, so they stop rebuilding PATH by hand after `winget install` (#63)
 - `hobo list` says that a Windows or Linux VM is Arm (`Windows 11 Pro on Arm (26300)`, `Ubuntu 26.04 arm64`), and the agent guidance says every guest is arm64, so builds and downloads pick arm64 rather than x64; VMs built before this release show the old name until built again (#64)
+- The docs at [hobo.gsquared.app](https://hobo.gsquared.app/) are published with each release, so they describe the hobo you can install rather than changes not yet released (#66)
 
 ### Fixed
 

@@ -9,6 +9,9 @@ export const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 export const siteURL = 'https://hobo.gsquared.app';
 export const repoURL = 'https://github.com/hobo-vm/hobo';
 export const featuresDir = 'docs/features';
+// The home and getting-started pages, and where every image a page shows must be.
+export const siteDir = 'docs/site';
+export const imagesDir = 'docs/images';
 export const moreMarker = '<!-- more -->';
 
 /** Every feature, in `sidebar.order` order. Throws on a file that breaks the format. */

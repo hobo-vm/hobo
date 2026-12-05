@@ -1126,7 +1126,8 @@ global VMs on 2026-11-01.
     otherwise, runs the unit tests, the integration tests and `make release-test`, and asks before
     publishing; a failure or a no deletes the tag. Publishing pushes the tag, creates the GitHub
     release, commits the formula to the tap and pushes `main` last, so docs on `main` that say
-    `brew install` go live only once it works. Last, the script installs the release from the tap
+    `brew install` go live only once it works. It then deploys the docs site (decision 27), and
+    a failure there leaves the release standing and says to run `make site-deploy`. Last, the script installs the release from the tap
     with Homebrew, in place of any hobo Homebrew had (the one `make release-test` leaves is from its
     local tap, and Homebrew refuses the same name from a second tap), and fails unless that
     `hobo --version` prints the version released.
@@ -1194,8 +1195,13 @@ global VMs on 2026-11-01.
     build fail if the README is out of date, so the two can't disagree. The site,
     hobo.gsquared.app, is Astro Starlight in `site/`, reading `docs/features` and `docs/site` (home
     and getting-started pages) directly, so the files stay plain Markdown that reads well on GitHub;
-    a remark plugin turns their links to each other into site URLs. Cloudflare Workers Builds
-    deploys it from this repo on each push to `main`. Starlight over MkDocs Material, which is in
+    a remark plugin turns their links to each other into site URLs. `make release` deploys it with
+    `wrangler deploy` once the release is out (decided 2026-12-05, as aizy does), so it describes
+    the hobo people have installed rather than `main`, and `make site-deploy` publishes a fix
+    between releases; this replaced a Cloudflare Workers Builds deploy on each push to `main`. The
+    Worker and its custom domain are declared in `site/wrangler.jsonc`, not set up in a dashboard,
+    and `make site-test` refuses a page with a broken link, an image outside `docs/images` or a
+    private string before it goes public. Starlight over MkDocs Material, which is in
     maintenance mode, and over a hand-rolled generator, which would have to rebuild search and
     navigation. Screenshots live in `docs/images/`; regenerating them with demo VMs is issue #12.
 

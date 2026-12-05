@@ -1,6 +1,6 @@
 // The hobo.gsquared.app site: docs/site/*.{md,mdx} (the home and getting-started pages) and a page
-// per docs/features/*.md, in the features' sidebar order. Cloudflare Workers Builds deploys it on
-// each push to main.
+// per docs/features/*.md, in the features' sidebar order. `make release` deploys it once a release
+// is out (scripts/site.sh deploy), and `make site-deploy` between releases.
 import { unified } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
