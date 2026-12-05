@@ -29,6 +29,10 @@ public final class SimulatorRunner {
     private var device: SimulatorDevice?
     private var deviceSet: URL?
     private var lease: RunLease?
+    /// The boot, while `simctl` is at it and afterwards. A stop waits for it: `simctl` goes on
+    /// booting the device whatever this process does, so shutting down under it could come too
+    /// early and leave the device booted with no process.
+    private var booting: Task<Void, any Error>?
     private var signals: [any DispatchSourceSignal] = []
 
     private var simctl: Simctl { store.simctl }
@@ -83,18 +87,20 @@ public final class SimulatorRunner {
         watchSignals()
 
         log("Booting \(vm.name)")
+        let booting = Task { try await onSimctl { simctl, set in try simctl.boot(device.udid, in: set) } }
+        self.booting = booting
         do {
-            try await onSimctl { simctl, set in try simctl.boot(device.udid, in: set) }
+            try await booting.value
         } catch {
-            // A stop that came during the boot shut the device down under it, and finishes the run.
+            // A stop that came during the boot finishes the run, whatever became of the boot.
             if status.state == .stopping { return }
             throw error
         }
-        if status.state == .starting {
-            status.state = .running
-            status.detail = nil
-            log("Running")
-        }
+        // A stop that came during the boot is waiting for it, and shuts the device down now.
+        guard status.state == .starting else { return }
+        status.state = .running
+        status.detail = nil
+        log("Running")
         lease?.startCountdown(
             windowShown: { false },
             isStopping: { [weak self] in self?.status.state == .stopping },
@@ -244,6 +250,7 @@ public final class SimulatorRunner {
     private func shutDownAndFinish(_ code: Int32) async -> Never {
         status.state = .stopping
         guard let device else { finish(code) }
+        _ = await booting?.result
         do {
             try await onSimctl { simctl, set in try simctl.shutdown(device.udid, in: set) }
             finish(code)
