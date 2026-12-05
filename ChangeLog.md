@@ -15,6 +15,7 @@ says how the file is kept).
 
 ### Fixed
 
+- A Windows VM's clock matches the Mac's even when the Windows being installed is older than the Mac's time zone: it picks a zone of its own that keeps the same time, such as for British Columbia, which no longer changes its clocks (#65)
 - `hobo exec` on a Windows guest runs a command of any length up to the 32767 characters Windows allows on a command line, where one of about 700 characters failed with "The parameter is incorrect"; past that limit it now says so, in Windows VMs built from this release on (#62)
 
 ## 0.6.0 - 2026-12-02

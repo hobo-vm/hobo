@@ -52,6 +52,9 @@ struct WindowsIntegrationTests {
             try session.run(["exec", "vm", "--", "powershell.exe", "-NoProfile", "-Command", line])
         }
         #expect(try powerShell(#"Get-Content C:\Users\hobo\provisioned.txt"#).text.contains("it's here"))
+        // The guest's clock reads the same as the host's, though its zone may have another name.
+        let guestOffset = try powerShell("(Get-TimeZone).GetUtcOffset([DateTimeOffset]::UtcNow).TotalSeconds").text
+        #expect(Int(guestOffset.trimmingCharacters(in: .whitespacesAndNewlines)) == TimeZone.current.secondsFromGMT())
         // Past what Windows allows a command line, exec.ps1 says what the limit is. Here, not in
         // WindowsGuestTests, since the kept VM has the exec.ps1 it was built with.
         let tooLong = try powerShell("'\(String(repeating: "x", count: 40000))'.Length")
