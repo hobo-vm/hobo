@@ -12,7 +12,13 @@ says how the file is kept).
 
 ### Changed
 
+- The guidance hobo gives agents says that on a Windows guest each `hobo exec` already sees what an install added to PATH, so they stop rebuilding PATH by hand after `winget install` (#63)
+- `hobo list` says that a Windows or Linux VM is Arm (`Windows 11 Pro on Arm (26300)`, `Ubuntu 26.04 arm64`), and the agent guidance says every guest is arm64, so builds and downloads pick arm64 rather than x64; VMs built before this release show the old name until built again (#64)
+
 ### Fixed
+
+- A Windows VM's clock matches the Mac's even when the Windows being installed is older than the Mac's time zone: it picks a zone of its own that keeps the same time, such as for British Columbia, which no longer changes its clocks (#65)
+- `hobo exec` on a Windows guest runs a command of any length up to the 32767 characters Windows allows on a command line, where one of about 700 characters failed with "The parameter is incorrect"; past that limit it now says so, in Windows VMs built from this release on (#62)
 
 ## 0.6.0 - 2026-12-02
 

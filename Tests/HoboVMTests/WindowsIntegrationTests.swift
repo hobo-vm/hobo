@@ -46,12 +46,19 @@ struct WindowsIntegrationTests {
 
         let config = try VMConfig.load(from: work.appending(path: "vms/vm.hobovm/config.json"))
         #expect(config.os == .windows)
-        #expect(config.guestOSVersion.contains("Windows"))
+        #expect(config.guestOSVersion.contains(/^Windows .+ on Arm \(\d+\)$/), "\(config.guestOSVersion)")
         try #require(try session.run(["start", "vm"]).status == 0)
         func powerShell(_ line: String) throws -> WindowsSession.Result {
             try session.run(["exec", "vm", "--", "powershell.exe", "-NoProfile", "-Command", line])
         }
         #expect(try powerShell(#"Get-Content C:\Users\hobo\provisioned.txt"#).text.contains("it's here"))
+        // The guest's clock reads the same as the host's, though its zone may have another name.
+        let guestOffset = try powerShell("(Get-TimeZone).GetUtcOffset([DateTimeOffset]::UtcNow).TotalSeconds").text
+        #expect(Int(guestOffset.trimmingCharacters(in: .whitespacesAndNewlines)) == TimeZone.current.secondsFromGMT())
+        // Past what Windows allows a command line, exec.ps1 says what the limit is. Here, not in
+        // WindowsGuestTests, since the kept VM has the exec.ps1 it was built with.
+        let tooLong = try powerShell("'\(String(repeating: "x", count: 40000))'.Length")
+        #expect(tooLong.status == 126 && tooLong.text.contains("32767"), "\(tooLong.text)")
 
         // Setup has finished: hobo stays logged on past the point where an unfinished OOBE logs it
         // off (about a minute after logon) and clears the auto-login settings, here and after a restart.
@@ -160,6 +167,11 @@ struct WindowsGuestTests {
         #expect(try session.run(["exec", "vm", "--gui", "--", "Write-Output", "it\u{2019}s curly"]).text.contains("it\u{2019}s curly"))
         #expect(try session.run(["exec", "vm", "--", "Get-Date", "-Format", "yyyy"]).text.count >= 4)
         #expect(try session.run(["exec", "vm", "--", "Get-Item", #"C:\nosuchfile"#]).status == 1)
+        // A command far past the 1024 characters the agent's own start allows on a command line (#62).
+        let long = String(repeating: "x", count: 5000)
+        for gui in [false, true] {
+            #expect(try powerShell("'\(long)'.Length", gui: gui).text.contains("5000"), "gui \(gui)")
+        }
         let binary = try powerShell("[Console]::OpenStandardOutput().Write([byte[]](0,1,13,10,255),0,5)")
         #expect(binary.data == Data([0, 1, 13, 10, 255]))
 

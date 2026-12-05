@@ -60,6 +60,8 @@ public enum AgentGuidance {
 
         ## Test inside the guest, never through the host
 
+        - Every guest is arm64 (aarch64), Windows and Linux included: build for it, and download \
+        arm64 or aarch64 installers and toolchains, never x64 or amd64.
         - Everything runs in the guest as the `hobo` user with passwordless sudo: \
         `exec` runs a command, `cp` copies files in and out, and `rm <vm>:<path>` removes them. To \
         put a rebuilt app or directory in place of an earlier copy, `cp --replace` removes what's \
@@ -104,9 +106,13 @@ public enum AgentGuidance {
         - On a Windows guest, `exec` runs a program or a PowerShell command as `hobo`, an elevated \
         administrator, in session 0, which has no desktop; `cp` takes guest paths like \
         `dev:C:/Users/hobo/file`. For a pipeline or anything else needing a shell, run \
-        `powershell.exe -Command '...'`. `exec --gui` runs it on the desktop: start apps with it \
-        (`Start-Process notepad`), and drive them with `hobo ui`, whose `--app` takes the exe name \
-        (`notepad`) and whose shortcuts use `ctrl`; `choose` takes a `C:\\` path. Shares are at `Z:\\<name>`.
+        `powershell.exe -Command '...'`. Each `exec` reads PATH afresh from the registry, so what an \
+        install (`winget install`) adds to PATH is there in the next `exec`, whatever the installer \
+        says about restarting your shell: don't rebuild `$env:Path` yourself, just run what uses it \
+        in a separate `exec` from the install. `exec --gui` runs a program on the desktop: start \
+        apps with it (`Start-Process notepad`), and drive them with `hobo ui`, whose `--app` takes \
+        the exe name (`notepad`) and whose shortcuts use `ctrl`; `choose` takes a `C:\\` path. \
+        Shares are at `Z:\\<name>`.
 
         ## Capacity
 

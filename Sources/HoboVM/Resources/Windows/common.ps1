@@ -1,5 +1,5 @@
 # What exec.ps1 needs. A command arrives as base64 of a JSON array of its arguments, which needs no
-# quoting on its way into PowerShell's command line.
+# PowerShell quoting.
 
 # Commands inherit this console, whose code page would otherwise turn their non-ASCII output into `?` or
 # worse on its way to the host. Only this session's console: the guest's locale stays what a real install's is.
@@ -12,9 +12,14 @@ function Read-Command([string]$Encoded) {
     return @($json | ConvertFrom-Json)
 }
 
-# What to report when a command was found but wouldn't start, which exits 126.
+# What to report when a command was found but wouldn't start, which exits 126. Windows' own words
+# for a command line that is too long don't say what the limit is.
 function Format-StartFailure([string]$Name, $Failure) {
-    return "${Name}: $($Failure.Exception.InnerException.Message)"
+    $inner = $Failure.Exception.InnerException
+    if ($inner.NativeErrorCode -eq 206) {
+        return "${Name}: the command is longer than the 32767 characters Windows allows on a command line"
+    }
+    return "${Name}: $($inner.Message)"
 }
 
 # Quotes one argument the way CommandLineToArgvW, and so nearly every Windows program, reads it:

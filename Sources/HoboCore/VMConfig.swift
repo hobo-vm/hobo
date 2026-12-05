@@ -15,7 +15,7 @@ public struct VMConfig: Codable, Equatable, Sendable {
     /// Fixed for the VM's life, so its DHCP lease (and `hobo ip`) is stable; a clone gets a new one.
     public var macAddress: String
     /// e.g. `27.2.0 (26B123)` for macOS, or `27.2 (24B8117)` for an iOS simulator; otherwise it
-    /// names the OS, e.g. `Ubuntu 26.04` or `Microsoft Windows 11 Pro (26300)`.
+    /// names the OS and that it is Arm, e.g. `Ubuntu 26.04 arm64` or `Windows 11 Pro on Arm (26300)`.
     public var guestOSVersion: String
     public var created: Date
     /// SHA-256 of the recipe file as built (copied verbatim to the bundle's `recipe.toml`).

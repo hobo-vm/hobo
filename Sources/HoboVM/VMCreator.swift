@@ -112,7 +112,8 @@ public struct VMCreator {
             version = try await withVM(bundle, machine: machine) { vm, guest in
                 log("Waiting for cloud-init to apply the guest conventions")
                 try await guest.check(CloudInit.waitCommand, what: "cloud-init")
-                let version = try await guest.output(#". /etc/os-release && echo "$NAME $VERSION_ID""#, what: "reading /etc/os-release")
+                // Virtualization runs only arm64 guests; saying so tells an agent to pick arm64 downloads.
+                let version = try await guest.output(#". /etc/os-release && echo "$NAME $VERSION_ID arm64""#, what: "reading /etc/os-release")
                 try await provisionAndShutDown(vm, shell: guest, recipe: recipe, cleanupScript: CloudInit.cleanupScript)
                 return version
             }
@@ -142,7 +143,7 @@ public struct VMCreator {
         defer { try? FileManager.default.removeItem(at: media) }
         try WindowsInstallMedia.create(
             at: media, iso: iso, packages: packages,
-            computerName: WindowsGuest.computerName(for: options.name), timeZone: WindowsInstallMedia.hostTimeZone()
+            computerName: WindowsGuest.computerName(for: options.name), timeZone: .current
         )
         bundle.installMedia = media
 
