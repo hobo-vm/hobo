@@ -462,7 +462,8 @@ final class SimulatorBackend: UIBackend {
 
     /// The size the app in front shows at, in its interface points: the portrait screen turned with it.
     static func interfaceSize(of device: SimulatorUIDevice) -> CGSize {
-        device.frontmostApp().flatMap { frame(of: $0) }?.size ?? device.portrait
+        // An app still launching can answer with an empty frame, which would leave no screen to aim at.
+        device.frontmostApp().flatMap { frame(of: $0) }.flatMap { $0.isEmpty ? nil : $0.size } ?? device.portrait
     }
 
     static func frame(of element: NSObject) -> CGRect? {
