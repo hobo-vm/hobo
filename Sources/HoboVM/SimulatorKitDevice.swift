@@ -56,16 +56,17 @@ final class SimulatorKitDevice {
         self.device = device
 
         let type = try Self.call(device, "deviceType")
-        let size = try Self.size(type, "mainScreenSize")
+        // CoreSimulator gives the screen's size in pixels.
+        let pixels = try Self.size(type, "mainScreenSize")
         let scale = try Self.float(type, "mainScreenScale")
+        guard scale > 0 else { throw SimulatorKitError.call("mainScreenScale", "it gave \(scale)") }
         deviceType = DeviceType(
-            screenSize: size, scale: Double(scale),
+            screenSize: CGSize(width: pixels.width / Double(scale), height: pixels.height / Double(scale)), scale: Double(scale),
             chromeIdentifier: type.responds(to: NSSelectorFromString("chromeIdentifier")) ? (try? Self.call(type, "chromeIdentifier")) as? String : nil
         )
 
         // The device's main display is the port whose surface is the main screen's size; the
         // others are external displays and CarPlay, which have none until something uses them.
-        let pixels = CGSize(width: size.width * Double(scale), height: size.height * Double(scale))
         let renderable = NSProtocolFromString("SimDisplayIOSurfaceRenderable")
         var found: NSObject?
         for port in (try Self.call(try Self.call(device, "io"), "ioPorts") as? [NSObject]) ?? [] {
