@@ -152,9 +152,9 @@ import Testing
         #expect(WindowsInstallMedia.windowsName(ofTimeZone: identifier) == expected)
     }
 
-    /// The moments of `timeZoneFile`'s lines, by their offset.
-    private func offsets(inTimeZoneFileOf identifier: String, from now: Date) -> [Int: [Date]] {
-        let lines = WindowsInstallMedia.timeZoneFile(for: TimeZone(identifier: identifier)!, from: now).split(separator: "\n").dropFirst()
+    /// The moments of a time zone file's lines, by their offset.
+    private func offsets(in file: String) -> [Int: [Date]] {
+        let lines = file.split(separator: "\n").dropFirst()
         return Dictionary(grouping: lines.map { $0.split(separator: " ").map { Int($0)! } }, by: { $0[1] })
             .mapValues { $0.map { Date(timeIntervalSince1970: TimeInterval($0[0])) } }
     }
@@ -165,7 +165,7 @@ import Testing
         let file = WindowsInstallMedia.timeZoneFile(for: TimeZone(identifier: "America/Los_Angeles")!, from: now)
         #expect(file.hasPrefix("Pacific Standard Time\n"))
         #expect(file.hasSuffix("\n"))
-        let offsets = offsets(inTimeZoneFileOf: "America/Los_Angeles", from: now)
+        let offsets = offsets(in: file)
         #expect(Set(offsets.keys) == [-8 * 3600, -7 * 3600])
         let summer = try #require(offsets[-7 * 3600])
         // 10:00 UTC on 14 March and 09:00 UTC on 7 November, and the second before the second change.
@@ -182,6 +182,7 @@ import Testing
     }
 
     @Test func aZoneWhoseClocksDontChangeHasOneOffset() {
-        #expect(Set(offsets(inTimeZoneFileOf: "Asia/Tokyo", from: Date()).keys) == [9 * 3600])
+        let file = WindowsInstallMedia.timeZoneFile(for: TimeZone(identifier: "Asia/Tokyo")!)
+        #expect(Set(offsets(in: file).keys) == [9 * 3600])
     }
 }
