@@ -26,7 +26,7 @@ const stubLogPath = `C:\ProgramData\Hobo\hobo-agent.log`
 const windowsPassword = "hobo"
 
 // The longest command line CreateProcessWithTokenW takes (CreateProcessAsUser takes 32767).
-const maxCommandLine = 1024
+const maxCommandLineWithToken = 1024
 
 var (
 	advapi32                    = syscall.NewLazyDLL("advapi32.dll")
@@ -120,21 +120,17 @@ func start(spec commandSpec) (process, error) {
 		commandLine = strings.Join(words, " ")
 	} else {
 		// The line itself goes in a file, since CreateProcessWithTokenW takes a command line of at
-		// most 1024 characters and an environment of little more than 32767. PowerShell removes it
-		// before running it, and the output's encoding is as exec.ps1 sets it, for output that isn't ASCII.
+		// most 1024 characters and an environment of little more than 32767.
 		if lineFile, err = writeLineFile(home, spec.line); err != nil {
 			return nil, err
 		}
-		quoted := "'" + strings.ReplaceAll(lineFile, "'", "''") + "'"
-		commandLine = `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -c "` +
-			`[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false); ` +
-			`$hoboLine = [IO.File]::ReadAllText(` + quoted + `); Remove-Item -LiteralPath ` + quoted + `; Invoke-Expression $hoboLine"`
+		commandLine = powerShellRunningFile(lineFile)
 	}
-	// Until the process has it: removed then if PowerShell never got to it.
 	proc := &windowsProcess{lineFile: lineFile}
-	ok := false
+	// If start fails, no PowerShell will remove the line's file.
+	started := false
 	defer func() {
-		if !ok {
+		if !started {
 			proc.removeLineFile()
 		}
 	}()
@@ -142,8 +138,9 @@ func start(spec commandSpec) (process, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !spec.desktop && len(commandLineUTF16)-1 > maxCommandLine {
-		return nil, fmt.Errorf("starting %s: its command line is longer than the %d characters Windows allows", commandLine, maxCommandLine)
+	commandLineLength := len(commandLineUTF16) - 1 // less its terminating NUL
+	if !spec.desktop && commandLineLength > maxCommandLineWithToken {
+		return nil, fmt.Errorf("starting %s: its command line is longer than the %d characters Windows allows", commandLine, maxCommandLineWithToken)
 	}
 
 	var childEnds []syscall.Handle
@@ -235,8 +232,19 @@ func start(spec commandSpec) (process, error) {
 	for i, read := range proc.reads {
 		proc.output.add(read, outputs[i])
 	}
-	ok = true
+	started = true
 	return proc, nil
+}
+
+// powerShellRunningFile is the command line of a PowerShell that removes the file at path and then
+// runs the line it held, with its output in UTF-8 as exec.ps1 sets it, for output that isn't ASCII.
+func powerShellRunningFile(path string) string {
+	quoted := "'" + strings.ReplaceAll(path, "'", "''") + "'"
+	return `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -c "` +
+		`[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false); ` +
+		`$hoboLine = [IO.File]::ReadAllText(` + quoted + `); ` +
+		`Remove-Item -LiteralPath ` + quoted + `; ` +
+		`Invoke-Expression $hoboLine"`
 }
 
 // writeLineFile puts line in a new file in the Temp directory of the user's profile, which only
