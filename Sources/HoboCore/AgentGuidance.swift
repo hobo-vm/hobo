@@ -60,6 +60,8 @@ public enum AgentGuidance {
 
         ## Test inside the guest, never through the host
 
+        - Every guest is Apple silicon's architecture, arm64 (aarch64), Windows and Linux included: \
+        build for it, and download arm64 or aarch64 installers and toolchains, never x64 or amd64.
         - Everything runs in the guest as the `hobo` user with passwordless sudo: \
         `exec` runs a command, `cp` copies files in and out, and `rm <vm>:<path>` removes them. To \
         put a rebuilt app or directory in place of an earlier copy, `cp --replace` removes what's \
