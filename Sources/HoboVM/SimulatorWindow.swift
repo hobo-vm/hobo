@@ -17,6 +17,8 @@ final class SimulatorWindow: NSObject, NSWindowDelegate {
     var onShutDown: (() -> Void)?
     /// Whether the window is showing, as opposed to hidden by Keep Running.
     private(set) var isShown = false
+    /// The strip at the top of the window that the title and its buttons sit on.
+    private let titleBarHeight: CGFloat
 
     /// The window for the booted device `device`. Throws if its frame can't be drawn.
     init(device: SimulatorKitDevice, name: String, chromeDirectory: URL = SimulatorChrome.directory) throws {
@@ -58,9 +60,6 @@ final class SimulatorWindow: NSObject, NSWindowDelegate {
         window.center()
     }
 
-    /// The strip at the top of the window that the title and its buttons sit on.
-    private let titleBarHeight: CGFloat
-
     /// The window's content size for a device drawn `width` points wide.
     private func windowSize(forDeviceWidth width: CGFloat) -> NSSize {
         let size = deviceView.layout.size
@@ -77,10 +76,12 @@ final class SimulatorWindow: NSObject, NSWindowDelegate {
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
         let content = sender.contentRect(forFrameRect: NSRect(origin: .zero, size: frameSize)).size
         let size = deviceView.layout.size
-        // Whichever way the drag went further decides the size.
-        let byWidth = content.width
-        let byHeight = (content.height - titleBarHeight) * size.width / size.height
-        let width = max(sender.contentMinSize.width, abs(byWidth - sender.contentLayoutRect.width) >= abs(byHeight - sender.contentLayoutRect.width) ? byWidth : byHeight)
+        // Each edge of the drag proposes a device width; whichever moved further from the current one wins.
+        let current = sender.contentLayoutRect.width
+        let fromWidth = content.width
+        let fromHeight = (content.height - titleBarHeight) * size.width / size.height
+        let proposed = abs(fromWidth - current) >= abs(fromHeight - current) ? fromWidth : fromHeight
+        let width = max(sender.contentMinSize.width, proposed)
         return sender.frameRect(forContentRect: NSRect(origin: .zero, size: windowSize(forDeviceWidth: width))).size
     }
 
