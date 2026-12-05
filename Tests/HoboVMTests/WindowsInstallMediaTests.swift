@@ -143,7 +143,7 @@ import Testing
     }
 
     @Test(arguments: [
-        ("America/Vancouver", "Pacific Standard Time"),
+        ("America/Los_Angeles", "Pacific Standard Time"),
         ("Asia/Tokyo", "Tokyo Standard Time"),
         ("Not/AZone", "UTC"),
     ])
