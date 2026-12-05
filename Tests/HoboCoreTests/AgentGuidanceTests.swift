@@ -16,6 +16,7 @@ struct AgentGuidanceTests {
     @Test func coversTheDesignedRules() {
         for phrase in ["start <vm> --ephemeral", "exec --gui", "[gui_testing]", "at most 2 running macOS guests",
                        "never drive the VM's window from the host", "cp --replace", "rm <vm>:<path>",
+                       "reads PATH afresh from the registry",
                        "arm64 (aarch64), Windows and Linux included"] {
             #expect(AgentGuidance.rules.localizedCaseInsensitiveContains(phrase), "\(phrase)")
         }
