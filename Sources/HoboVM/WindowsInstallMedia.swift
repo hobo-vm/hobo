@@ -226,11 +226,11 @@ public enum WindowsInstallMedia {
             after = change
         }
         let lines = moments.sorted().map { "\(Int($0.timeIntervalSince1970)) \(zone.secondsFromGMT(for: $0))" }
-        return ([hostTimeZone(identifier: zone.identifier)] + lines).joined(separator: "\n") + "\n"
+        return ([windowsName(ofTimeZone: zone.identifier)] + lines).joined(separator: "\n") + "\n"
     }
 
-    /// The Windows name of a Mac time zone.
-    static func hostTimeZone(identifier: String = TimeZone.current.identifier) -> String {
+    /// The Windows name of the macOS time zone `identifier`.
+    static func windowsName(ofTimeZone identifier: String) -> String {
         var name = [UInt16](repeating: 0, count: 128)
         let id = Array(identifier.utf16)
         var status: Int32 = 0

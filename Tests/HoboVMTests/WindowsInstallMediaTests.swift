@@ -148,8 +148,8 @@ import Testing
         ("Asia/Tokyo", "Tokyo Standard Time"),
         ("Not/AZone", "UTC"),
     ])
-    func aHostTimeZoneGetsItsWindowsName(_ identifier: String, _ expected: String) {
-        #expect(WindowsInstallMedia.hostTimeZone(identifier: identifier) == expected)
+    func aTimeZoneGetsItsWindowsName(_ identifier: String, _ expected: String) {
+        #expect(WindowsInstallMedia.windowsName(ofTimeZone: identifier) == expected)
     }
 
     /// The moments of `timeZoneFile`'s lines, by their offset.
