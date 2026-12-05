@@ -199,13 +199,13 @@ public final class SimulatorRunner {
         case .snapshot: return refusal(.snapshots)
         case .view: return refusal(.window)
         case .ui(let arguments):
-            let ui: SimulatorUIDevice
+            let ui: SimulatorUIDevice?
             do {
-                guard let made = try madeUIDevice() else { return await whileRunning(reply: reply) { _, _, _ in 1 } }
-                ui = made
+                ui = try runningUIDevice()
             } catch {
                 return .error(String(describing: error))
             }
+            guard let ui else { return notRunning }
             let refs = store.job(for: bundleName ?? name).uiState
             return await whileRunning(reply: reply) { _, _, onOutput in
                 await SimulatorUI.run(arguments, device: ui, refs: refs, onOutput: onOutput)
@@ -216,9 +216,8 @@ public final class SimulatorRunner {
         }
     }
 
-    /// `hobo ui`'s handle on the running device, made the first time; nil while it isn't running,
-    /// which `whileRunning` then reports.
-    private func madeUIDevice() throws -> SimulatorUIDevice? {
+    /// `hobo ui`'s handle on the running device, made the first time; nil while it isn't running.
+    private func runningUIDevice() throws -> SimulatorUIDevice? {
         if let uiDevice { return uiDevice }
         guard status.state == .running, let device, let deviceSet else { return nil }
         let made = try SimulatorUIDevice(udid: device.udid, deviceSet: deviceSet)
@@ -231,6 +230,11 @@ public final class SimulatorRunner {
         .error(String(describing: GuestKindError.notForSimulator(feature, name: name)))
     }
 
+    /// The answer to a command that needs the simulator running, while it isn't.
+    private var notRunning: ControlResponse {
+        .error("\(name) is \(status.state.rawValue)\(status.detail.map { " (\($0))" } ?? "")")
+    }
+
     /// Runs a streaming request against the simulator once it is running, sending its output to
     /// the client and ending with its exit status. A client that hangs up cancels it. A `simctl`
     /// failure is the request's own: its message goes to the client's stderr, with status 1.
@@ -238,9 +242,7 @@ public final class SimulatorRunner {
         reply: ControlReply,
         _ body: @escaping @Sendable (SimulatorDevice, URL, @escaping @Sendable (GuestStream, Data) -> Void) async throws -> Int32
     ) async -> ControlResponse {
-        guard status.state == .running, let device, let deviceSet else {
-            return .error("\(name) is \(status.state.rawValue)\(status.detail.map { " (\($0))" } ?? "")")
-        }
+        guard status.state == .running, let device, let deviceSet else { return notRunning }
         let onOutput: @Sendable (GuestStream, Data) -> Void = { stream, data in
             // Split so no message nears the control protocol's size limit once base64-encoded.
             for start in stride(from: data.startIndex, to: data.endIndex, by: VMRunner.outputChunkBytes) {
