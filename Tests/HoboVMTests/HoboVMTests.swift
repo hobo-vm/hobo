@@ -314,7 +314,7 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         let bundle = vms.appending(path: "litest.hobovm")
         let config = try VMConfig.load(from: bundle.appending(path: "config.json"))
         #expect(config.os == .linux)
-        #expect(config.guestOSVersion.hasPrefix("Ubuntu "))
+        #expect(config.guestOSVersion.hasPrefix("Ubuntu ") && config.guestOSVersion.hasSuffix(" arm64"), "\(config.guestOSVersion)")
         #expect(config.disk == 32 << 30 && config.memory == 4 << 30)
         #expect(!FileManager.default.fileExists(atPath: bundle.appending(path: "cidata.iso").path), "the seed is only for create")
         #expect(try output(hobo, ["list"], environment: env).contains(/litest\s+stopped\s+Ubuntu\s/))
