@@ -336,14 +336,18 @@ struct Validate: OutputCommand {
         case .windows: "Windows"
         case .iOS: "iOS simulator"
         }
-        var settings = [
-            os,
-            "\(recipe.cpus) CPUs", "\(recipe.memory) memory", "\(recipe.disk) disk",
-            "\(recipe.provisioners.count) provision step(s)",
-        ]
-        // A simulator has only its source. Whether Xcode has the runtime is this Mac's to say, at
-        // create, not the recipe's.
-        if case .simulator(let runtime, let device) = recipe.source { settings = [os, runtime, device] }
+        var settings: [String]
+        if case .simulator(let runtime, let device) = recipe.source {
+            // A simulator has only its source. Whether Xcode has the runtime is this Mac's to say,
+            // at create, not the recipe's.
+            settings = [os, runtime, device]
+        } else {
+            settings = [
+                os,
+                "\(recipe.cpus) CPUs", "\(recipe.memory) memory", "\(recipe.disk) disk",
+                "\(recipe.provisioners.count) provision step(s)",
+            ]
+        }
         if recipe.guiTesting != nil { settings.append("GUI testing") }
         if !recipe.security.sip { settings.append("SIP off") }
         if !recipe.security.amfi { settings.append("AMFI off") }
