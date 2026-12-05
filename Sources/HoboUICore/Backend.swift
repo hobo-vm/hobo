@@ -73,6 +73,27 @@ public protocol UIBackend {
     func key(_ spec: KeySpec)
     func type(_ text: String)
     func pause(_ seconds: Double)
+
+    // A touch screen's (an iOS simulator's): `UIDriver` asks for these there alone, and the
+    // other backends take the defaults below.
+
+    /// A touch at `point` held for `seconds`: a long press.
+    func touch(at point: CGPoint, hold seconds: Double)
+    func rotate(to orientation: HoboUI.Orientation) throws
+    /// Shows the on-screen keyboard while a text field has focus, or hides it.
+    func showKeyboard(_ shown: Bool) throws
+    /// Whether `type` sends `character` as key presses; `UIDriver` pastes text with one it can't.
+    func canType(_ character: Character) -> Bool
+    /// Puts `text` in at the cursor through the pasteboard, which is left holding what it had.
+    func paste(_ text: String) throws
+}
+
+extension UIBackend {
+    public func touch(at point: CGPoint, hold seconds: Double) { click(at: point, right: false, count: 1, modifiers: []) }
+    public func rotate(to orientation: HoboUI.Orientation) throws { throw UIError.failed("only an iOS simulator turns") }
+    public func showKeyboard(_ shown: Bool) throws { throw UIError.failed("only an iOS simulator has an on-screen keyboard") }
+    public func canType(_ character: Character) -> Bool { true }
+    public func paste(_ text: String) throws { throw UIError.failed("type sends any text as key events here") }
 }
 
 /// An app `--app` can name.

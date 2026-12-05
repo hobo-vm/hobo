@@ -129,7 +129,10 @@ public enum AgentGuidance {
         `exec` runs one of the runtime's own tools with no shell around it (`exec <sim> -- defaults write …`), \
         `app install <sim> <path.app>` and `app launch <sim> <bundle-id> --env KEY=value` put an app in it and \
         start it (`--wait` passes its output on until it exits), and `screenshot` captures its screen. \
-        It shares this Mac's network, so its apps reach a server here on 127.0.0.1. `ui`, `cp`, `rm`, `ssh`, \
-        `ip`, `view`, `suspend` and `snapshot` refuse a simulator, and Simulator.app is never opened: don't open it.
+        It shares this Mac's network, so its apps reach a server here on 127.0.0.1. `ui` drives the app in front \
+        (`hobo app launch` brings one there): `click` taps, `click --hold 1.5` long-presses, `drag` swipes, \
+        `rotate landscape-left` turns it and `keyboard show` brings up the on-screen keyboard; `hover`, `menu` and \
+        `choose` have no touch counterpart. `cp`, `rm`, `ssh`, `ip`, `view`, `suspend` and `snapshot` refuse a \
+        simulator, and Simulator.app is never opened: don't open it.
         """
 }

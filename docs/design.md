@@ -1157,10 +1157,32 @@ global VMs on 2026-11-01.
       as for any guest.
     - **Refused:** `ssh`, `ip` (the simulator shares the host's network, so 127.0.0.1 is the
       host), `cp`, `rm`, `view` and `start --gui`, `start --cold`, `suspend`, `discard`, `snapshot`,
-      `provision`, shares, and `set` but for `--keep`. `hobo ui`, with `screenshot --app` and
-      `--ref`, is #61: a simulator has no place for hobo's agent, so the tree and input need a
-      mechanism of their own (an XCUITest runner, CoreSimulator's private frameworks, or idb),
-      chosen there after a feasibility test.
+      `provision`, shares, and `set` but for `--keep`.
+    - **`hobo ui`** (#61, decided 2026-12-05) runs `UIDriver` in the simulator's own process, over
+      the private frameworks Xcode drives a simulator with, loaded with `dlopen` and called through
+      the Objective-C runtime: `AccessibilityPlatformTranslation`'s `AXPTranslator`, fed by
+      `SimDevice`'s accessibility requests, for the tree (macOS AX roles, so `UIPlatform.iOS`
+      shares macOS's role names), and SimulatorKit's HID client for touches and keys, with the
+      touch and rotation messages laid out as idb does. Nothing goes in the simulator, no app is
+      launched, and nothing takes the foreground. Three spikes (`spikes/sim-private`, `spikes/idb`,
+      `spikes/xcuitest-runner`) all worked headless; the XCUITest runner was 6× slower, can't show
+      or hide the on-screen keyboard and takes the foreground as it starts, and idb is a 115 MB
+      download whose taps lag. The cost: none of it is API, so an Xcode update can break it, and
+      the integration test exercises every part.
+      - The existing verbs: `click` is a tap and `click --hold` a long press, `drag` a swipe,
+        `scroll` a swipe the other way (down shows what is below, as on a Mac). New: `rotate` and
+        `keyboard show|hide` (the latter connects or disconnects a hardware keyboard, as
+        Simulator.app's menu does). `hover`, `menu`, `choose`, `--right`, `--double`, `--mods` on
+        a touch and `fn` refuse with the reason. Only the app in front can be driven, so `--app`
+        names it or fails pointing at `hobo app launch`, and `wait --app` waits for it in front.
+      - Points stay in the screenshot's pixels; touches go in portrait device points, mapped by
+        the orientation hobo turned the device to (each start begins in portrait), while frames
+        and screenshots follow the interface. A portrait-only app stays portrait on a turned device.
+      - `type` sends US-keyboard HID keys, with Option and its dead keys for accents (é is
+        Option-e then e), as a Mac's keyboard does. Text with any character no key makes (CJK,
+        emoji) goes whole through the simulator's pasteboard and Cmd-V, the pasteboard put back
+        after, and the message says so: a paste in the middle of a word gets iOS's smart spaces
+        either side ("Caf é"), so it is never split into runs. No Allow Paste prompt appeared.
 
 ### Engineering
 

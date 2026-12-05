@@ -142,8 +142,6 @@ import Testing
         let copy = GuestCopy(direction: .toGuest, sources: ["/a"], destination: "/tmp/")
         await #expect(throws: refusal(.ip)) { try await offPool { try channel.ipAddress("iphone") } }
         await #expect(throws: refusal(.guiExec)) { try await offPool { try channel.exec("iphone", command: ["true"], gui: true) { _, _ in } } }
-        await #expect(throws: refusal(.ui)) { try await offPool { try channel.ui("iphone", arguments: ["snapshot"]) { _, _ in } } }
-        await #expect(throws: refusal(.screenshotSubject)) { try await offPool { try channel.screenshotCrop("iphone", around: .app("Notes")) } }
         await #expect(throws: refusal(.copy)) { try await offPool { try channel.copy("iphone", copy) { _, _ in } } }
         await #expect(throws: refusal(.remove)) { try await offPool { try channel.remove("iphone", GuestRemove(paths: ["/a"])) { _, _ in } } }
         await #expect(throws: refusal(.provision)) { try await offPool { try channel.provision("iphone", recipeFile: URL(filePath: "/r.toml")) { _, _ in } } }
@@ -164,6 +162,23 @@ import Testing
         let status = try await offPool { try channel.exec("iphone", command: ["defaults", "read", "x"]) { _, data in output.withLock { $0 += data } } }
         #expect(status == 3 && output.withLock { $0 } == Data("hello\n".utf8))
         #expect(requests.withLock { $0 } == [.exec(command: ["defaults", "read", "x"], gui: false)])
+    }
+
+    /// `hobo ui` goes to the simulator's process as it is, which runs the driver itself (#61).
+    @Test func uiGoesToTheSimulatorsProcess() async throws {
+        defer { cleanUp() }
+        let channel = channel
+        let requests = Mutex<[ControlRequest]>([])
+        let server = try serve { request, reply in
+            requests.withLock { $0.append(request) }
+            try? reply.send(.output(.stdout, Data("tapped 10,20\n".utf8)))
+            return .exited(0)
+        }
+        defer { server.close() }
+        let output = Mutex(Data())
+        let status = try await offPool { try channel.ui("iphone", arguments: ["click", "10,20"]) { _, data in output.withLock { $0 += data } } }
+        #expect(status == 0 && output.withLock { $0 } == Data("tapped 10,20\n".utf8))
+        #expect(requests.withLock { $0 } == [.ui(arguments: ["click", "10,20"])])
     }
 
     /// A VM's screen is captured by a command in the guest; a simulator's by its own process.

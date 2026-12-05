@@ -51,17 +51,26 @@ enum GuestUI {
         _ command: any ParsableCommand, json: Bool, session: AgentSession, refs: URL,
         onOutput: @Sendable (GuestStream, Data) -> Void
     ) -> Int32 {
+        defer { _ = try? session.close() }
+        return drive(command, json: json, refs: refs, onOutput: onOutput) { try RemoteBackend(transport: session) }
+    }
+
+    /// Runs `command` through `UIDriver` over the backend `makeBackend` gives, printing its outcome
+    /// or failure as `hobo-ui` would, and gives the exit status: for the guests whose driver runs in
+    /// their own process, a Linux or Windows VM's and a simulator's (`SimulatorUI`).
+    static func drive<Backend: UIBackend>(
+        _ command: any ParsableCommand, json: Bool, refs: URL, onOutput: (GuestStream, Data) -> Void,
+        backend makeBackend: () throws -> Backend
+    ) -> Int32 {
         func emit(_ output: (stdout: String, stderr: String)) {
             if !output.stdout.isEmpty { onOutput(.stdout, Data((output.stdout + "\n").utf8)) }
             if !output.stderr.isEmpty { onOutput(.stderr, Data((output.stderr + "\n").utf8)) }
         }
         do {
-            let outcome = try UIDriver(backend: try RemoteBackend(transport: session), store: RefStore(directory: refs)).run(command)
-            _ = try? session.close()
+            let outcome = try UIDriver(backend: try makeBackend(), store: RefStore(directory: refs)).run(command)
             emit(UIOutput.success(outcome, json: json))
             return 0
         } catch {
-            _ = try? session.close()
             emit(UIOutput.failure(error, json: json, program: "hobo ui"))
             return 1
         }

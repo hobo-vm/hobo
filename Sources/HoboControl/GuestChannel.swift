@@ -69,7 +69,6 @@ public struct GuestChannel: Sendable {
     private func uiUnrecorded(_ name: String, arguments: [String], onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
         let (vm, _) = try runningJob(name)
         let config = try VMConfig.load(from: vm.bundle.appending(path: VMStore.configFile))
-        try config.requireVM(for: .ui, name: vm.name)
         if let major = config.macOSMajor, major < Conventions.uiToolMinimumMajor {
             throw GuestChannelError.uiNeedsNewerGuest(vm.name, config.osDescription)
         }
@@ -109,7 +108,6 @@ public struct GuestChannel: Sendable {
 
     /// Where `subject` is on the guest's screen, asked of `hobo ui` there, for `cropped(to:)`.
     public func screenshotCrop(_ name: String, around subject: ScreenshotSubject) throws -> ScreenshotCrop {
-        try store.find(name).requireVM(for: .screenshotSubject)
         var answer = Data()
         var errors = Data()
         // hobo ui prints a failure as JSON too, so its exit status says nothing more.

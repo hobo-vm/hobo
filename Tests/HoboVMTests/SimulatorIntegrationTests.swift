@@ -62,6 +62,83 @@ struct SimulatorIntegrationTests {
         return pgrep.terminationStatus == 0
     }
 
+    /// `hobo ui` on the running simulator `sim` (#61), through the apps every simulator has, each
+    /// part of the private frameworks it rests on: the tree, taps, typing (as keys, accents by
+    /// Option's dead keys, and pasted), keys, a scroll, the on-screen keyboard, turning, a long press,
+    /// and screenshots of an app and an element.
+    private func driveTheUI(_ session: WindowsSession, work: URL) throws {
+        func ui(_ arguments: String...) throws -> String {
+            let result = try session.run(["ui", "sim"] + arguments)
+            try #require(result.status == 0, "hobo ui \(arguments.joined(separator: " ")): \(result.text)")
+            return result.text
+        }
+        func generalY() throws -> Int {
+            let line = try #require(try ui("snapshot").split(separator: "\n").first { $0.contains("#com.apple.settings.general ") })
+            return Int(try #require(line.firstMatch(of: #/\((-?\d+),(-?\d+) /#)?.2))!
+        }
+
+        #expect(try session.run(["app", "launch", "sim", "com.apple.Preferences"]).status == 0)
+        _ = try ui("wait", "--app", "com.apple.Preferences")
+        let snapshot = try ui("snapshot")
+        #expect(snapshot.hasPrefix("app Settings (com.apple.Preferences) pid") && snapshot.contains("scale 3"), "\(snapshot)")
+        #expect(snapshot.contains(/button "General" \[e\d+\] #com.apple.settings.general/), "\(snapshot)")
+
+        // A tap, by text; back by the button the app shows.
+        #expect(try ui("click", "--text", "General").hasPrefix("tapped button \"General\""))
+        _ = try ui("wait", "--text", "About")
+        _ = try ui("click", "--role", "button", "--text", "Settings")
+        _ = try ui("wait", "--text", "General", "--role", "button")
+
+        // Typing: keys, accents as Option's dead keys, and what has no keys pasted whole.
+        let field = String(try #require(try ui("snapshot", "--role", "searchbox").firstMatch(of: /\[(e\d+)\]/)?.1))
+        let typed = try ui("type", "--into", field, "Café Zürich")
+        #expect(typed.hasPrefix("typed 11 characters into searchbox") && !typed.contains("pasting"), "\(typed)")
+        #expect(try ui("snapshot", "--role", "searchbox").contains("= \"Café Zürich\""))
+        #expect(try ui("type", "--replace", "東京 Tokyo").contains("by pasting it, as \"東\", \"京\" have no keys"))
+        #expect(try ui("snapshot", "--role", "searchbox").contains("= \"東京 Tokyo\""))
+        #expect(try ui("key", "cmd+a").contains("with the focus on searchbox"))
+        _ = try ui("key", "delete")
+        #expect(!(try ui("snapshot", "--role", "searchbox").contains("Tokyo")))
+        #expect(try ui("keyboard", "show").contains("now shows"))
+        #expect(try ui("keyboard", "hide").contains("hidden"))
+        _ = try ui("key", "escape")
+        _ = try ui("click", "--role", "button", "--text", "close")
+
+        // A scroll moves the list the way a Mac's does: down shows what's below.
+        _ = try ui("wait", "--text", "General", "--role", "button")
+        let before = try generalY()
+        _ = try ui("scroll", "600,2000", "down", "4")
+        Thread.sleep(forTimeInterval: 1)
+        #expect(try generalY() < before - 200, "the list moved up")
+
+        // Screenshots of the app, and of one element by its ref.
+        let row = String(try #require(try ui("snapshot").firstMatch(of: /button "Accessibility" \[(e\d+)\]/)?.1))
+        let element = work.appending(path: "element.png")
+        #expect(try session.run(["screenshot", "sim", "--ref", row, "-o", element.path]).status == 0)
+        let whole = work.appending(path: "app.png")
+        #expect(try session.run(["screenshot", "sim", "--app", "Settings", "-o", whole.path]).status == 0)
+        #expect(try Data(contentsOf: element).count < (try Data(contentsOf: whole)).count)
+
+        // Turned, Safari shows landscape frames, and a tap lands where they say, both ways round.
+        #expect(try session.run(["app", "launch", "sim", "com.apple.mobilesafari"]).status == 0)
+        _ = try ui("wait", "--text", "Tabs", "--role", "button")
+        for orientation in ["landscape-right", "landscape-left"] {
+            #expect(try ui("rotate", orientation) == "turned to \(orientation)\n")
+            _ = try ui("click", "--role", "button", "--text", "Tabs")
+            _ = try ui("wait", "--role", "tab", "--text", "Start Page")
+            _ = try ui("click", "--role", "tab", "--text", "Start Page")
+            _ = try ui("wait", "--text", "Tabs", "--role", "button")
+        }
+        _ = try ui("rotate", "portrait")
+
+        // A long press on the home screen opens an app's menu.
+        for app in ["com.apple.mobilesafari", "com.apple.Preferences"] { _ = try session.run(["app", "terminate", "sim", app]) }
+        _ = try ui("wait", "--text", "Photos", "--role", "button")
+        #expect(try ui("click", "--hold", "1.5", "--role", "button", "--text", "Photos").hasPrefix("long-pressed button \"Photos\""))
+        _ = try ui("wait", "--text", "Small widget")
+        _ = try ui("key", "escape")
+    }
+
     @Test(.timeLimit(.minutes(20)))
     func iOSSimulator() throws {
         let hobo = try #require(environment["HOBO_BIN"], "run via make integration-test")
@@ -145,10 +222,12 @@ struct SimulatorIntegrationTests {
         let waited = try session.run(["app", "launch", "sim", "app.hobo.probe", "--wait", "--env", "GREETING=again"])
         #expect(waited.status == 0 && waited.text == "probe: GREETING=again args=[]\n", "\(waited.text)")
 
+        try driveTheUI(session, work: work)
+
         // What a simulator has no counterpart for refuses it, running as stopped.
         for refused in [
             ["ssh", "sim"], ["ip", "sim"], ["suspend", "sim"], ["view", "sim"], ["cp", "Hobo.toml", "sim:/tmp/"], ["rm", "sim:/tmp/x"],
-            ["ui", "snapshot", "sim"], ["screenshot", "sim", "--app", "Probe"], ["snapshot", "save", "sim", "a"], ["set", "sim", "--cpus", "2"],
+            ["ui", "sim", "hover", "10,10"], ["ui", "sim", "menu", "File"], ["snapshot", "save", "sim", "a"], ["set", "sim", "--cpus", "2"],
             ["exec", "sim", "--gui", "--", "true"], ["provision", "sim"],
         ] {
             #expect(try session.run(refused).status != 0, "\(refused)")

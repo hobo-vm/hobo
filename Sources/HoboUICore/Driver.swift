@@ -19,6 +19,19 @@ public struct UIDriver<Backend: UIBackend> {
 
     var scale: PixelScale { backend.scale }
 
+    /// Whether the guest is an iOS simulator: a touch screen, with no pointer and no menu bar.
+    var touchScreen: Bool { backend.platform == .iOS }
+
+    /// Fails for what a touch screen has no counterpart for.
+    func refuseOnTouchScreen(_ what: String, _ why: String) throws {
+        if touchScreen { throw UIError.failed("\(what) isn't available on an iOS simulator: \(why)") }
+    }
+
+    /// Fails for what only a touch screen has.
+    func requireTouchScreen(_ what: String) throws {
+        if !touchScreen { throw UIError.failed("\(what) is for iOS simulators") }
+    }
+
     public func run(_ command: any ParsableCommand) throws -> Outcome {
         try backend.checkAccess()
         switch command {
@@ -33,6 +46,8 @@ public struct UIDriver<Backend: UIBackend> {
         case let c as HoboUI.Menu: return try menu(c)
         case let c as HoboUI.Choose: return try choose(c)
         case let c as HoboUI.Wait: return try wait(c)
+        case let c as HoboUI.Rotate: return try rotate(c)
+        case let c as HoboUI.Keyboard: return try keyboard(c)
         default: throw UIError.failed("no such command")
         }
     }
@@ -46,7 +61,13 @@ public struct UIDriver<Backend: UIBackend> {
     }
 
     func app(_ spec: String?) throws -> App {
-        let running = try RunningApp.find(spec, in: backend.apps(), frontmost: backend.frontmostApp())
+        let running: RunningApp
+        do {
+            running = try RunningApp.find(spec, in: backend.apps(), frontmost: backend.frontmostApp())
+        } catch UIError.noApp(let spec) where touchScreen {
+            // An app behind the one in front draws nothing, so accessibility has nothing of it.
+            throw UIError.failed("\(spec) isn't the app in front, and only that one can be driven on an iOS simulator; hobo app launch brings it forward")
+        }
         return App(running: running, root: try backend.root(of: running))
     }
 
@@ -348,11 +369,21 @@ public struct UIDriver<Backend: UIBackend> {
             let now = after(element, ref: ref, before: node)
             return Outcome(text: "pressed \(AppSnapshot.line(now))", element: now)
         }
+        if c.right { try refuseOnTouchScreen("click --right", "a touch screen has no right button; --hold is a long press") }
+        if c.double { try refuseOnTouchScreen("click --double", "give two clicks") }
+        if c.mods != nil { try refuseOnTouchScreen("click --mods", "a touch takes no modifier keys") }
+        if c.hold != nil { try requireTouchScreen("click --hold") }
         let aim = try aim(target, app: c.target.app)
         let modifiers = try c.mods.map(Modifier.parseList) ?? []
+        if let hold = c.hold {
+            backend.touch(at: aim.point, hold: hold)
+            let (what, node) = outcomeTarget(aim)
+            return Outcome(text: "long-pressed \(what) for \(hold.formatted()) s", element: node)
+        }
         let menu = backend.openMenu(notAt: aim.point)
         backend.click(at: aim.point, right: c.right, count: c.double ? 2 : 1, modifiers: modifiers)
         let (what, node) = outcomeTarget(aim)
+        if touchScreen { return Outcome(text: "tapped \(what)", element: node) }
         let clicked = "\(c.right ? "right-clicked" : c.double ? "double-clicked" : "clicked") \(what)"
         guard let menu else { return Outcome(text: clicked, element: node) }
         return Outcome(
@@ -364,6 +395,7 @@ public struct UIDriver<Backend: UIBackend> {
     /// Aimed as a click is, so a ref's app comes forward and an element under something else fails:
     /// the pointer over what covers it would bring out nothing of the element's.
     func hover(_ c: HoboUI.Hover) throws -> Outcome {
+        try refuseOnTouchScreen("hover", "a touch screen has no pointer")
         let aim = try aim(UITarget(parsing: c.at), app: c.target.app)
         backend.movePointer(to: aim.point)
         let (what, node) = outcomeTarget(aim)
@@ -371,6 +403,7 @@ public struct UIDriver<Backend: UIBackend> {
     }
 
     func drag(_ c: HoboUI.Drag) throws -> Outcome {
+        if c.mods != nil { try refuseOnTouchScreen("drag --mods", "a touch takes no modifier keys") }
         let from = try aim(UITarget(parsing: c.from), app: c.target.app)
         let to = try aim(UITarget(parsing: c.to), app: c.target.app)
         backend.drag(from: from.point, to: to.point, modifiers: try c.mods.map(Modifier.parseList) ?? [])
@@ -462,7 +495,7 @@ public struct UIDriver<Backend: UIBackend> {
 
     /// Select All: Cmd-A on macOS, Ctrl-A elsewhere.
     var selectAll: KeySpec {
-        KeySpec(modifiers: [backend.platform == .macOS ? .command : .control], key: "a")
+        KeySpec(modifiers: [backend.platform.speaksAX ? .command : .control], key: "a")
     }
 
     func type(_ c: HoboUI.TypeText) throws -> Outcome {
@@ -478,14 +511,27 @@ public struct UIDriver<Backend: UIBackend> {
             // Typing over the selection replaces it; with nothing to type, delete it.
             if c.text.isEmpty { backend.key(KeySpec(modifiers: [], key: "delete")) }
         }
-        backend.type(c.text)
+        // Text with a character the keyboard has no keys for goes whole by the pasteboard: an iOS
+        // text field puts a space either side of a paste in the middle of a word ("Caf é").
+        let keyless = c.text.filter { !backend.canType($0) }
+        if keyless.isEmpty { backend.type(c.text) } else { try backend.paste(c.text) }
         let count = c.text.count
         let typed = "typed \(count) character\(count == 1 ? "" : "s")\(c.replace ? " over what was there" : "")"
-        return Outcome(text: typed + (node.map { " into " + AppSnapshot.line($0) } ?? ""), element: node)
+        return Outcome(text: typed + (node.map { " into " + AppSnapshot.line($0) } ?? "") + Self.pastedNote(keyless), element: node)
+    }
+
+    /// Why `type` pasted, naming the characters with no keys (a few of them): ` by pasting it, as "日", "本" have no keys`.
+    static func pastedNote(_ keyless: String) -> String {
+        var unique: [Character] = []
+        for character in keyless where !unique.contains(character) { unique.append(character) }
+        guard !unique.isEmpty else { return "" }
+        let listed = unique.prefix(5).map { "\"\($0)\"" }.joined(separator: ", ") + (unique.count > 5 ? " and \(unique.count - 5) more" : "")
+        return " by pasting it, as \(listed) \(unique.count == 1 ? "has" : "have") no keys"
     }
 
     func key(_ c: HoboUI.Key) throws -> Outcome {
         let spec = try KeySpec.parse(c.key)
+        if spec.modifiers.contains(.function) { try refuseOnTouchScreen("fn", "a keyboard keeps fn to itself") }
         // Read before the key, which may move the focus or close what had it.
         let focused = focusedElement()
         backend.key(spec)
@@ -503,9 +549,26 @@ public struct UIDriver<Backend: UIBackend> {
         }
     }
 
+    // MARK: rotate, keyboard
+
+    func rotate(_ c: HoboUI.Rotate) throws -> Outcome {
+        try requireTouchScreen("rotate")
+        try backend.rotate(to: c.orientation)
+        return Outcome(text: "turned to \(c.orientation.rawValue)")
+    }
+
+    func keyboard(_ c: HoboUI.Keyboard) throws -> Outcome {
+        try requireTouchScreen("keyboard")
+        try backend.showKeyboard(c.visibility == .show)
+        return Outcome(text: c.visibility == .show
+            ? "the on-screen keyboard now shows while a text field has focus"
+            : "the on-screen keyboard is hidden: a hardware keyboard is connected")
+    }
+
     // MARK: menu
 
     func menu(_ c: HoboUI.Menu) throws -> Outcome {
+        try refuseOnTouchScreen("menu", "iOS apps have no menu bar; a menu a button opens is clicked into like the rest of the app")
         let app = try app(c.target.app)
         guard let bar = backend.menuBar(of: app.root) else {
             if backend.platform == .macOS { throw UIError.failed("\(app.identity.name) has no menu bar") }
@@ -577,6 +640,7 @@ public struct UIDriver<Backend: UIBackend> {
         switch backend.platform {
         case .macOS: try chooseInPanel(c)
         case .linux, .windows: try chooseInDialog(c)
+        case .iOS: throw UIError.failed("choose isn't available on an iOS simulator: an iOS file picker is an app's own view, clicked into like the rest of it")
         }
     }
 
@@ -758,7 +822,7 @@ public struct UIDriver<Backend: UIBackend> {
                 let found = try check(c, in: app)
                 stillThere = found.node
                 if found.present != c.gone {
-                    let text = c.gone ? "\(what) is gone" : found.node.map { "found " + AppSnapshot.line($0) } ?? "\(app.identity.name) is running with a window"
+                    let text = c.gone ? "\(what) is gone" : found.node.map { "found " + AppSnapshot.line($0) } ?? "\(app.identity.name) is \(touchScreen ? "in front" : "running with a window")"
                     return Outcome(text: text, element: c.gone ? nil : found.node)
                 }
             } else if c.gone {
@@ -791,6 +855,8 @@ public struct UIDriver<Backend: UIBackend> {
             }
             return Found(present: false)
         }
+        // An iOS app has no windows in its tree: in front and showing something, it's ready.
+        if touchScreen { return Found(present: !app.root.children().isEmpty) }
         let windows = app.root.children().filter { UIRole.windows.contains($0.attributes().role) }
         return Found(present: !windows.isEmpty)
     }

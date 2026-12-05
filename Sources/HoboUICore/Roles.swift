@@ -6,6 +6,12 @@ public enum UIPlatform: String, Codable, Sendable {
     case linux
     /// UI Automation, by control type programmatic name without `ControlType.` (`Button`).
     case windows
+    /// An iOS simulator's accessibility, as Xcode's translator hands it to the host: macOS's AX
+    /// roles (`AXButton`, `AXHeading`), so it maps as macOS does. A touch screen, with no pointer.
+    case iOS
+
+    /// Whether the platform's roles, values and states are macOS's AX ones.
+    var speaksAX: Bool { self == .macOS || self == .iOS }
 }
 
 /// The role every guest's snapshots show: an ARIA role name, plus `window`, `text` and
@@ -16,7 +22,7 @@ public enum UIPlatform: String, Codable, Sendable {
 public enum UIRole {
     public static func aria(_ platform: UIPlatform, role native: String, subrole: String? = nil) -> String {
         switch platform {
-        case .macOS:
+        case .macOS, .iOS:
             if let subrole, let role = macSubroles[subrole] { return role }
             return macRoles[native] ?? fallback(native)
         case .linux: return atspiRoles[native] ?? fallback(native)

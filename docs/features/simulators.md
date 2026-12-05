@@ -113,9 +113,37 @@ hobo screenshot iphone --crop 0,0,600,400
   status. There is no `ssh`.
 - `screenshot` captures the device's screen, whole or cropped.
 
+## Drive an app with hobo ui
+
+`hobo ui` works on a simulator as on a VM ([GUI testing](./gui-testing.md)), on the app in front,
+with nothing installed in the simulator and Simulator.app still closed:
+
+```sh
+hobo app launch iphone com.example.MyApp
+hobo ui iphone snapshot
+hobo ui iphone click --text "Sign In"            # a tap
+hobo ui iphone type --into e4 "Zoë"               # é, ü, ñ and the like are typed as keys
+hobo ui iphone click --hold 1.5 e9                # a long press
+hobo ui iphone drag 900,1200 100,1200             # a swipe
+hobo ui iphone scroll 600,1800 down 4
+hobo ui iphone key escape                         # and ctrl+a, shift+tab, arrows, cmd+v…
+hobo ui iphone rotate landscape-left              # and portrait, landscape-right, upside-down
+hobo ui iphone keyboard show                      # the on-screen keyboard; hide takes it away
+hobo screenshot iphone --ref e9 -o button.png
+```
+
+- Points are in the screenshot's pixels, whichever way the device is turned. A simulator starts
+  in portrait each time.
+- Text with a character no key types, such as Chinese or an emoji, is pasted whole through the
+  simulator's clipboard, which is put back afterwards, and `type` says it pasted.
+- Only the app in front can be driven: `--app` naming another fails, and `hobo app launch` brings
+  one to the front.
+- `hover`, `menu`, `choose`, a right-click, a double-click and modifier keys held on a tap have no
+  touch-screen counterpart, and refuse with the reason.
+- The home and lock buttons aren't there yet.
+
 ## What a simulator doesn't do
 
-These refuse a simulator, with an error that says so: `hobo ui` and `screenshot --app` or `--ref`
-(tracked in [#61](https://github.com/hobo-vm/hobo/issues/61)), `ssh`, `cp`, `rm`, `ip`, `view` and
+These refuse a simulator, with an error that says so: `ssh`, `cp`, `rm`, `ip`, `view` and
 `start --gui`, `suspend`, `snapshot`, `provision`, shared folders, and `set` for anything but
 `--keep`.

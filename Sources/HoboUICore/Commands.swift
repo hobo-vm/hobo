@@ -13,11 +13,16 @@ public struct HoboUI: ParsableCommand {
             A ref keeps its number across snapshots while the element is there; one that has gone fails as stale. \
             Coordinates and frames are screenshot pixels, the same as in a hobo screenshot PNG. \
             Clicks, pointer moves, drags, scrolls and keys are real input events, as a person's would be. \
-            --app takes an app ID (a macOS bundle ID, a Linux desktop app ID such as org.gnome.TextEditor, a \
+            --app takes an app ID (a macOS or iOS bundle ID, a Linux desktop app ID such as org.gnome.TextEditor, a \
             Windows AUMID or exe name such as notepad), a name or pid:<n>, and defaults to the frontmost app. \
-            Shortcuts are the guest's own: cmd+s on macOS, ctrl+s on Linux and Windows.
+            Shortcuts are the guest's own: cmd+s on macOS and iOS, ctrl+s on Linux and Windows. \
+            On an iOS simulator a click is a tap, a drag a swipe and a scroll a swipe the other way; it reaches \
+            only the app in front, and has rotate and keyboard besides.
             """,
-        subcommands: [Snapshot.self, At.self, Click.self, Hover.self, Drag.self, Scroll.self, TypeText.self, Key.self, Menu.self, Choose.self, Wait.self]
+        subcommands: [
+            Snapshot.self, At.self, Click.self, Hover.self, Drag.self, Scroll.self, TypeText.self, Key.self, Menu.self, Choose.self, Wait.self,
+            Rotate.self, Keyboard.self,
+        ]
     )
 
     public init() {}
@@ -96,7 +101,8 @@ public struct HoboUI: ParsableCommand {
                 for a label that carries more, such as a photo cell's capture time. --in <ref> looks only inside that \
                 element, such as the list when an inspector shows the same name. --role without --text clicks the one \
                 element of that role, for one that shows no text: click --role segment opens the menu of a macOS split \
-                button, which is a combobox holding its button and the arrow beside it, a segment. --press performs the element's default action instead (AXPress, AT-SPI's first action, UI Automation's Invoke), with no mouse.
+                button, which is a combobox holding its button and the arrow beside it, a segment. --press performs the element's default action instead (AXPress, AT-SPI's first action, UI Automation's Invoke), with no mouse. \
+                On an iOS simulator it's a tap, and --hold 1 a long press held for that many seconds.
                 """
         )
         @OptionGroup public var target: AppOption
@@ -109,9 +115,15 @@ public struct HoboUI: ParsableCommand {
         @Flag(help: "Right-click.") public var right = false
         @Flag(help: "Double-click.") public var double = false
         @Flag(help: "Perform the element's default action rather than clicking.") public var press = false
+        @Option(help: ArgumentHelp("On an iOS simulator, hold the touch this many seconds: a long press.", valueName: "seconds")) public var hold: Double?
         public init() {}
 
         public func validate() throws {
+            if let hold {
+                // `nan` and `inf` parse as Doubles, and would hold forever.
+                if !hold.isFinite || hold <= 0 { throw ValidationError("--hold must be a number of seconds more than 0") }
+                if press || right || double { throw ValidationError("--hold takes no --press, --right or --double") }
+            }
             switch (at, text) {
             case (nil, nil):
                 guard let role else { throw ValidationError("give a ref, a point, --text or --role") }
@@ -321,7 +333,7 @@ public struct HoboUI: ParsableCommand {
         public static let configuration = CommandConfiguration(
             abstract: "Wait until an element or text is there, or gone.",
             discussion: """
-                Checks every 100 ms. With only --app, waits for the app to be running with a window. \
+                Checks every 100 ms. With only --app, waits for the app to be running with a window (on an iOS simulator, in front). \
                 --text matches part of what an element shows, as click --text --contains does: \
                 wait --text "3 photos" finds "3 photos, 1 selected"; --role keeps it to elements of that role, \
                 as in wait --text Move --role button. On a timeout it prints the app's snapshot and exits 1; a --gone wait first names the element still there, \
@@ -346,6 +358,46 @@ public struct HoboUI: ParsableCommand {
             // `nan` and `inf` parse as Doubles, and would wait forever.
             if !timeout.isFinite || timeout <= 0 { throw ValidationError("--timeout must be a number of seconds more than 0") }
         }
+    }
+}
+
+extension HoboUI {
+    /// Which way up an iOS simulator is held, by UIDeviceOrientation's names: landscape-left has
+    /// the device's top turned to the left.
+    public enum Orientation: String, CaseIterable, ExpressibleByArgument, Sendable {
+        case portrait
+        case landscapeLeft = "landscape-left"
+        case landscapeRight = "landscape-right"
+        case upsideDown = "upside-down"
+    }
+
+    public struct Rotate: ParsableCommand {
+        public static let configuration = CommandConfiguration(
+            abstract: "Turn an iOS simulator: portrait, landscape-left, landscape-right or upside-down.",
+            discussion: """
+                As turning the device in a hand does: the app in front turns with it if it supports the \
+                orientation, as a portrait-only one doesn't, and upside-down is iPad's alone. Frames, points \
+                and screenshots follow what the app shows. Each start of the simulator begins in portrait.
+                """
+        )
+        @Argument(help: ArgumentHelp("portrait, landscape-left, landscape-right or upside-down.", valueName: "orientation")) public var orientation: Orientation
+        @Flag(help: "Print the result as JSON.") public var json = false
+        public init() {}
+    }
+
+    public struct Keyboard: ParsableCommand {
+        public static let configuration = CommandConfiguration(
+            abstract: "Show an iOS simulator's on-screen keyboard while a text field has focus, or hide it.",
+            discussion: """
+                hide connects a hardware keyboard, as a Mac's is to Simulator.app: a text field with focus shows no \
+                keyboard, and the app has the whole screen. show disconnects it, so the keyboard comes up as on a \
+                phone and covers part of the app. type and key work either way.
+                """
+        )
+        public enum Visibility: String, CaseIterable, ExpressibleByArgument, Sendable { case show, hide }
+        @Argument(help: ArgumentHelp("show or hide.", valueName: "show|hide")) public var visibility: Visibility
+        @Flag(help: "Print the result as JSON.") public var json = false
+        public init() {}
     }
 }
 

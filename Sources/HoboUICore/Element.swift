@@ -21,7 +21,7 @@ public struct ElementAttributes: Equatable, Sendable {
     /// Whether a checkable element is on, as its platform says; nil for one that isn't checkable.
     public var checked: Bool?
 
-    /// `role` is `platform`'s native role, mapped to the shown one by `UIRole`. On macOS a
+    /// `role` is `platform`'s native role, mapped to the shown one by `UIRole`. On macOS and iOS a
     /// checkable element's state is its value (`1` when on) unless `checked` gives it.
     public init(
         platform: UIPlatform = .macOS, role native: String, subrole: String? = nil, title: String? = nil,
@@ -41,7 +41,7 @@ public struct ElementAttributes: Equatable, Sendable {
         self.focused = focused
         self.selected = selected
         let checkable = UIRole.checkable.contains(role)
-        self.checked = checkable ? checked ?? (platform == .macOS ? value == "1" : false) : nil
+        self.checked = checkable ? checked ?? (platform.speaksAX ? value == "1" : false) : nil
     }
 
     /// What names the element in its locator: its identifier, else its title, else its label.

@@ -1170,3 +1170,144 @@ final class TreeGuest: UITransport {
         #expect(try backend.frontmostApp() == nil)
     }
 }
+
+/// An iOS simulator's tree as the translator gives it (macOS's AX roles), served as a guest
+/// backend would serve it, so the driver's iOS rules are tested without a simulator.
+final class PhoneGuest: UITransport {
+    var calls: [[String: Any]] = []
+    let tree: [String: Any] = [
+        "id": 1, "role": "AXApplication", "label": "Settings", "frame": [0, 0, 402, 874], "children": [
+            ["id": 2, "role": "AXButton", "label": "General", "identifier": "com.apple.settings.general", "frame": [16, 380, 370, 52], "children": []],
+        ],
+    ]
+
+    func send(_ line: Data) throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: line) as! [String: Any]
+        calls.append(request)
+        let general = (tree["children"] as! [[String: Any]])[0]
+        let ok: Any = switch request["op"] as! String {
+        case "hello": ["platform": "iOS", "scale": 3.0, "screen": [0, 0, 402, 874]]
+        case "apps": ["apps": [["name": "Settings", "id": "com.apple.Preferences", "pid": 7]], "focused": 7]
+        case "tree": tree
+        case "node", "at": general
+        case "parent": request["id"] as? Int == 2 ? tree : NSNull()
+        default: NSNull()
+        }
+        return try JSONSerialization.data(withJSONObject: ["ok": ok])
+    }
+
+    var ops: [String] { calls.map { $0["op"] as! String } }
+}
+
+@Suite struct TouchScreenTests {
+    func driver(_ guest: some UITransport) throws -> UIDriver<RemoteBackend> {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "hobo-ui-tests-\(UUID().uuidString)")
+        return UIDriver(backend: try RemoteBackend(transport: guest), store: RefStore(directory: directory))
+    }
+
+    func run(_ arguments: [String], _ guest: PhoneGuest = PhoneGuest()) throws -> Outcome {
+        try driver(guest).run(try HoboUI.parseAsRoot(arguments))
+    }
+
+    func failure(_ arguments: [String]) -> String {
+        do {
+            _ = try run(arguments)
+            return "succeeded"
+        } catch {
+            return String(describing: error)
+        }
+    }
+
+    /// The translator's roles are macOS's, so a simulator's snapshot reads as a Mac's does.
+    @Test func aSnapshotShowsARIARolesInScreenshotPixels() throws {
+        #expect(try run(["snapshot"]).text == """
+            app Settings (com.apple.Preferences) pid 7
+            scale 3
+            - button "General" [e1] #com.apple.settings.general (48,1140 1110×156)
+            """)
+    }
+
+    @Test func aClickIsATapAndHoldIsALongPress() throws {
+        let guest = PhoneGuest()
+        #expect(try run(["click", "--text", "General"], guest).text == #"tapped button "General" [e1] #com.apple.settings.general (48,1140 1110×156)"#)
+        let tap = try #require(guest.calls.first { $0["op"] as? String == "click" })
+        #expect(tap["x"] as? Double == 201 && tap["y"] as? Double == 406)
+        #expect(try run(["click", "300,600", "--hold", "1.5"]).text == "long-pressed 300,600 for 1.5 s")
+    }
+
+    /// What a touch screen has no counterpart for fails saying so, before anything is touched.
+    @Test func whatATouchScreenHasNoCounterpartForFails() {
+        #expect(failure(["hover", "10,10"]) == "hover isn't available on an iOS simulator: a touch screen has no pointer")
+        #expect(failure(["click", "10,10", "--right"]).hasPrefix("click --right isn't available on an iOS simulator"))
+        #expect(failure(["click", "10,10", "--double"]).hasPrefix("click --double isn't available on an iOS simulator"))
+        #expect(failure(["click", "10,10", "--mods", "cmd"]).hasPrefix("click --mods isn't available on an iOS simulator"))
+        #expect(failure(["drag", "10,10", "20,20", "--mods", "shift"]).hasPrefix("drag --mods isn't available on an iOS simulator"))
+        #expect(failure(["key", "fn+f1"]).hasPrefix("fn isn't available on an iOS simulator"))
+        #expect(failure(["menu", "File"]).hasPrefix("menu isn't available on an iOS simulator"))
+        #expect(failure(["choose", "/tmp/a"]).hasPrefix("choose isn't available on an iOS simulator"))
+    }
+
+    /// An app behind the one in front has nothing to read, so naming one says how to bring it forward.
+    @Test func anAppNotInFrontIsNamedWithHowToBringItForward() {
+        #expect(failure(["snapshot", "--app", "Notes"]).contains("Notes isn't the app in front, and only that one can be driven on an iOS simulator; hobo app launch brings it forward"))
+    }
+
+    /// rotate, keyboard and --hold are a touch screen's alone.
+    @Test func touchScreenCommandsRefuseOtherGuests() throws {
+        let linux = FakeGuest()
+        let driver = try driver(linux)
+        for (arguments, message) in [
+            (["rotate", "landscape-left"], "rotate is for iOS simulators"),
+            (["keyboard", "show"], "keyboard is for iOS simulators"),
+            (["click", "10,10", "--hold", "1"], "click --hold is for iOS simulators"),
+        ] {
+            #expect { try driver.run(try HoboUI.parseAsRoot(arguments)) } throws: { String(describing: $0) == message }
+        }
+        #expect(!linux.ops.contains("click"))
+    }
+
+    @Test func holdTakesAPositiveNumberOfSeconds() {
+        for hold in ["0", "-1", "nan", "inf"] {
+            #expect(throws: (any Error).self) { try HoboUI.parseAsRoot(["click", "1,1", "--hold", hold]) }
+        }
+        #expect(throws: (any Error).self) { try HoboUI.parseAsRoot(["click", "e1", "--hold", "1", "--press"]) }
+        #expect(throws: (any Error).self) { try HoboUI.parseAsRoot(["rotate", "sideways"]) }
+    }
+}
+
+@Suite struct HIDKeysTests {
+    /// Every key `key` takes reaches a simulator.
+    @Test func everyKeyNameHasAUsage() {
+        let missing = KeySpec.names.filter { HIDKeys.usage(ofKey: $0) == nil }
+        #expect(missing.isEmpty, "\(missing.sorted())")
+        #expect(HIDKeys.usage(ofKey: "a") == 4 && HIDKeys.usage(ofKey: "0") == 39 && HIDKeys.usage(ofKey: "escape") == 41)
+        #expect(HIDKeys.usage(ofKey: "f12") == 69 && HIDKeys.usage(ofKey: "up") == 82)
+        #expect(HIDKeys.usage(of: .command) == 227 && HIDKeys.usage(of: .function) == nil)
+    }
+
+    /// Everything printable on a US keyboard types, with Shift where it takes it, and accents with
+    /// Option's dead keys; CJK and emoji don't.
+    @Test func aUSKeyboardTypesPrintableASCIIAndAccents() {
+        let ascii = (32...126).map { Character(UnicodeScalar(UInt8($0))) }
+        #expect(ascii.allSatisfy { HIDKeys.strokes(for: $0) != nil })
+        #expect(HIDKeys.strokes(for: "A") == [HIDKeys.Stroke(4, shift: true)])
+        #expect(HIDKeys.strokes(for: "?") == [HIDKeys.Stroke(56, shift: true)])
+        #expect(HIDKeys.strokes(for: "\n") == [HIDKeys.Stroke(40)])
+        #expect(HIDKeys.strokes(for: "é") == [HIDKeys.Stroke(8, option: true), HIDKeys.Stroke(8)])
+        #expect(HIDKeys.strokes(for: "Ü") == [HIDKeys.Stroke(24, option: true), HIDKeys.Stroke(24, shift: true)])
+        #expect(HIDKeys.strokes(for: "€") == [HIDKeys.Stroke(31, shift: true, option: true)])
+        // A decomposed é (e and a combining acute) is the same character.
+        #expect(HIDKeys.strokes(for: Character("e\u{301}")) == HIDKeys.strokes(for: "é"))
+        for other: Character in ["日", "😀", "ł", "ő"] { #expect(HIDKeys.strokes(for: other) == nil) }
+    }
+}
+
+@Suite struct TypingTests {
+    @Test func namesWhatHadNoKeysWhenItPasted() {
+        typealias Driver = UIDriver<RemoteBackend>
+        #expect(Driver.pastedNote("") == "")
+        #expect(Driver.pastedNote("日") == #" by pasting it, as "日" has no keys"#)
+        #expect(Driver.pastedNote("日本日") == #" by pasting it, as "日", "本" have no keys"#)
+        #expect(Driver.pastedNote("abcdefg") == #" by pasting it, as "a", "b", "c", "d", "e" and 2 more have no keys"#)
+    }
+}

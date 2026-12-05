@@ -353,9 +353,6 @@ let runtimesJSON = Data("""
         #expect { try simulator.requireVM(for: .ip, name: "iphone") } throws: {
             "\($0)" == "hobo ip isn't available for an iOS simulator, which iphone is (it shares this Mac's network, so it reaches a server on 127.0.0.1 as it is)"
         }
-        #expect { try simulator.requireVM(for: .ui, name: "iphone") } throws: {
-            "\($0)" == "hobo ui isn't available for an iOS simulator, which iphone is (hobo-vm/hobo#61 tracks it)"
-        }
     }
 
     @Test func aSimulatorOnlyCommandRefusesAVM() throws {

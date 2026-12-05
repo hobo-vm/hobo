@@ -34,6 +34,9 @@ public final class SimulatorRunner {
     /// sent during the boot could leave the device booted with no process.
     private var booting: Task<Void, any Error>?
     private var signals: [any DispatchSourceSignal] = []
+    /// `hobo ui`'s handle on the device, made by its first command and kept for the run, which
+    /// keeps the turn it gave the device.
+    private var uiDevice: SimulatorUIDevice?
 
     private var simctl: Simctl { store.simctl }
 
@@ -193,11 +196,32 @@ public final class SimulatorRunner {
         case .suspend: return refusal(.suspend)
         case .snapshot: return refusal(.snapshots)
         case .view: return refusal(.window)
-        case .ui: return refusal(.ui)
+        case .ui(let arguments):
+            let ui: SimulatorUIDevice
+            do {
+                guard let made = try madeUIDevice() else { return await whileRunning(reply: reply) { _, _, _ in 1 } }
+                ui = made
+            } catch {
+                return .error(String(describing: error))
+            }
+            let refs = store.job(for: bundleName ?? name).uiState
+            return await whileRunning(reply: reply) { _, _, onOutput in
+                await SimulatorUI.run(arguments, device: ui, refs: refs, onOutput: onOutput)
+            }
         case .copy: return refusal(.copy)
         case .remove: return refusal(.remove)
         case .provision: return refusal(.provision)
         }
+    }
+
+    /// `hobo ui`'s handle on the running device, made the first time; nil while it isn't running,
+    /// which `whileRunning` then reports.
+    private func madeUIDevice() throws -> SimulatorUIDevice? {
+        if let uiDevice { return uiDevice }
+        guard status.state == .running, let device, let deviceSet else { return nil }
+        let made = try SimulatorUIDevice(udid: device.udid, deviceSet: deviceSet)
+        uiDevice = made
+        return made
     }
 
     /// The client refuses these before asking; this answers one that asked anyway.
