@@ -110,6 +110,16 @@ import Testing
         #expect(simctl.value.withLock { $0 }.isEmpty, "a VM has no device to shut down")
     }
 
+    /// A process that had to be killed shut nothing down, and a kept simulator isn't deleted either.
+    @Test func aForcedStopThatKillsTheProcessShutsTheDeviceDown() async throws {
+        defer { cleanUp() }
+        let server = try serve { _, _ in .error("stuck") }
+        defer { server.close() }
+        #expect(try await lifecycle.stop("iphone", force: true) == .stopped)
+        #expect(launchctl.called("kill"))
+        #expect(simctl.value.withLock { $0 } == [["--set", store.bundle(for: "iphone").appending(path: "devices").path, "shutdown", "all"]])
+    }
+
     @Test func stopAsksTheSimulatorsProcessAsItWouldAVMs() async throws {
         defer { cleanUp() }
         let server = try serve { [launchctl] request, _ in

@@ -252,7 +252,11 @@ public struct VMLifecycle: Sendable {
         // A killed process couldn't delete its ephemeral VM, so it is deleted here, keeping the log
         // as after any failed run. Left to `find`, the log would go too: after the bootout, a killed
         // run looks stopped rather than crashed.
-        if killed { store.removeIfEphemeral(vm.name, keepLog: true) }
+        if killed {
+            store.removeIfEphemeral(vm.name, keepLog: true)
+            // A kept simulator's device is still booted, with no process left to shut it down.
+            if vm.config?.os == .iOS { store.simctl.retire(deviceSet: vm.simulatorDevices, keepingLogs: true) }
+        }
         // An ephemeral VM is gone by now, deleted by its process as it exited or by the line above.
         return (try? store.find(vm.name)) == nil ? .deleted : .stopped
     }
