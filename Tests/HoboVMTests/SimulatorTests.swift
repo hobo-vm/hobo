@@ -132,6 +132,26 @@ import Testing
         #expect(collected.text(.stdout) == "one\ntwo\n" && collected.text(.stderr) == "oops\n")
     }
 
+    /// A client that hangs up on `launch --wait` ends the app it was waiting for.
+    @Test func cancellingAWaitedLaunchEndsTheApp() async throws {
+        defer { cleanUp() }
+        let apps = apps(calls: Calls(), app: #"echo $$ > "$OUT"; exec sleep 60"#)
+        let output = SimulatorApp.Output(bundleID: "com.example.App", device: device, deviceSet: work.appending(path: "devices"))
+        let started = ContinuousClock.now
+        let task = Task { try await apps.run(.launch(bundleID: "com.example.App", wait: true)) { _, _ in } }
+        var pid: Int32?
+        while pid == nil, ContinuousClock.now - started < .seconds(10) {
+            pid = (try? String(contentsOf: output.stdout, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let app = try #require(pid)
+        task.cancel()
+        #expect(try await task.value == 0)
+        while kill(app, 0) == 0, ContinuousClock.now - started < .seconds(10) { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(kill(app, 0) != 0, "the app is still running")
+        #expect(ContinuousClock.now - started < .seconds(30))
+    }
+
     /// A last launch's output isn't this one's.
     @Test func aLaunchStartsItsOutputFilesAfresh() async throws {
         defer { cleanUp() }
