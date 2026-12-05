@@ -220,43 +220,49 @@ final class SimulatorDeviceView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         for button in layout.buttons where button.input.onTop != true { draw(button) }
-        let parts = chrome.images
-        if let topLeft = images[parts.topLeft], let top = images[parts.top], let topRight = images[parts.topRight],
-           let left = images[parts.left], let right = images[parts.right], let bottomLeft = images[parts.bottomLeft],
-           let bottom = images[parts.bottom], let bottomRight = images[parts.bottomRight]
-        {
-            // By hand rather than with `NSDrawNinePartImage`, which tiles the edges: their PDFs are
-            // a point long, and the tiles' seams showed as stripes down the frame.
-            let body = layout.body
-            func draw(_ image: NSImage, _ rect: NSRect) {
-                image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-            }
-            let inner = NSRect(
-                x: body.minX + left.size.width, y: body.minY + top.size.height,
-                width: body.width - left.size.width - right.size.width, height: body.height - top.size.height - bottom.size.height
-            )
-            NSColor.black.setFill()
-            inner.fill()
-            // The edges reach half a point under the corners, which are drawn over them, so no
-            // hairline shows where they meet.
-            let seam = 0.5
-            draw(top, NSRect(x: body.minX + topLeft.size.width - seam, y: body.minY,
-                             width: body.width - topLeft.size.width - topRight.size.width + 2 * seam, height: top.size.height))
-            draw(bottom, NSRect(x: body.minX + bottomLeft.size.width - seam, y: body.maxY - bottom.size.height,
-                                width: body.width - bottomLeft.size.width - bottomRight.size.width + 2 * seam, height: bottom.size.height))
-            draw(left, NSRect(x: body.minX, y: body.minY + topLeft.size.height - seam,
-                              width: left.size.width, height: body.height - topLeft.size.height - bottomLeft.size.height + 2 * seam))
-            draw(right, NSRect(x: body.maxX - right.size.width, y: body.minY + topRight.size.height - seam,
-                               width: right.size.width, height: body.height - topRight.size.height - bottomRight.size.height + 2 * seam))
-            draw(topLeft, NSRect(origin: NSPoint(x: body.minX, y: body.minY), size: topLeft.size))
-            draw(topRight, NSRect(origin: NSPoint(x: body.maxX - topRight.size.width, y: body.minY), size: topRight.size))
-            draw(bottomLeft, NSRect(origin: NSPoint(x: body.minX, y: body.maxY - bottomLeft.size.height), size: bottomLeft.size))
-            draw(bottomRight, NSRect(origin: NSPoint(x: body.maxX - bottomRight.size.width, y: body.maxY - bottomRight.size.height), size: bottomRight.size))
-        } else {
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: layout.body, xRadius: 40, yRadius: 40).fill()
-        }
+        drawBody()
         for button in layout.buttons where button.input.onTop == true { draw(button) }
+    }
+
+    /// The device's frame from its nine parts, or a black rounded rectangle when they can't be read.
+    ///
+    /// By hand rather than with `NSDrawNinePartImage`, which tiles the edges: their PDFs are a point
+    /// long, and the tiles' seams showed as stripes down the frame.
+    private func drawBody() {
+        let parts = chrome.images
+        let body = layout.body
+        guard let topLeft = images[parts.topLeft], let top = images[parts.top], let topRight = images[parts.topRight],
+              let left = images[parts.left], let right = images[parts.right], let bottomLeft = images[parts.bottomLeft],
+              let bottom = images[parts.bottom], let bottomRight = images[parts.bottomRight]
+        else {
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: body, xRadius: 40, yRadius: 40).fill()
+            return
+        }
+        func place(_ image: NSImage, in rect: NSRect) {
+            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        let inner = NSRect(
+            x: body.minX + left.size.width, y: body.minY + top.size.height,
+            width: body.width - left.size.width - right.size.width, height: body.height - top.size.height - bottom.size.height
+        )
+        NSColor.black.setFill()
+        inner.fill()
+        // The edges reach half a point under the corners, which are drawn over them, so no
+        // hairline shows where they meet.
+        let seam = 0.5
+        place(top, in: NSRect(x: body.minX + topLeft.size.width - seam, y: body.minY,
+                              width: body.width - topLeft.size.width - topRight.size.width + 2 * seam, height: top.size.height))
+        place(bottom, in: NSRect(x: body.minX + bottomLeft.size.width - seam, y: body.maxY - bottom.size.height,
+                                 width: body.width - bottomLeft.size.width - bottomRight.size.width + 2 * seam, height: bottom.size.height))
+        place(left, in: NSRect(x: body.minX, y: body.minY + topLeft.size.height - seam,
+                               width: left.size.width, height: body.height - topLeft.size.height - bottomLeft.size.height + 2 * seam))
+        place(right, in: NSRect(x: body.maxX - right.size.width, y: body.minY + topRight.size.height - seam,
+                                width: right.size.width, height: body.height - topRight.size.height - bottomRight.size.height + 2 * seam))
+        place(topLeft, in: NSRect(origin: NSPoint(x: body.minX, y: body.minY), size: topLeft.size))
+        place(topRight, in: NSRect(origin: NSPoint(x: body.maxX - topRight.size.width, y: body.minY), size: topRight.size))
+        place(bottomLeft, in: NSRect(origin: NSPoint(x: body.minX, y: body.maxY - bottomLeft.size.height), size: bottomLeft.size))
+        place(bottomRight, in: NSRect(origin: NSPoint(x: body.maxX - bottomRight.size.width, y: body.maxY - bottomRight.size.height), size: bottomRight.size))
     }
 
     private func draw(_ button: SimulatorChrome.Layout.Button) {
