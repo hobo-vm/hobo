@@ -182,7 +182,10 @@ final class SimulatorUIDevice: @unchecked Sendable {
         else { throw .noDevice(udid) }
         self.device = device
 
-        let type = call(device, "deviceType")!
+        // A device whose type an Xcode update dropped has none; unwrapped, it would take the runner down.
+        guard let type = call(device, "deviceType") else {
+            throw .failed("CoreSimulator has no device type for the simulator \(udid): this Xcode may not support it")
+        }
         typealias Size = @convention(c) (AnyObject, Selector) -> CGSize
         typealias Scale = @convention(c) (AnyObject, Selector) -> Float32
         typealias Family = @convention(c) (AnyObject, Selector) -> Int32
