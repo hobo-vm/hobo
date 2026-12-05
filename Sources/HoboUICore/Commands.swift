@@ -16,8 +16,7 @@ public struct HoboUI: ParsableCommand {
             --app takes an app ID (a macOS or iOS bundle ID, a Linux desktop app ID such as org.gnome.TextEditor, a \
             Windows AUMID or exe name such as notepad), a name or pid:<n>, and defaults to the frontmost app. \
             Shortcuts are the guest's own: cmd+s on macOS and iOS, ctrl+s on Linux and Windows. \
-            On an iOS simulator a click is a tap, a drag a swipe and a scroll a swipe the other way; it reaches \
-            only the app in front, and has rotate and keyboard besides.
+            On an iOS simulator, click taps and drag swipes, in the app in front.
             """,
         subcommands: [
             Snapshot.self, At.self, Click.self, Hover.self, Drag.self, Scroll.self, TypeText.self, Key.self, Menu.self, Choose.self, Wait.self,
@@ -102,7 +101,7 @@ public struct HoboUI: ParsableCommand {
                 element, such as the list when an inspector shows the same name. --role without --text clicks the one \
                 element of that role, for one that shows no text: click --role segment opens the menu of a macOS split \
                 button, which is a combobox holding its button and the arrow beside it, a segment. --press performs the element's default action instead (AXPress, AT-SPI's first action, UI Automation's Invoke), with no mouse. \
-                On an iOS simulator it's a tap, and --hold 1 a long press held for that many seconds.
+                On an iOS simulator it taps.
                 """
         )
         @OptionGroup public var target: AppOption
@@ -115,7 +114,7 @@ public struct HoboUI: ParsableCommand {
         @Flag(help: "Right-click.") public var right = false
         @Flag(help: "Double-click.") public var double = false
         @Flag(help: "Perform the element's default action rather than clicking.") public var press = false
-        @Option(help: ArgumentHelp("On an iOS simulator, hold the touch this many seconds: a long press.", valueName: "seconds")) public var hold: Double?
+        @Option(help: ArgumentHelp("Long-press on an iOS simulator, for this long.", valueName: "seconds")) public var hold: Double?
         public init() {}
 
         public func validate() throws {
@@ -373,29 +372,21 @@ extension HoboUI {
 
     public struct Rotate: ParsableCommand {
         public static let configuration = CommandConfiguration(
-            abstract: "Turn an iOS simulator: portrait, landscape-left, landscape-right or upside-down.",
-            discussion: """
-                As turning the device in a hand does: the app in front turns with it if it supports the \
-                orientation, as a portrait-only one doesn't, and upside-down is iPad's alone. Frames, points \
-                and screenshots follow what the app shows. Each start of the simulator begins in portrait.
-                """
+            abstract: "Turn an iOS simulator, as in a hand: an app that can't turn stays put.",
+            discussion: "upside-down is iPad's alone. A start begins in portrait."
         )
-        @Argument(help: ArgumentHelp("portrait, landscape-left, landscape-right or upside-down.", valueName: "orientation")) public var orientation: Orientation
+        @Argument public var orientation: Orientation
         @Flag(help: "Print the result as JSON.") public var json = false
         public init() {}
     }
 
     public struct Keyboard: ParsableCommand {
         public static let configuration = CommandConfiguration(
-            abstract: "Show an iOS simulator's on-screen keyboard while a text field has focus, or hide it.",
-            discussion: """
-                hide connects a hardware keyboard, as a Mac's is to Simulator.app: a text field with focus shows no \
-                keyboard, and the app has the whole screen. show disconnects it, so the keyboard comes up as on a \
-                phone and covers part of the app. type and key work either way.
-                """
+            abstract: "Show or hide an iOS simulator's on-screen keyboard.",
+            discussion: "hide connects a hardware keyboard, as Simulator.app does. type and key work either way."
         )
         public enum Visibility: String, CaseIterable, ExpressibleByArgument, Sendable { case show, hide }
-        @Argument(help: ArgumentHelp("show or hide.", valueName: "show|hide")) public var visibility: Visibility
+        @Argument public var visibility: Visibility
         @Flag(help: "Print the result as JSON.") public var json = false
         public init() {}
     }

@@ -93,8 +93,9 @@ struct UsageTests {
         }
         #expect(usageLines.allSatisfy { $0.hasPrefix("USAGE: hobo ui ") || $0.hasPrefix("USAGE: hobo snapshot ") })
         #expect(text.hasSuffix(Usage.conventions.trimmingCharacters(in: .whitespacesAndNewlines)))
-        // What the skill's example asks for fits in one tool result.
-        #expect(Usage.text(of: ["start", "exec", "cp", "ui", "screenshot"], columns: 80).utf8.count < 25_000)
+        // What the skill's example asks for fits in one tool result: Claude Code's Bash keeps 30,000
+        // characters.
+        #expect(Usage.text(of: ["start", "exec", "cp", "ui", "screenshot"], columns: 80).utf8.count < 28_000)
         #expect(Usage.text(columns: 100).contains(text.components(separatedBy: "\n\n").first!))
     }
 
