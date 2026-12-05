@@ -213,8 +213,9 @@ public enum WindowsInstallMedia {
     /// year, its Unix time and the zone's offset from UTC then, both in seconds. ICU's name may be
     /// newer than the Windows being installed (`America/Vancouver`'s became `British Columbia Standard
     /// Time` when British Columbia stopped changing its clocks), so a guest that doesn't know it takes
-    /// a zone of its own whose clock agrees at every moment. The moments are the start of each month
-    /// and either side of each change of the clocks.
+    /// a zone of its own whose clock agrees at every moment. A zone ICU has no Windows name for, such
+    /// as `Antarctica/Troll`, goes by its own name, which no Windows knows. The moments are the start
+    /// of each month and either side of each change of the clocks.
     static func timeZoneFile(for zone: TimeZone, from now: Date = Date()) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
@@ -226,18 +227,17 @@ public enum WindowsInstallMedia {
             after = change
         }
         let lines = moments.sorted().map { "\(Int($0.timeIntervalSince1970)) \(zone.secondsFromGMT(for: $0))" }
-        return ([windowsName(ofTimeZone: zone.identifier)] + lines).joined(separator: "\n") + "\n"
+        return ([windowsName(ofTimeZone: zone.identifier) ?? zone.identifier] + lines).joined(separator: "\n") + "\n"
     }
 
-    /// The Windows name of the macOS time zone `identifier`.
-    static func windowsName(ofTimeZone identifier: String) -> String {
+    /// The Windows name of the macOS time zone `identifier`, if ICU knows one.
+    static func windowsName(ofTimeZone identifier: String) -> String? {
         var name = [UInt16](repeating: 0, count: 128)
         let id = Array(identifier.utf16)
         var status: Int32 = 0
         let length = ucal_getWindowsTimeZoneID(id, Int32(id.count), &name, Int32(name.count), &status)
-        // ICU knows every zone macOS offers; UTC is a fine clock for one it doesn't. Its warnings are
-        // negative and its errors positive.
-        guard status <= 0, length > 0 else { return "UTC" }
+        // Its warnings are negative and its errors positive.
+        guard status <= 0, length > 0 else { return nil }
         return String(decoding: name.prefix(Int(length)), as: UTF16.self)
     }
 

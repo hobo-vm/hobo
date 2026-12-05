@@ -7,9 +7,10 @@ $hobo = 'C:\ProgramData\Hobo'
 # Hobo's own scripts run through hobo-agent, and provision steps as scripts, which Windows refuses by default.
 Set-ExecutionPolicy Bypass -Scope LocalMachine -Force
 
-# The host's time zone, from timezone.txt: its Windows name, then a line for each of some moments over
-# the coming year, its Unix time and the zone's offset from UTC then, in seconds. A Windows older than
-# the name takes the first zone it has whose clock agrees at every moment, and UTC if none does.
+# The host's time zone, from timezone.txt: its Windows name (or its own, if it has none), then a line
+# for each of some moments over the coming year, its Unix time and the zone's offset from UTC then, in
+# seconds. A Windows that doesn't know the name takes the first zone it has whose clock agrees at every
+# moment, and UTC if none does.
 $timeZone = Get-Content "$hobo\timezone.txt"
 $zones = Get-TimeZone -ListAvailable
 $zone = $zones | Where-Object Id -eq $timeZone[0]

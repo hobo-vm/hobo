@@ -146,9 +146,9 @@ import Testing
     @Test(arguments: [
         ("America/Los_Angeles", "Pacific Standard Time"),
         ("Asia/Tokyo", "Tokyo Standard Time"),
-        ("Not/AZone", "UTC"),
-    ])
-    func aTimeZoneGetsItsWindowsName(_ identifier: String, _ expected: String) {
+        ("Antarctica/Troll", nil),
+    ] as [(String, String?)])
+    func aTimeZoneGetsItsWindowsName(_ identifier: String, _ expected: String?) {
         #expect(WindowsInstallMedia.windowsName(ofTimeZone: identifier) == expected)
     }
 
@@ -173,6 +173,12 @@ import Testing
         #expect(summer.max() == Date(timeIntervalSince1970: 1_825_577_999))
         // The start of every month over the year, and both sides of both changes.
         #expect(offsets.values.map(\.count).reduce(0, +) == 13 + 4)
+    }
+
+    @Test func aZoneWithNoWindowsNameGoesByItsOwnSoTheGuestMatchesItsOffsets() {
+        // Not UTC, which a guest would take as is, though Troll's clocks are two hours ahead in summer.
+        let file = WindowsInstallMedia.timeZoneFile(for: TimeZone(identifier: "Antarctica/Troll")!)
+        #expect(file.hasPrefix("Antarctica/Troll\n"))
     }
 
     @Test func aZoneWhoseClocksDontChangeHasOneOffset() {
