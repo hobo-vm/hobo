@@ -77,6 +77,24 @@ import Testing
         }
     }
 
+    /// A frame's own bundle that can't be read says so, rather than that the frame isn't installed;
+    /// another bundle that can't be read is passed over.
+    @Test func anUnreadableFrameIsAnErrorOnlyInItsOwnBundle() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let broken = directory.appending(path: "broken.devicechrome/Contents/Resources")
+        try FileManager.default.createDirectory(at: broken, withIntermediateDirectories: true)
+        try Data("{".utf8).write(to: broken.appending(path: "chrome.json"))
+        try write("renamed", identifier: "com.apple.dt.devicekit.chrome.phone11")
+        #expect(try SimulatorChrome.load(identifier: "com.apple.dt.devicekit.chrome.phone11", from: directory).identifier.hasSuffix("phone11"))
+
+        #expect {
+            try SimulatorChrome.load(identifier: "com.apple.dt.devicekit.chrome.broken", from: directory)
+        } throws: { error in
+            guard case .unreadable(let bundle, _) = error as? SimulatorChromeError else { return false }
+            return bundle.hasSuffix("broken.devicechrome")
+        }
+    }
+
     /// An iPhone: the body is the screen and the frame's sizing around it, with room for the side
     /// buttons, which stand out from the body's edges.
     @Test func laysOutAPhone() throws {
