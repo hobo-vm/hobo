@@ -142,7 +142,7 @@ func start(spec commandSpec) (process, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(commandLineUTF16)-1 > maxCommandLine {
+	if !spec.desktop && len(commandLineUTF16)-1 > maxCommandLine {
 		return nil, fmt.Errorf("starting %s: its command line is longer than the %d characters Windows allows", commandLine, maxCommandLine)
 	}
 
