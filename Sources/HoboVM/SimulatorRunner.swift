@@ -29,9 +29,9 @@ public final class SimulatorRunner {
     private var device: SimulatorDevice?
     private var deviceSet: URL?
     private var lease: RunLease?
-    /// The boot, while `simctl` is at it and afterwards. A stop waits for it: `simctl` goes on
-    /// booting the device whatever this process does, so shutting down under it could come too
-    /// early and leave the device booted with no process.
+    /// The `simctl boot` task, kept once it has finished. A stop waits for it before shutting the
+    /// device down: `simctl` goes on booting the device whatever this process does, so a shutdown
+    /// sent during the boot could leave the device booted with no process.
     private var booting: Task<Void, any Error>?
     private var signals: [any DispatchSourceSignal] = []
 
