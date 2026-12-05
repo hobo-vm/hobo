@@ -129,7 +129,9 @@ global VMs on 2026-11-01.
    `config.json`, which is the truth thereafter: `os`, `cpus`, `memory` and `disk` (bytes),
    `macAddress` (fixed at create, so the DHCP lease and `hobo ip` are stable), `guestOSVersion`,
    `created`, `recipeSHA256` and `sourceSHA256` (`guestOSVersion` is `27.2.0 (26B123)` for
-   macOS, and names the distribution for Linux, e.g. `Ubuntu 26.04` from `/etc/os-release`),
+   macOS, names the distribution for Linux, e.g. `Ubuntu 26.04 arm64` from `/etc/os-release`,
+   and the edition for Windows, e.g. `Windows 11 Pro on Arm (26300)`: every guest is arm64, and
+   saying so in `hobo list` tells an agent which builds to fetch),
    `ephemeral` (decision 12) and, for Linux, `nicMatchedByDriver` (decision 21).
    `hobo set` changes CPUs, memory, disk (grow only) and
    persistent shares, all on a stopped VM, and `--keep` clears `ephemeral`, on a running or

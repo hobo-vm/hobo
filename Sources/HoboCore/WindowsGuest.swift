@@ -12,7 +12,10 @@ public enum WindowsGuest {
     public static let temporaryDirectory = "C:/Windows/Temp"
 
     public static let shutdownCommand = "shutdown.exe /s /t 0"
-    public static let versionCommand = "$o = Get-CimInstance Win32_OperatingSystem; $o.Caption + ' (' + $o.BuildNumber + ')'"
+    /// e.g. `Windows 11 Pro on Arm (26300)`. Virtualization runs only arm64 guests, so the
+    /// architecture is written in rather than read: it tells an agent to pick arm64 downloads.
+    public static let versionCommand =
+        "$o = Get-CimInstance Win32_OperatingSystem; ($o.Caption -replace '^Microsoft ', '') + ' on Arm (' + $o.BuildNumber + ')'"
     /// `Update-HostStorageCache` first: Windows may not have noticed the disk grew. A partition
     /// already filling the disk is left alone, so that repeating this is safe.
     public static let growDiskCommand = """

@@ -46,7 +46,7 @@ struct WindowsIntegrationTests {
 
         let config = try VMConfig.load(from: work.appending(path: "vms/vm.hobovm/config.json"))
         #expect(config.os == .windows)
-        #expect(config.guestOSVersion.contains("Windows"))
+        #expect(config.guestOSVersion.contains(/^Windows .+ on Arm \(\d+\)$/), "\(config.guestOSVersion)")
         try #require(try session.run(["start", "vm"]).status == 0)
         func powerShell(_ line: String) throws -> WindowsSession.Result {
             try session.run(["exec", "vm", "--", "powershell.exe", "-NoProfile", "-Command", line])
