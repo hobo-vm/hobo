@@ -77,7 +77,8 @@ public struct SimulatorChrome: Sendable, Equatable {
         // A bundle is named after the identifier's last part (`…chrome.phone11` is `phone11.devicechrome`);
         // that one is read first, and the rest only if it isn't the one.
         let named = identifier.split(separator: ".").last.map { "\($0).devicechrome" }
-        for bundle in bundles.sorted(by: { a, b in a.lastPathComponent == named && b.lastPathComponent != named }) where bundle.pathExtension == "devicechrome" {
+        let namedFirst = bundles.sorted { a, b in a.lastPathComponent == named && b.lastPathComponent != named }
+        for bundle in namedFirst where bundle.pathExtension == "devicechrome" {
             let resources = bundle.appending(path: "Contents/Resources", directoryHint: .isDirectory)
             guard let data = try? Data(contentsOf: resources.appending(path: "chrome.json")) else { continue }
             let file: File
