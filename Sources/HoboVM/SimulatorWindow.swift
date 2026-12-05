@@ -87,6 +87,8 @@ final class SimulatorWindow: NSObject, NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) { placeDevice() }
 
+    func windowDidResignKey(_ notification: Notification) { deviceView.releaseKeys() }
+
     /// Shows the window as `GuestWindowPresence.show` says, the screen following the device.
     func show(activate: Bool = true) {
         deviceView.startShowingScreen()
@@ -163,6 +165,8 @@ final class SimulatorDeviceView: NSView {
     /// The button the mouse went down on, drawn pressed until it comes up.
     private var pressed: SimulatorChrome.Layout.Button?
     private var touching = false
+    /// The keys and modifiers sent down to the device and not yet up.
+    private var heldKeys: Set<UInt16> = []
 
     init(chrome: SimulatorChrome, device: SimulatorKitDevice) {
         self.chrome = chrome
@@ -295,9 +299,61 @@ final class SimulatorDeviceView: NSView {
         }
     }
 
-    override func keyDown(with event: NSEvent) { device.key(event) }
-    override func keyUp(with event: NSEvent) { device.key(event) }
-    override func flagsChanged(with event: NSEvent) { device.key(event) }
+    override func keyDown(with event: NSEvent) {
+        heldKeys.insert(event.keyCode)
+        device.key(event.keyCode, down: true)
+    }
+
+    override func keyUp(with event: NSEvent) {
+        // Not for a key whose down went to a menu item (⇧⌘H) or another window.
+        guard heldKeys.remove(event.keyCode) != nil else { return }
+        device.key(event.keyCode, down: false)
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        guard let down = Self.modifierIsDown(event.keyCode, flags: event.modifierFlags) else { return }
+        if event.keyCode == Self.capsLock {
+            // Each press toggles it, and macOS reports the press alone.
+            device.key(event.keyCode, down: true)
+            device.key(event.keyCode, down: false)
+            return
+        }
+        if down { heldKeys.insert(event.keyCode) } else { heldKeys.remove(event.keyCode) }
+        device.key(event.keyCode, down: down)
+    }
+
+    /// Lets go of every key the device has down. A key or modifier held when the window stops
+    /// being key (⌘Tab) comes up in another app, so the device would otherwise keep it down:
+    /// repeating, or every later key a ⌘ shortcut.
+    func releaseKeys() {
+        for keyCode in heldKeys { device.key(keyCode, down: false) }
+        heldKeys.removeAll()
+    }
+
+    static let capsLock: UInt16 = 57
+
+    /// Whether the modifier `keyCode` is now down, from the flags of its `flagsChanged` event, or
+    /// nil for a key code that isn't a modifier. Left and right are told apart by the flags' device
+    /// bits (`NX_DEVICEL…KEYMASK`), so letting go of one while the other is held reads as up.
+    static func modifierIsDown(_ keyCode: UInt16, flags: NSEvent.ModifierFlags) -> Bool? {
+        let deviceBit: UInt? = switch keyCode {
+        case 59: 0x1 // left control
+        case 56: 0x2 // left shift
+        case 60: 0x4 // right shift
+        case 55: 0x8 // left command
+        case 54: 0x10 // right command
+        case 58: 0x20 // left option
+        case 61: 0x40 // right option
+        case 62: 0x2000 // right control
+        default: nil
+        }
+        if let deviceBit { return flags.rawValue & deviceBit != 0 }
+        switch keyCode {
+        case capsLock: return flags.contains(.capsLock)
+        case 63: return flags.contains(.function)
+        default: return nil
+        }
+    }
 }
 
 /// The layer the screen's surface is shown in. Clicks go through it to the device view, which

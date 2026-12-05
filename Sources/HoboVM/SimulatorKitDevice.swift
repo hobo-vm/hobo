@@ -131,10 +131,17 @@ final class SimulatorKitDevice {
         send(make(&point, nil, Self.touchScreenTarget, type.rawValue, pixels, 0))
     }
 
-    /// A key going down or up, or a modifier changing, on the device's hardware keyboard.
-    func key(_ event: NSEvent) {
+    /// The key with the Mac virtual key code `keyCode` going down or up on the device's hardware
+    /// keyboard. SimulatorKit reads only an event's key code and whether it is a `keyDown`, so a
+    /// modifier, which AppKit reports as `flagsChanged`, is sent as a key going down or up too.
+    func key(_ keyCode: UInt16, down: Bool) {
         typealias Make = @convention(c) (NSEvent) -> UnsafeMutableRawPointer?
-        guard let make = function("IndigoHIDMessageForKeyboardNSEvent", as: Make.self) else { return }
+        guard let make = function("IndigoHIDMessageForKeyboardNSEvent", as: Make.self),
+            let event = NSEvent.keyEvent(
+                with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: keyCode
+            )
+        else { return }
         send(make(event))
     }
 

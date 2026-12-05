@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import HoboControl
 import HoboCore
@@ -222,5 +223,32 @@ import Testing
         await #expect(throws: GuestKindError.notForSimulator(.snapshots, name: "iphone")) {
             try await lifecycle.restoreSnapshot("iphone", tag: "a", force: false, startedBy: nil)
         }
+    }
+}
+
+/// How a simulator's window reads a modifier key's `flagsChanged` event: SimulatorKit takes only
+/// a key going down or up, so the window has to say which.
+@MainActor
+@Suite struct SimulatorModifierKeyTests {
+    @Test func aModifierIsDownWhileItsOwnDeviceBitIsSet() {
+        let leftShiftDown = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.shift.rawValue | 0x2)
+        #expect(SimulatorDeviceView.modifierIsDown(56, flags: leftShiftDown) == true)
+        #expect(SimulatorDeviceView.modifierIsDown(56, flags: []) == false)
+    }
+
+    @Test func lettingGoOfOneShiftWhileTheOtherIsHeldIsUp() {
+        // Right shift still held: the device-independent .shift stays set.
+        let rightShiftHeld = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.shift.rawValue | 0x4)
+        #expect(SimulatorDeviceView.modifierIsDown(56, flags: rightShiftHeld) == false)
+        #expect(SimulatorDeviceView.modifierIsDown(60, flags: rightShiftHeld) == true)
+    }
+
+    @Test func capsLockAndFunctionFollowTheirFlags() {
+        #expect(SimulatorDeviceView.modifierIsDown(SimulatorDeviceView.capsLock, flags: .capsLock) == true)
+        #expect(SimulatorDeviceView.modifierIsDown(63, flags: []) == false)
+    }
+
+    @Test func aKeyThatIsntAModifierIsNeither() {
+        #expect(SimulatorDeviceView.modifierIsDown(0, flags: .shift) == nil)
     }
 }
