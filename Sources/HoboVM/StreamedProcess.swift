@@ -49,7 +49,11 @@ enum StreamedProcess {
                     continuation.resume(returning: process.terminationReason == .uncaughtSignal ? 128 + status : status)
                 }
                 do {
-                    try runner.withLock { try $0.run() }
+                    try runner.withLock { process in
+                        try process.run()
+                        // A cancel that came before the run found nothing to end.
+                        if Task.isCancelled { process.terminate() }
+                    }
                 } catch {
                     for (_, pipe) in pipes { pipe.fileHandleForReading.readabilityHandler = nil }
                     continuation.resume(throwing: error)

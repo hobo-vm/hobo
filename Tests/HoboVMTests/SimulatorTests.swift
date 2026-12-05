@@ -47,6 +47,17 @@ import Testing
         #expect(ContinuousClock.now - started < .seconds(30))
     }
 
+    /// A client that hangs up before the tool has even started still ends it.
+    @Test func aStreamedProcessCancelledBeforeItStartsEnds() async throws {
+        let started = ContinuousClock.now
+        let status = try await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await StreamedProcess.run("/bin/sleep", ["60"]) { _, _ in }
+        }.value
+        #expect(status == 128 + SIGTERM)
+        #expect(ContinuousClock.now - started < .seconds(30))
+    }
+
     /// Something left running in the background holds the pipes open; the command's own exit ends the wait.
     @Test func aStreamedProcessDoesntWaitForWhatItLeftRunning() async throws {
         let collected = Collected()
