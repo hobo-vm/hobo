@@ -500,7 +500,9 @@ final class SimulatorBackend: UIBackend {
 
     func app(of element: SimulatorElement) -> AppIdentity {
         let pid = device.pid(of: element.object)
-        let root = lineage(element).last
+        // An element of another process (an alert of the system's over the app) isn't in the walk of
+        // the app in front, so its lineage ends at itself, whose label isn't an app's name.
+        let root = lineage(element).last.flatMap { $0.isRoot && device.pid(of: $0.object) == pid ? $0 : nil }
         return identity(pid: pid, label: root.flatMap { $0.object.attribute("AXDescription") as? String })
     }
 
