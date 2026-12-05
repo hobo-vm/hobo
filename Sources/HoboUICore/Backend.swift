@@ -74,8 +74,8 @@ public protocol UIBackend {
     func type(_ text: String)
     func pause(_ seconds: Double)
 
-    // A touch screen's (an iOS simulator's): `UIDriver` asks for these there alone, and the
-    // other backends take the defaults below.
+    // For a touch screen (an iOS simulator's): `UIDriver` calls these only there, and the other
+    // backends take the defaults below.
 
     /// A touch at `point` held for `seconds`: a long press.
     func touch(at point: CGPoint, hold seconds: Double)
