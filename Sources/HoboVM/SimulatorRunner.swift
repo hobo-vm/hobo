@@ -76,7 +76,7 @@ public final class SimulatorRunner {
         deviceSet = vm.simulatorDevices
         // From now on, the simulator going without a process deletes it.
         if config.ephemeral { try Data().write(to: vm.bundle.appending(path: VMStore.startedMarker)) }
-        lease = RunLease(limits: leaseLimits, config: config, file: configFile, name: name, log: log)
+        lease = RunLease(limits: leaseLimits, config: config, configFile: configFile, name: name, log: log)
         server = try ControlServer(path: job.socket) { [weak self] request, reply in
             await self?.handle(request, reply: reply) ?? .error("the simulator's process is shutting down")
         }

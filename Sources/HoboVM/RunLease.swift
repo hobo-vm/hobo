@@ -13,14 +13,14 @@ final class RunLease {
     private let clock = SuspendingClock()
     /// Nil if nothing ends this run on its own: a normal VM, both limits off, or `hobo set --keep`.
     private var lease: Lease?
-    private let config: URL
+    private let configFile: URL
     private let name: String
     private let log: @Sendable (String) -> Void
 
-    /// `config` is the VM's `config.json`, as it was read when the run began.
-    init(limits: LeaseLimits, config: VMConfig, file: URL, name: String, log: @escaping @Sendable (String) -> Void) {
+    /// `config` is `configFile` as it was read when the run began.
+    init(limits: LeaseLimits, config: VMConfig, configFile: URL, name: String, log: @escaping @Sendable (String) -> Void) {
         lease = config.ephemeral ? limits.lease() : nil
-        self.config = file
+        self.configFile = configFile
         self.name = name
         self.log = log
     }
@@ -63,7 +63,7 @@ final class RunLease {
     /// `hobo set --keep` only changes `config.json`, so it is read again wherever the lease matters:
     /// a kept VM has no lease from then on. Returns whether the file could be read.
     private func refreshFromConfig() -> Bool {
-        guard let config = try? VMConfig.load(from: config) else { return false }
+        guard let config = try? VMConfig.load(from: configFile) else { return false }
         if !config.ephemeral { lease = nil }
         return true
     }

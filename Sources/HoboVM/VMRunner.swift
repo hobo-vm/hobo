@@ -87,7 +87,7 @@ public final class VMRunner {
         let config = try VMConfig.load(from: vm.bundle.appending(path: VMStore.configFile))
         // From now on, the VM going without a process and saved state deletes it.
         if config.ephemeral { try Data().write(to: vm.bundle.appending(path: VMStore.startedMarker)) }
-        lease = RunLease(limits: leaseLimits, config: config, file: vm.bundle.appending(path: VMStore.configFile), name: name, log: log)
+        lease = RunLease(limits: leaseLimits, config: config, configFile: vm.bundle.appending(path: VMStore.configFile), name: name, log: log)
         guard let mac = VZMACAddress(string: config.macAddress) else { throw RunnerError.badMACAddress(config.macAddress) }
 
         server = try ControlServer(path: job.socket) { [weak self] request, reply in
