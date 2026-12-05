@@ -103,6 +103,24 @@ extension Recipe {
         """
     }
 
+    /// The starter `Hobo.toml` written by `hobo init --os ios`: the simulator `runtime` runs on a
+    /// `device`, by the names `hobo images --os ios` lists.
+    public static func template(simulator runtime: String, device: String) -> String {
+        """
+        # Hobo recipe: make an iOS simulator from it with `hobo create <name>`.
+        # A simulator runs on this Mac, headless, with no hardware settings or [[provision]] steps:
+        # prepare it once (hobo start, hobo app install, hobo exec -- defaults write …, hobo stop),
+        # then run each test in a throwaway clone (hobo start <name> --ephemeral).
+
+        [source]
+        # An iOS runtime Xcode has installed, and a device type it runs: `hobo images --os ios` lists
+        # both. The runtime is named by version, so Xcode's updates to its build don't break this.
+        simulator = "\(runtime)"
+        device    = "\(device)"
+
+        """
+    }
+
     /// Installs `ubuntu-desktop-minimal` and sets it up for unattended use: GDM logs hobo in at
     /// boot, GNOME's first-login and post-upgrade welcome wizards never run (the second ignores
     /// `gnome-initial-setup-done`), and the session never blanks or locks, so screenshots and UI

@@ -15,12 +15,15 @@ public struct GuestScreenshot: Equatable, Sendable {
 
     public static let pngSignature = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 
-    /// What to run in the desktop session of a guest running `os`; the PNG is its stdout.
-    public static func command(for os: VMConfig.OS) -> [String] {
+    /// What to run in the desktop session of a guest running `os`; the PNG is its stdout. Nil for
+    /// an iOS simulator, whose screen its own process captures from the host
+    /// (`ControlRequest.screenshot`).
+    public static func command(for os: VMConfig.OS) -> [String]? {
         switch os {
         case .macOS: macOSCommand
         case .linux: linuxCommand
         case .windows: WindowsGuest.screenshotCommand
+        case .iOS: nil
         }
     }
 

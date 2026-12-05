@@ -16,9 +16,6 @@ public final class VMRunner {
     static let saveAfterForcedStopTimeout: Duration = .seconds(60)
     nonisolated static let outputChunkBytes = 64 << 10
 
-    /// Stops while the host sleeps, along with whatever was using the VM.
-    private let leaseClock = SuspendingClock()
-
     let store: VMStore
     let name: String
     /// Whether to show the window once the guest is ready (`start --gui`).
@@ -48,8 +45,8 @@ public final class VMRunner {
     private var snapshotSave: Task<ControlResponse, Never>?
     /// The VM's name as its bundle spells it, once found; `name` may differ in case.
     private var bundleName: String?
-    /// Nil if nothing ends this run on its own: a normal VM, both limits off, or `hobo set --keep`.
-    private var lease: Lease?
+    /// The run's idle timeout and maximum life, if it is ephemeral; nil until the VM is found.
+    private var lease: RunLease?
 
     public init(
         store: VMStore = .standard(), name: String, gui: Bool = false, activateWindow: Bool = true, runShares: [VMShare] = [], leaseLimits: LeaseLimits = LeaseLimits(),
@@ -90,7 +87,7 @@ public final class VMRunner {
         let config = try VMConfig.load(from: vm.bundle.appending(path: VMStore.configFile))
         // From now on, the VM going without a process and saved state deletes it.
         if config.ephemeral { try Data().write(to: vm.bundle.appending(path: VMStore.startedMarker)) }
-        if config.ephemeral { lease = leaseLimits.lease() }
+        lease = RunLease(limits: leaseLimits, config: config, configFile: vm.bundle.appending(path: VMStore.configFile), name: name, log: log)
         guard let mac = VZMACAddress(string: config.macAddress) else { throw RunnerError.badMACAddress(config.macAddress) }
 
         server = try ControlServer(path: job.socket) { [weak self] request, reply in
@@ -233,74 +230,32 @@ public final class VMRunner {
         }
     }
 
-    /// Decision 18: once the boot sequence has ended, however it ended, so a short timeout can't end
-    /// a guest still booting and a stuck boot still gets cleaned up. A 1 s tick rather than a sleep
-    /// until the deadline, which requests and the window keep moving.
+    /// Decision 18: once the boot sequence has ended, however it ended.
     private func startLeaseCountdown() {
-        guard lease != nil else { return }
-        lease?.start(at: leaseClock.now)
-        Task {
-            while lease != nil {
-                try? await Task.sleep(for: .seconds(1), clock: leaseClock)
-                checkLease()
-            }
-        }
-    }
-
-    private func checkLease() {
-        guard status.state != .stopping else { return }
-        let now = leaseClock.now
-        lease?.setWindowShown(window?.isShown ?? false, at: now)
-        guard let expiry = lease?.expiry(at: now) else { return }
-        guard refreshLeaseFromConfig() else {
-            // It may have been kept; only `config.json` can say, so nothing is deleted on a guess.
-            log("warning: \(VMStore.configFile) is unreadable, so \(name) stays up past its lease")
-            lease?.postpone(at: now)
-            return
-        }
-        guard lease != nil else { return } // Kept since the countdown started.
-        switch expiry {
-        case .idle(let timeout): log("Idle for \(TimeLimit.after(seconds: timeout.secondsRoundedUp)); stopping")
-        case .maxLife(let life): log("Up for its maximum life of \(TimeLimit.after(seconds: life.secondsRoundedUp)); stopping")
-        }
-        beginStop(force: false)
-    }
-
-    /// `hobo set --keep` only changes `config.json`, so it is read again wherever the lease matters:
-    /// a kept VM has no lease from then on. Returns whether the file could be read.
-    private func refreshLeaseFromConfig() -> Bool {
-        guard let config = try? VMConfig.load(from: store.bundle(for: name).appending(path: VMStore.configFile)) else { return false }
-        if !config.ephemeral { lease = nil }
-        return true
+        lease?.startCountdown(
+            windowShown: { [weak self] in self?.window?.isShown ?? false },
+            isStopping: { [weak self] in self?.status.state == .stopping },
+            expire: { [weak self] in self?.beginStop(force: false) }
+        )
     }
 
     private func currentStatus() -> VMRunStatus {
         var status = status
         status.windowShown = window?.isShown ?? false
-        if lease != nil { _ = refreshLeaseFromConfig() }
-        let now = leaseClock.now
-        lease?.setWindowShown(status.windowShown, at: now)
-        if let lease {
-            status.idleTimeoutSeconds = lease.idleTimeout?.secondsRoundedUp
-            status.maxLifeSeconds = lease.maxLife?.secondsRoundedUp
-            if status.state != .stopping {
-                status.idleSecondsRemaining = lease.idleRemaining(at: now)?.secondsRoundedUp
-                status.lifeSecondsRemaining = lease.lifeRemaining(at: now)?.secondsRoundedUp
-            }
-        }
+        lease?.report(in: &status)
         return status
     }
 
     private func handle(_ request: ControlRequest, reply: ControlReply) async -> ControlResponse {
         // `renew` restarts the idle countdown without holding it: its answer reports the time left,
         // and a request holding the countdown would leave none to report.
-        if request == .renew { lease?.renew(at: leaseClock.now) }
+        if request == .renew { lease?.renew() }
         // Other activity holds the idle countdown for as long as it runs: a long `exec` is the
         // opposite of idle. It doesn't hold the maximum life, or a watcher's `exec` could keep a
         // clone up forever. A client that hangs up cancels its request, so an abandoned one can't
         // hold it.
-        if request.holdsIdleTimeout { lease?.requestBegan(at: leaseClock.now) }
-        defer { if request.holdsIdleTimeout { lease?.requestEnded(at: leaseClock.now) } }
+        if request.holdsIdleTimeout { lease?.requestBegan() }
+        defer { if request.holdsIdleTimeout { lease?.requestEnded() } }
         switch request {
         case .status, .renew:
             return .status(currentStatus())
@@ -346,6 +301,8 @@ public final class VMRunner {
             return await withGuest(reply: reply) { shell, onOutput in
                 try await Provisioning.provision(URL(filePath: recipeFile), shell: shell, onOutput: onOutput)
             }
+        case .screenshot, .app:
+            return .error("that is for an iOS simulator, and \(name) is a VM")
         }
     }
 
@@ -604,9 +561,11 @@ public final class VMRunner {
 enum RunnerError: Error, CustomStringConvertible {
     case notUnderLaunchd(String)
     case badMACAddress(String)
+    case notBooted(String)
 
     var description: String {
         switch self {
+        case .notBooted(let name): "\(name) hasn't booted yet; try again in a moment"
         case .notUnderLaunchd(let name): "the VM process for \(name) must be started by launchd (use hobo start \(name))"
         case .badMACAddress(let mac): "config.json has an invalid MAC address \(mac)"
         }

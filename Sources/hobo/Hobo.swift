@@ -39,31 +39,32 @@ enum Entry {
 struct HoboCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "hobo",
-        abstract: "Ephemeral VMs on Apple's Virtualization framework.",
+        abstract: "Ephemeral VMs on Apple's Virtualization framework, and iOS simulators.",
         version: Hobo.version,
         subcommands: [
             Init.self, Validate.self, Images.self, Create.self, List.self, Start.self, Stop.self, Suspend.self, Discard.self, View.self,
-            SSH.self, Exec.self, Copy.self, Remove.self, Screenshot.self, UICommand.self, IP.self, SetCommand.self, Provision.self, Clone.self, SnapshotCommand.self, Rename.self, Delete.self, Claude.self, Usage.self,
+            SSH.self, Exec.self, Copy.self, Remove.self, Screenshot.self, UICommand.self, AppCommand.self, IP.self, SetCommand.self, Provision.self, Clone.self, SnapshotCommand.self, Rename.self, Delete.self, Claude.self, Usage.self,
         ]
     )
 }
 
 /// The guest OS a catalog command is about.
 enum GuestOSOption: String, ExpressibleByArgument, CaseIterable {
-    case macos, linux, windows
+    case macos, linux, windows, ios
 }
 
 struct Init: OutputCommand {
     static let configuration = CommandConfiguration(abstract: "Write a starter recipe: \(Recipe.fileName), or the file -o names.")
 
-    @Option(help: "The guest OS: macos (an IPSW), linux (an Ubuntu cloud image, with a desktop unless --server) or windows (an installer ISO you downloaded).")
+    @Option(help: "The guest OS: macos (an IPSW), linux (an Ubuntu cloud image, with a desktop unless --server), windows (an installer ISO you downloaded) or ios (an iOS simulator, on a runtime Xcode has installed).")
     var os: GuestOSOption = .macos
 
     @Argument(help: ArgumentHelp(
         """
         What to pin the source to: a macOS build from `hobo images` (e.g. 26B123), or with --os linux an Ubuntu \
-        version from `hobo images --os linux` (e.g. 26.04), or with --os windows the path of a Windows on Arm ISO. \
-        Without one, macOS uses "latest" and Linux the newest LTS; Windows needs one.
+        version from `hobo images --os linux` (e.g. 26.04), or with --os windows the path of a Windows on Arm ISO, \
+        or with --os ios an iOS version from `hobo images --os ios` (e.g. 27.2). \
+        Without one, macOS uses "latest", Linux the newest LTS and iOS the newest installed runtime; Windows needs one.
         """,
         valueName: "build-version-or-iso"
     ))
@@ -78,6 +79,9 @@ struct Init: OutputCommand {
     ))
     var recipeFile: String = Recipe.fileName
 
+    @Option(help: ArgumentHelp("With --os ios, the device type, from `hobo images --os ios <version>`. Defaults to the newest plain iPhone.", valueName: "device"))
+    var device: String?
+
     @Flag(help: "Overwrite an existing recipe file.")
     var force = false
 
@@ -88,6 +92,7 @@ struct Init: OutputCommand {
 
     func validate() throws {
         if server && os != .linux { throw ValidationError("--server is for --os linux") }
+        if device != nil && os != .ios { throw ValidationError("--device is for --os ios") }
         var isDirectory: ObjCBool = false
         let namesADirectory = recipeFile.isEmpty || recipeFile.hasSuffix("/")
             || (FileManager.default.fileExists(atPath: recipeURL.path, isDirectory: &isDirectory) && isDirectory.boolValue)
@@ -126,11 +131,19 @@ struct Init: OutputCommand {
             let iso = URL(filePath: pin)
             try WindowsInstallMedia.validate(iso)
             image = .windows(WindowsISO(path: iso.path, sha256: try ImageIndex.standard().hash(of: iso, log: output.log)))
+        case .ios:
+            let catalog = try Simctl.system.catalog()
+            let runtime = try pin.map { try catalog.runtime(named: $0) } ?? catalog.newest()
+            guard let type = try device.map({ try runtime.deviceType(named: $0) }) ?? runtime.defaultDeviceType else {
+                throw SimulatorError.unknownDevice("", runtime: runtime.name, known: [])
+            }
+            image = .ios(SimulatorImage(runtime: runtime.name, version: runtime.version, build: runtime.build, device: type.name))
         }
         let source: RecipeDraft.Source = switch image {
         case .macOS(let image): .macOS(image)
         case .linux(let image): .linux(image, desktop: !server)
         case .windows(let iso): .windows(iso: iso.path, sha256: iso.sha256)
+        case .ios(let simulator): .simulator(runtime: simulator.runtime, device: simulator.device)
         case nil: .macOS(nil)
         }
         try RecipeDraft(source: source).text().write(to: url, atomically: true, encoding: .utf8)
@@ -138,6 +151,7 @@ struct Init: OutputCommand {
         case .macOS(let image): " pinned to \(image.name) \(image.version) (\(image.build))"
         case .linux(let image): " pinned to \(image.name), release \(image.serial)\(server ? "" : ", with a desktop")"
         case .windows(let iso): " pinned to \(URL(filePath: iso.path).lastPathComponent)"
+        case .ios(let simulator): " for an \(simulator.device) simulator on \(simulator.runtime)"
         case nil: ""
         }
         return Reply(Result(path: url.path, image: image), text: "Wrote \(recipeFile)\(pinned)")
@@ -150,36 +164,49 @@ struct WindowsISO: Encodable {
     var sha256: String
 }
 
-/// The image a recipe was pinned to: from a catalog, encoded as the catalog's own record, or an ISO.
+/// The simulator `hobo init --os ios` wrote a recipe for.
+struct SimulatorImage: Encodable {
+    var runtime: String
+    var version: String
+    var build: String
+    var device: String
+}
+
+/// The image a recipe was pinned to: from a catalog, encoded as the catalog's own record, or an ISO,
+/// or a simulator's runtime and device.
 enum CatalogImage: Encodable {
     case macOS(IPSWCatalog.Image)
     case linux(UbuntuCatalog.Image)
     case windows(WindowsISO)
+    case ios(SimulatorImage)
 
     func encode(to encoder: Encoder) throws {
         switch self {
         case .macOS(let image): try image.encode(to: encoder)
         case .linux(let image): try image.encode(to: encoder)
         case .windows(let iso): try iso.encode(to: encoder)
+        case .ios(let simulator): try simulator.encode(to: encoder)
         }
     }
 }
 
 struct Images: OutputCommand {
     static let configuration = CommandConfiguration(
-        abstract: "List the images this Mac can build VMs from: macOS IPSWs, or Ubuntu cloud images.",
+        abstract: "List the images this Mac can build VMs from: macOS IPSWs, Ubuntu cloud images, or installed iOS simulator runtimes.",
         discussion: """
             By default only the newest build of each macOS version, or the newest release of each supported Ubuntu \
             version, is listed. Pass a build or version to `hobo init` to start a recipe pinned to it. macOS IPSWs \
-            come from ipsw.me, Ubuntu images from cloud-images.ubuntu.com.
+            come from ipsw.me, Ubuntu images from cloud-images.ubuntu.com. With --os ios, the list is the iOS runtimes \
+            Xcode has installed, and a version shows the device types it runs; hobo downloads none \
+            (xcodebuild -downloadPlatform iOS does).
             """
     )
 
-    @Option(help: "The guest OS: macos (IPSWs) or linux (Ubuntu cloud images). With windows, says where to get an ISO, since there is no catalog.")
+    @Option(help: "The guest OS: macos (IPSWs), linux (Ubuntu cloud images) or ios (installed simulator runtimes). With windows, says where to get an ISO, since there is no catalog.")
     var os: GuestOSOption = .macos
 
     @Argument(help: ArgumentHelp(
-        "Show the details of this macOS build (e.g. 26B123), or Ubuntu version (e.g. 26.04), instead of the list.",
+        "Show the details of this macOS build (e.g. 26B123), Ubuntu version (e.g. 26.04) or iOS version (e.g. 27.2), instead of the list.",
         valueName: "build-or-version"
     ))
     var build: String?
@@ -218,7 +245,29 @@ struct Images: OutputCommand {
             return Reply(images, text: table(images))
         case .windows:
             throw ValidationError(WindowsInstallMedia.bringYourOwnISO)
+        case .ios:
+            let catalog = try Simctl.system.catalog()
+            if let build {
+                let runtime = try catalog.runtime(named: build)
+                return Reply(runtime, text: details(runtime))
+            }
+            // One runtime of each version is all a recipe can name, so --all has nothing to add.
+            let runtimes = catalog.perVersion
+            if runtimes.isEmpty { throw SimulatorError.noRuntimes }
+            return Reply(runtimes, text: table(runtimes))
         }
+    }
+
+    private func table(_ runtimes: [SimulatorCatalog.Runtime]) -> String {
+        let rows = [["NAME", "VERSION", "BUILD", "DEVICE TYPES"]] + runtimes.map { runtime in
+            [runtime.name, runtime.version, runtime.build, "\(runtime.deviceTypes.count) (hobo images --os ios \(runtime.version))"]
+        }
+        return Table.format(rows)
+    }
+
+    private func details(_ runtime: SimulatorCatalog.Runtime) -> String {
+        labelledFields([("Name", runtime.name), ("Version", runtime.version), ("Build", runtime.build)])
+            + "\n\nDevice types, for a recipe's device:\n" + runtime.deviceTypes.map { "  \($0.name)" }.joined(separator: "\n")
     }
 
     private func table(_ images: [IPSWCatalog.Image]) -> String {
@@ -285,12 +334,20 @@ struct Validate: OutputCommand {
         case .macOS: "macOS"
         case .linux: "Linux"
         case .windows: "Windows"
+        case .iOS: "iOS simulator"
         }
-        var settings = [
-            os,
-            "\(recipe.cpus) CPUs", "\(recipe.memory) memory", "\(recipe.disk) disk",
-            "\(recipe.provisioners.count) provision step(s)",
-        ]
+        var settings: [String]
+        if case .simulator(let runtime, let device) = recipe.source {
+            // A simulator has only its source. Whether Xcode has the runtime is this Mac's to say,
+            // at create, not the recipe's.
+            settings = [os, runtime, device]
+        } else {
+            settings = [
+                os,
+                "\(recipe.cpus) CPUs", "\(recipe.memory) memory", "\(recipe.disk) disk",
+                "\(recipe.provisioners.count) provision step(s)",
+            ]
+        }
         if recipe.guiTesting != nil { settings.append("GUI testing") }
         if !recipe.security.sip { settings.append("SIP off") }
         if !recipe.security.amfi { settings.append("AMFI off") }
@@ -332,10 +389,8 @@ struct Create: OutputCommand {
         if !FileManager.default.fileExists(atPath: recipeFile.path) { throw RecipeError.notFound(path) }
         let options = VMCreator.Options(name: name, recipeFile: recipeFile, holdOnFailure: holdOnFailure)
         let config = try await Self.create(options, output: output)
-        return Reply(
-            VMSummary(try VMStore.standard().find(name)),
-            text: "Created \(name): \(config.osDescription), \(config.cpus) CPUs, \(ByteSize(bytes: config.memory)) memory"
-        )
+        let hardware = config.os == .iOS ? "" : ", \(config.cpus) CPUs, \(ByteSize(bytes: config.memory)) memory"
+        return Reply(VMSummary(try VMStore.standard().find(name)), text: "Created \(name): \(config.osDescription)\(hardware)")
     }
 
     /// `VMCreator` runs on the main actor.
@@ -447,7 +502,9 @@ struct List: OutputCommand {
     }
 
     private static func columns(_ config: VMConfig, used: String) -> [String] {
-        [config.osDescription, String(config.cpus), fileSize(config.memory), "\(used) / \(fileSize(config.disk))"]
+        // A simulator has no hardware of its own: it runs on the host's.
+        if config.os == .iOS { return [config.osDescription, "—", "—", "\(used) / —"] }
+        return [config.osDescription, String(config.cpus), fileSize(config.memory), "\(used) / \(fileSize(config.disk))"]
     }
 }
 
@@ -683,6 +740,7 @@ struct SSH: AsyncParsableCommand {
     func run() async throws {
         let store = VMStore.standard()
         let vm = try store.find(name)
+        try vm.requireVM(for: .ssh)
         let ssh = GuestSSH(host: try GuestChannel(store: store).ipAddress(vm.name), auth: try .forVM(bundle: vm.bundle, home: store.home))
         if print {
             Swift.print(ssh.commandLine(command))
@@ -973,10 +1031,16 @@ struct VMRun: ParsableCommand {
             // Never in the Dock, and takes focus only when `hobo view` or `--gui` shows the window.
             app.setActivationPolicy(.accessory)
             Task {
-                await VMRunner(name: name, gui: gui, activateWindow: activateWindow, runShares: runShares, leaseLimits: leaseLimits, startedBy: startedBy) { line in
+                let log: @Sendable (String) -> Void = { line in
                     print("\(Date.now.formatted(.iso8601)) \(line)")
                     fflush(stdout)
-                }.start()
+                }
+                // An iOS simulator's process is this one too, with a runner of its own.
+                if SimulatorRunner.owns(name) {
+                    await SimulatorRunner(name: name, leaseLimits: leaseLimits, startedBy: startedBy, log: log).start()
+                } else {
+                    await VMRunner(name: name, gui: gui, activateWindow: activateWindow, runShares: runShares, leaseLimits: leaseLimits, startedBy: startedBy, log: log).start()
+                }
             }
             app.run()
         }
@@ -1058,7 +1122,7 @@ struct SetCommand: OutputCommand {
         let store = VMStore.standard()
         let config = try settings.apply(to: name, store: store, log: output.log)
         let vm = try store.find(name)
-        var lines = ["\(vm.name): \(config.cpus) CPUs, \(fileSize(config.memory)) memory, \(fileSize(config.disk)) disk"]
+        var lines = config.os == .iOS ? [] : ["\(vm.name): \(config.cpus) CPUs, \(fileSize(config.memory)) memory, \(fileSize(config.disk)) disk"]
         lines += config.shares.map { "Sharing \($0.path) as \($0.name)\($0.readOnly ? " (read-only)" : "")" }
         if config.diskGrowPending { lines.append("The guest grows into the larger disk at the next hobo start \(vm.name).") }
         if keep { lines.append("\(vm.name) is kept: it stays when it stops.") }
@@ -1222,6 +1286,7 @@ struct SnapshotList: OutputCommand {
     func execute(_ output: Output) async throws -> Reply {
         let store = VMStore.standard()
         let vm = try store.find(name)
+        try vm.requireVM(for: .snapshots)
         let snapshots = store.snapshots(of: vm)
         let rows = [["TAG", "KIND", "CREATED", "SAVED STATE", "UNIQUE"]] + snapshots.map { snapshot in
             [
@@ -1252,7 +1317,9 @@ struct SnapshotDelete: OutputCommand {
     static let jsonStyle = Output.JSONStyle.document
 
     func execute(_ output: Output) async throws -> Reply {
-        try Snapshot.delete(tag, in: try VMStore.standard().find(name).bundle)
+        let vm = try VMStore.standard().find(name)
+        try vm.requireVM(for: .snapshots)
+        try Snapshot.delete(tag, in: vm.bundle)
         return Reply(Result(deleted: tag), text: "Deleted snapshot \(tag) of \(name)")
     }
 }

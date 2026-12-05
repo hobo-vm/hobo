@@ -63,7 +63,7 @@ public struct VMCreator {
         }
 
         let bundle = try store.beginCreate(options.name)
-        let interrupts = InterruptCleanup(bundle: bundle, interrupted: interrupted)
+        let interrupts = InterruptCleanup(bundle: bundle, simctl: store.simctl, interrupted: interrupted)
         defer { interrupts.cancel() }
         do {
             log("Creating \(options.name) from \(options.recipeFile.path) in \(bundle.path)")
@@ -86,7 +86,17 @@ public struct VMCreator {
         case .macOS: try await buildMac(recipe, recipeSHA256: recipeSHA256, in: directory)
         case .linux: try await buildLinux(recipe, recipeSHA256: recipeSHA256, in: directory)
         case .windows: try await buildWindows(recipe, recipeSHA256: recipeSHA256, in: directory)
+        case .iOS: try await buildSimulator(recipe, recipeSHA256: recipeSHA256, in: directory)
         }
+    }
+
+    /// An iOS simulator has nothing to install: `simctl` makes its device from a runtime Xcode has.
+    private func buildSimulator(_ recipe: Recipe, recipeSHA256: String, in directory: URL) async throws -> VMConfig {
+        guard case .simulator(let runtime, let device) = recipe.source else { preconditionFailure("an iOS recipe's source is a simulator") }
+        // Off the main actor: the first boot takes some 20 seconds.
+        return try await Task.detached { [store, log] in
+            try store.simctl.makeSimulator(runtime: runtime, device: device, in: directory, recipeSHA256: recipeSHA256, log: log)
+        }.value
     }
 
     private func buildLinux(_ recipe: Recipe, recipeSHA256: String, in directory: URL) async throws -> VMConfig {
@@ -278,6 +288,8 @@ public struct VMCreator {
         case .local(let url, let sha):
             try images.verify(url, sha256: sha, log: log)
             return (url, sha)
+        case .simulator:
+            preconditionFailure("a simulator has no image to fetch (buildSimulator)")
         }
     }
 
@@ -444,13 +456,15 @@ extension GuestVM {
 private final class InterruptCleanup: Sendable {
     private let sources: [any DispatchSourceSignal]
 
-    init(bundle: URL, interrupted: @escaping @Sendable (String) -> Void) {
+    init(bundle: URL, simctl: Simctl, interrupted: @escaping @Sendable (String) -> Void) {
         sources = [SIGINT, SIGTERM].map { signo in
             signal(signo, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: signo, queue: .global())
             source.setEventHandler {
                 interrupted("deleting \(bundle.path)")
                 WindowsInstallMedia.ejectAttached()
+                // A simulator being made may be booted, and would run on with its files gone.
+                simctl.retire(deviceSet: bundle.appending(path: VMStore.simulatorDevices))
                 try? FileManager.default.removeItem(at: bundle)
                 exit(128 + signo)
             }

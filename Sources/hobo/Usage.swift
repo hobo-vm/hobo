@@ -64,7 +64,7 @@ struct Usage: ParsableCommand {
               Recipes     `create` builds from a \(Recipe.fileName) recipe, ./\(Recipe.fileName) by default.
                           `hobo init` writes a starter (macOS, Ubuntu with --os linux, or Windows with
                           --os windows <iso>) and `hobo validate` checks one. [source] ipsw makes a macOS
-                          guest, image a Linux one, iso a Windows one.
+                          guest, image Linux, iso Windows, simulator an iOS simulator.
               Guest user  `exec`, `cp`, `rm` and `ssh` act as the \(Conventions.username) user
                           (password \(Conventions.password), passwordless sudo; on Windows an elevated
                           administrator, with PowerShell as the shell).

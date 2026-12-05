@@ -3,7 +3,10 @@ import Foundation
 /// A VM's runtime configuration, the bundle's `config.json`. `create` copies the recipe's defaults
 /// here; from then on this, not the recipe, is the truth (`hobo set` changes it).
 public struct VMConfig: Codable, Equatable, Sendable {
-    public enum OS: String, Codable, Sendable { case macOS, linux, windows }
+    /// `iOS` is an iOS simulator (decision 28), which runs on the host rather than in a VM: it has
+    /// a `simulator` and no hardware of its own, so its `cpus`, `memory` and `disk` are 0 and its
+    /// `macAddress` is empty.
+    public enum OS: String, Codable, Sendable { case macOS, linux, windows, iOS }
 
     public var os: OS
     public var cpus: Int
@@ -11,8 +14,8 @@ public struct VMConfig: Codable, Equatable, Sendable {
     public var disk: UInt64
     /// Fixed for the VM's life, so its DHCP lease (and `hobo ip`) is stable; a clone gets a new one.
     public var macAddress: String
-    /// e.g. `27.2.0 (26B123)` for macOS; otherwise it names the OS and that it is Arm, e.g.
-    /// `Ubuntu 26.04 arm64` or `Windows 11 Pro on Arm (26300)`.
+    /// e.g. `27.2.0 (26B123)` for macOS, or `27.2 (24B8117)` for an iOS simulator; otherwise it
+    /// names the OS and that it is Arm, e.g. `Ubuntu 26.04 arm64` or `Windows 11 Pro on Arm (26300)`.
     public var guestOSVersion: String
     public var created: Date
     /// SHA-256 of the recipe file as built (copied verbatim to the bundle's `recipe.toml`).
@@ -41,13 +44,15 @@ public struct VMConfig: Codable, Equatable, Sendable {
     /// A Windows guest built with `[windows] resizable_display`: its patched display driver can leave
     /// 1024×768, so the display is 1920×1200 and follows the window.
     @MissingAsFalse public var resizableDisplay: Bool
+    /// An iOS simulator's device; nil for a VM.
+    public var simulator: SimulatorDevice?
 
     public init(
         os: OS, cpus: Int, memory: UInt64, disk: UInt64, macAddress: String,
         guestOSVersion: String, created: Date, recipeSHA256: String, sourceSHA256: String,
         sip: Bool = true, amfi: Bool = true, guiTesting: Bool = false, diskGrowPending: Bool = false,
         shares: [VMShare] = [], ephemeral: Bool = false, nicMatchedByDriver: Bool = false,
-        resizableDisplay: Bool = false
+        resizableDisplay: Bool = false, simulator: SimulatorDevice? = nil
     ) {
         self.os = os
         self.cpus = cpus
@@ -66,6 +71,7 @@ public struct VMConfig: Codable, Equatable, Sendable {
         self.ephemeral = ephemeral
         self.nicMatchedByDriver = nicMatchedByDriver
         self.resizableDisplay = resizableDisplay
+        self.simulator = simulator
     }
 
     /// A macOS guest's major version (27 of `27.2.0 (26B123)`); nil for another OS.
@@ -73,9 +79,14 @@ public struct VMConfig: Codable, Equatable, Sendable {
         os == .macOS ? IPSWCatalog.major(of: guestOSVersion) : nil
     }
 
-    /// The guest OS for people, e.g. `macOS 27.2.0 (26B123)` or `Ubuntu 26.04`.
+    /// The guest OS for people, e.g. `macOS 27.2.0 (26B123)`, `Ubuntu 26.04` or, for a simulator,
+    /// `iOS 27.2 (24B8117), iPhone 17`.
     public var osDescription: String {
-        os == .macOS ? "macOS \(guestOSVersion)" : guestOSVersion
+        switch os {
+        case .macOS: "macOS \(guestOSVersion)"
+        case .iOS: "iOS \(guestOSVersion)" + (simulator.map { ", \($0.device)" } ?? "")
+        case .linux, .windows: guestOSVersion
+        }
     }
 
     static let encoder: JSONEncoder = {

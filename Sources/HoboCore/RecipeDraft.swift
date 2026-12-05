@@ -8,6 +8,8 @@ public struct RecipeDraft: Equatable, Sendable {
         case linux(UbuntuCatalog.Image, desktop: Bool)
         /// An installer ISO the user downloaded, with its SHA-256.
         case windows(iso: String, sha256: String)
+        /// An iOS simulator: an installed runtime's name and a device type's.
+        case simulator(runtime: String, device: String)
     }
 
     public var source: Source
@@ -23,6 +25,7 @@ public struct RecipeDraft: Equatable, Sendable {
         case .macOS(nil): Recipe.template
         case .linux(let image, let desktop): Recipe.template(pinnedTo: image, desktop: desktop)
         case .windows(let iso, let sha256): Recipe.template(windowsISO: iso, sha256: sha256)
+        case .simulator(let runtime, let device): Recipe.template(simulator: runtime, device: device)
         }
     }
 }

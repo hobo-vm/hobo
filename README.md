@@ -70,6 +70,32 @@ hobo exec ubuntu -- uname -a
 
 Full guide → [hobo.gsquared.app/guests](https://hobo.gsquared.app/guests/)
 
+### iOS simulators
+
+Hobo also runs iOS simulators, the ones Xcode installs, with the commands it has for VMs: a
+simulator is made from a recipe, kept in `~/Hobo`, cloned in seconds, and started as a throwaway
+copy that deletes itself. It runs headless, and Simulator.app never opens. Prepare one simulator
+with your app's settings, then give each test run a fresh clone.
+
+```console
+$ hobo init --os ios && hobo create iphone
+Wrote Hobo.toml for an iPhone 17 simulator on iOS 27.2
+Making an iPhone 17 simulator on iOS 27.2 (24B8117)
+Created iphone: iOS 27.2 (24B8117), iPhone 17
+
+$ hobo start iphone --ephemeral
+Cloned iphone to iphone-ae2b
+iphone-ae2b is running; deleted after 30m idle or 3h running
+
+$ hobo app install iphone-ae2b Build/MyApp.app
+$ hobo app launch iphone-ae2b com.example.MyApp --env API_URL=http://127.0.0.1:8080
+$ hobo screenshot iphone-ae2b -o home.png
+$ hobo stop iphone-ae2b
+Stopped and deleted iphone-ae2b, which was ephemeral
+```
+
+Full guide → [hobo.gsquared.app/simulators](https://hobo.gsquared.app/simulators/)
+
 ### Running VMs
 
 VMs have names, and `hobo list` shows them all with their state and disk use. `hobo start` boots
