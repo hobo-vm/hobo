@@ -185,6 +185,25 @@ struct SimulatorIntegrationTests {
         shutdown.waitUntilExit()
         try eventually("hobo notices the shutdown") { try session.run(["list"]).text.contains(/sim\s+stopped\s/) }
 
+        // A stop while the device is still booting waits for the boot and then shuts it down, so
+        // none is left booted with no process. A booted device boots again in about a second, so
+        // the stop goes as soon as the simulator's process has its socket, before it boots; `start`
+        // failing shows the stop came during the boot.
+        let socket = VMStore(directory: vms).job(for: "sim").socket
+        let starting = try session.start(["start", "sim"])
+        try eventually("the simulator's process opens its socket") { FileManager.default.fileExists(atPath: socket.path) }
+        #expect(try session.run(["stop", "sim"]).text.contains("Stopped sim"))
+        starting.waitUntilExit()
+        #expect(starting.terminationStatus != 0, "the stop came after the boot, so this tested a plain stop")
+        #expect(try session.run(["list"]).text.contains(/sim\s+stopped\s/))
+        // A `simctl` boot outlives the process that ran it, so the device has to stay off.
+        let stillOff = ContinuousClock.now + .seconds(10)
+        while ContinuousClock.now < stillOff {
+            let state = try Simctl.system.state(of: device.udid, in: vms.appending(path: "sim.hobovm/devices"))
+            try #require(state == .shutdown, "a device with no process to shut it down is \(String(describing: state))")
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+
         // Rename, a kept clone, and delete, which leaves nothing behind.
         #expect(try session.run(["rename", "sim", "phone"]).status == 0)
         #expect(try session.run(["clone", "phone", "copy"]).status == 0)
