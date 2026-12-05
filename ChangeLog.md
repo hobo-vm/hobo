@@ -10,6 +10,8 @@ says how the file is kept).
 
 ### Changed
 
+- The guidance hobo gives agents says that on a Windows guest each `hobo exec` already sees what an install added to PATH, so they stop rebuilding PATH by hand after `winget install` (#63)
+
 ### Fixed
 
 ## 0.6.0 - 2026-12-02
