@@ -201,6 +201,8 @@ public struct VMStore: Sendable {
         var named: Set<String> = []
         for name in names() {
             let bundle = bundle(for: name)
+            // Gone since it was listed: renamed, maybe, so its set is named under a name not read.
+            guard FileManager.default.fileExists(atPath: bundle.path) else { return }
             if FileManager.default.fileExists(atPath: bundle.appending(path: Self.buildingMarker).path) {
                 // A build that died is no longer making anything, so its set can go.
                 guard case .failed = status(of: bundle, job: nil) else { return }
