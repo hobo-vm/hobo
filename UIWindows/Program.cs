@@ -320,18 +320,18 @@ namespace Hobo
             var deadline = DateTime.Now.AddSeconds(2);
             while (Native.GetForegroundWindow() != handle && DateTime.Now < deadline) Thread.Sleep(50);
             Thread.Sleep(100);
-            // A popup menu never becomes the foreground window, its app's window stays it, so only
-            // another process in front means keys and clicks would go astray (#74).
+            // A popup menu never becomes the foreground window (its app's window stays foreground),
+            // so only another process's window in front sends keys and clicks astray (#74).
             var foreground = Native.GetForegroundWindow();
             Native.GetWindowThreadProcessId(foreground, out var holder);
-            if (foreground != handle && holder != window.Current.ProcessId)
-                throw new Failure("Windows kept \"" + window.Current.Name + "\" behind " + ProcessName((int)holder) + ", which stayed in front");
+            if (foreground == handle || holder == window.Current.ProcessId) return;
+            // With no foreground window the pid is 0, which is also the Idle process's.
+            var why = holder == 0 ? "no window is in front" : ProcessName((int)holder) + " stayed in front";
+            throw new Failure("Windows didn't bring \"" + window.Current.Name + "\" forward: " + why);
         }
 
         static string ProcessName(int pid)
         {
-            // Pid 0 is what no foreground window gives, and a process too: Idle.
-            if (pid == 0) return "no window";
             try { return Process.GetProcessById(pid).ProcessName + " (pid " + pid + ")"; }
             catch (Exception) { return "pid " + pid; }
         }
