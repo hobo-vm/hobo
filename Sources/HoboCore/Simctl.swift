@@ -205,9 +205,9 @@ public struct Simctl: Sendable {
     /// have is `SimulatorError.missingDevice`, whatever the command was.
     private func run(_ set: URL, _ command: [String], environment: [String: String] = [:]) throws -> Output {
         let output = try run(["--set", set.path] + command, environment)
-        if output.status != 0, let udid = command.first(where: { output.stderr.contains("Invalid device: \($0)") }), UUID(uuidString: udid) != nil {
-            throw SimulatorError.missingDevice(udid, set: set.path)
-        }
+        guard output.status != 0 else { return output }
+        let isMissing = { (argument: String) in UUID(uuidString: argument) != nil && output.stderr.contains("Invalid device: \(argument)") }
+        if let udid = command.first(where: isMissing) { throw SimulatorError.missingDevice(udid, set: set.path) }
         return output
     }
 
