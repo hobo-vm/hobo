@@ -14,6 +14,7 @@ says how the file is kept).
 
 - `hobo ui type`, and a click or other action aimed at an element, on a Windows guest fail saying why when Windows blocks the input or keeps another app in front, where before some or all of what was typed could be lost without a word (#74)
 - `hobo cp` from a guest no longer fails now and then with "Broken pipe" after it has copied everything (#75)
+- `hobo ui rotate`, `keyboard` and `button` take `--app` as every other `hobo ui` command does, and pass over it, where before they failed with "Unknown option '--app'" (#78)
 
 ## 0.8.0 - 2026-12-05
 

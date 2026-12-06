@@ -376,6 +376,9 @@ extension HoboUI {
             discussion: "upside-down is iPad's alone. A start begins in portrait."
         )
         @Argument public var orientation: Orientation
+        /// Taken so that a wrapper that gives every command its --app can call `rotate`, and not used:
+        /// the whole device turns, whichever app is in front.
+        @Option(help: ArgumentHelp("Taken and not used: rotate turns the whole device.", valueName: "app")) public var app: String?
         @Flag(help: "Print the result as JSON.") public var json = false
         public init() {}
     }
@@ -387,6 +390,9 @@ extension HoboUI {
         )
         public enum Visibility: String, CaseIterable, ExpressibleByArgument, Sendable { case show, hide }
         @Argument public var visibility: Visibility
+        /// Taken so that a wrapper that gives every command its --app can call `keyboard`, and not used:
+        /// the keyboard is the device's, whichever app is in front.
+        @Option(help: ArgumentHelp("Taken and not used: the keyboard is the whole device's.", valueName: "app")) public var app: String?
         @Flag(help: "Print the result as JSON.") public var json = false
         public init() {}
     }
@@ -402,6 +408,9 @@ extension HoboUI {
         )
         public enum Which: String, CaseIterable, ExpressibleByArgument, Sendable { case home, lock }
         @Argument public var button: Which
+        /// Taken so that a wrapper that gives every command its --app can call `button`, and not used:
+        /// the button is the device's, whichever app is in front.
+        @Option(help: ArgumentHelp("Taken and not used: the button is the whole device's.", valueName: "app")) public var app: String?
         @Option(help: ArgumentHelp("Hold it down this many seconds.", valueName: "seconds")) public var hold: Double?
         @Option(help: "Press it this many times in quick succession.") public var count = 1
         @Flag(help: "Print the result as JSON.") public var json = false

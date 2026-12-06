@@ -589,6 +589,16 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
         #expect(at.app == "Candela")
     }
 
+    // rotate, keyboard and button act on the whole device, and take the --app a wrapper gives every command.
+    @Test func deviceCommandsTakeAnAppTheyDoNotUse() throws {
+        let rotate = try #require(try HoboUI.parseAsRoot(["rotate", "landscape-left", "--app", "Candela"]) as? HoboUI.Rotate)
+        #expect(rotate.orientation == .landscapeLeft && rotate.app == "Candela")
+        let keyboard = try #require(try HoboUI.parseAsRoot(["keyboard", "--app=Candela", "show", "--json"]) as? HoboUI.Keyboard)
+        #expect(keyboard.visibility == .show && keyboard.app == "Candela")
+        let button = try #require(try HoboUI.parseAsRoot(["button", "home", "--count", "2", "--app", "Candela"]) as? HoboUI.Button)
+        #expect(button.button == .home && button.count == 2 && button.app == "Candela")
+    }
+
     @Test(arguments: [["click", "840", "412"], ["hover", "840", "412"], ["drag", "840", "412", "e2"]])
     func aPointSplitAtASpaceIsToldToUseAComma(_ arguments: [String]) {
         do {

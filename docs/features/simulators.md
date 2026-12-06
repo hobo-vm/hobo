@@ -140,7 +140,8 @@ hobo screenshot iphone --ref e9 -o button.png
 - Text with a character no key types, such as Chinese or an emoji, is pasted whole through the
   simulator's clipboard, which is put back afterwards, and `type` says it pasted.
 - Only the app in front can be driven: `--app` naming another fails, and `hobo app launch` brings
-  one to the front.
+  one to the front. `rotate`, `keyboard` and `button` act on the whole device, so they take `--app`
+  and pass over it.
 - `hover`, `menu`, `choose`, a right-click, a double-click and modifier keys held on a tap have no
   touch-screen counterpart, and refuse with the reason.
 - `button home` works on a device with Face ID too, which has no Home button: it goes home as a
