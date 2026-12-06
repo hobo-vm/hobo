@@ -183,6 +183,8 @@ undo_release() {
 }
 interrupted() {
     trap '' INT HUP TERM
+    # After a HUP, writing to the closed terminal fails, and under -e that would end the script here.
+    set +e
     echo >&2
     echo "release: interrupted; taking back ${TAG}" >&2
     if [ -n "$STEP_PID" ]; then
