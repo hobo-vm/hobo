@@ -884,7 +884,7 @@ final class TreeGuest: UITransport {
     /// it was done (#76).
     @Test func inputTheGuestRefusedFailsSayingWhy() throws {
         let blocked = "Windows took 0 of 2 input events (error 5): input is blocked"
-        for (op, arguments) in [
+        for (guestCall, arguments) in [
             ("key", ["key", "ctrl+s"]),
             ("click", ["click", "10,10"]),
             ("drag", ["drag", "10,10", "20,20"]),
@@ -892,7 +892,7 @@ final class TreeGuest: UITransport {
             ("move", ["hover", "10,10"]),
         ] {
             let guest = FakeGuest()
-            guest.errors[op] = blocked
+            guest.errors[guestCall] = blocked
             #expect {
                 try driver(guest).run(try HoboUI.parseAsRoot(arguments))
             } throws: { String(describing: $0).contains("input is blocked") }
