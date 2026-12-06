@@ -130,6 +130,8 @@ hobo ui iphone scroll 600,1800 down 4
 hobo ui iphone key escape                         # and ctrl+a, shift+tab, arrows, cmd+v…
 hobo ui iphone rotate landscape-left              # and portrait, landscape-right, upside-down
 hobo ui iphone keyboard show                      # the on-screen keyboard; hide takes it away
+hobo ui iphone button home                        # the home screen; --count 2 for the app switcher
+hobo ui iphone button lock                        # lock or wake it; --hold 2 for Siri
 hobo screenshot iphone --ref e9 -o button.png
 ```
 
@@ -141,7 +143,9 @@ hobo screenshot iphone --ref e9 -o button.png
   one to the front.
 - `hover`, `menu`, `choose`, a right-click, a double-click and modifier keys held on a tap have no
   touch-screen counterpart, and refuse with the reason.
-- `hobo ui` has no home or lock button yet: [the window](#its-window) has both.
+- `button home` works on a device with Face ID too, which has no Home button: it goes home as a
+  swipe up would. After `button lock`, a second `button lock` wakes the device and
+  `button home` unlocks it.
 
 ## Its window
 

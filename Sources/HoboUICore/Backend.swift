@@ -84,6 +84,8 @@ public protocol UIBackend {
     func rotate(to orientation: HoboUI.Orientation) throws
     /// Shows the on-screen keyboard while a text field has focus, or hides it.
     func showKeyboard(_ shown: Bool) throws
+    /// Presses a hardware button `count` times, each held down for `seconds`.
+    func press(_ button: HoboUI.Button.Which, hold seconds: Double, count: Int) throws
     /// Whether `type` sends `character` as key presses; `UIDriver` pastes text with one it can't.
     func canType(_ character: Character) -> Bool
     /// Puts `text` in at the cursor through the pasteboard, which is left holding what it had.
@@ -94,6 +96,9 @@ extension UIBackend {
     public func touch(at point: CGPoint, hold seconds: Double) { click(at: point, right: false, count: 1, modifiers: []) }
     public func rotate(to orientation: HoboUI.Orientation) throws { throw UIError.failed("only an iOS simulator turns") }
     public func showKeyboard(_ shown: Bool) throws { throw UIError.failed("only an iOS simulator has an on-screen keyboard") }
+    public func press(_ button: HoboUI.Button.Which, hold seconds: Double, count: Int) throws {
+        throw UIError.failed("only an iOS simulator has buttons hobo ui presses")
+    }
     public func canType(_ character: Character) -> Bool { true }
     public func paste(_ text: String) throws { throw UIError.failed("type sends any text as key events here") }
 }

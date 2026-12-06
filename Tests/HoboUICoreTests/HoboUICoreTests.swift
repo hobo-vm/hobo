@@ -1289,13 +1289,14 @@ final class PhoneGuest: UITransport {
         #expect(keys.count == 1 && keys[0]["key"] as? String == "a" && keys[0]["mods"] as? [String] == [Modifier.command.rawValue])
     }
 
-    /// rotate, keyboard and --hold are a touch screen's alone.
+    /// rotate, keyboard, button and --hold are a touch screen's alone.
     @Test func touchScreenCommandsRefuseOtherGuests() throws {
         let linux = FakeGuest()
         let driver = try driver(linux)
         for (arguments, message) in [
             (["rotate", "landscape-left"], "rotate is for iOS simulators"),
             (["keyboard", "show"], "keyboard is for iOS simulators"),
+            (["button", "home"], "button is for iOS simulators"),
             (["click", "10,10", "--hold", "1"], "click --hold is for iOS simulators"),
         ] {
             #expect { try driver.run(try HoboUI.parseAsRoot(arguments)) } throws: { String(describing: $0) == message }
@@ -1309,6 +1310,17 @@ final class PhoneGuest: UITransport {
         }
         #expect(throws: (any Error).self) { try HoboUI.parseAsRoot(["click", "e1", "--hold", "1", "--press"]) }
         #expect(throws: (any Error).self) { try HoboUI.parseAsRoot(["rotate", "sideways"]) }
+    }
+
+    @Test func buttonTakesHomeOrLockHeldOrPressedUpToThreeTimes() throws {
+        for arguments in [
+            ["power"], ["home", "--hold", "0"], ["lock", "--hold", "nan"], ["home", "--count", "0"], ["home", "--count", "4"],
+            ["lock", "--hold", "2", "--count", "2"],
+        ] {
+            #expect(throws: (any Error).self, "\(arguments)") { try HoboUI.parseAsRoot(["button"] + arguments) }
+        }
+        let pressed = try #require(try HoboUI.parseAsRoot(["button", "home", "--count", "2"]) as? HoboUI.Button)
+        #expect(pressed.button == .home && pressed.count == 2 && pressed.hold == nil)
     }
 }
 

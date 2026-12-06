@@ -352,6 +352,45 @@ import Testing
         }
     }
 
+    /// The host's tar stops reading at the end-of-archive blocks, so what a stream has after them
+    /// (a tar's padding to its record size) can find it gone. The copy still lands, with no error.
+    @Test func getLandsWhenTheHostsTarExitsBeforeTheStreamEnds() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let guest = dir.appending(path: "guest")
+        try FileManager.default.createDirectory(at: guest, withIntermediateDirectories: true)
+        try Data("new".utf8).write(to: guest.appending(path: "new.txt"))
+        let stream = try tar(["-c", "-f", "-", "-C", guest.path, "new.txt"])
+        let host = dir.appending(path: "host")
+        try FileManager.default.createDirectory(at: host, withIntermediateDirectories: true)
+        let agent = guestAgent { _, socket in
+            try socket.writeFrame(.data, stream)
+            // Far more than a pipe holds, so writing it fails once tar has exited.
+            for _ in 0..<64 { try socket.writeFrame(.data, Data(count: 64 << 10)) }
+            try socket.writeFrame(.data, Data())
+            try sendExit(0, on: socket)
+        }
+        #expect(try await agent.copy(GuestCopy(direction: .fromGuest, sources: ["new.txt"], destination: host.path)) { _, _ in } == 0)
+        #expect(try Data(contentsOf: host.appending(path: "new.txt")) == Data("new".utf8))
+    }
+
+    /// A tar that fails partway still fails the copy, though its pipe breaks the same way.
+    @Test func getFailsWhenTheHostsTarFailsPartway() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let host = dir.appending(path: "host")
+        try FileManager.default.createDirectory(at: host, withIntermediateDirectories: true)
+        let agent = guestAgent { _, socket in
+            for _ in 0..<64 { try socket.writeFrame(.data, Data(repeating: 0x41, count: 64 << 10)) }
+            try socket.writeFrame(.data, Data())
+            try sendExit(0, on: socket)
+        }
+        let output = Output()
+        #expect(try await agent.copy(GuestCopy(direction: .fromGuest, sources: ["x"], destination: host.path), onOutput: output.append) == 1)
+        #expect(output.text(.stderr).hasPrefix("tar: "))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: host.path).isEmpty)
+    }
+
     /// A source never lands on something of the other kind, with or without `--replace`: the copy
     /// fails, nothing moves, and what was there stays, as the agent's putTar refuses it.
     @Test func getRefusesToSwapAFileAndADirectory() async throws {

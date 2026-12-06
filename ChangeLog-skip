@@ -6,3 +6,4 @@
 #48  a duplicate of #49
 #71  the simulator integration test waits for Settings' search field
 #73  the Windows guest test says what hobo ssh returned when it fails
+#72  make release and the integration tests clean up after an interrupt; only for whoever cuts a release
