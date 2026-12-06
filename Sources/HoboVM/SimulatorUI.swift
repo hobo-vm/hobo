@@ -453,7 +453,8 @@ final class AccessibilityBridge: NSObject, @unchecked Sendable {
 
     private func send(_ request: AnyObject) -> AnyObject? {
         guard let device else { return nil }
-        if let clientType {
+        // A simulator runtime whose requests have no client type is asked as VoiceOver, as before.
+        if let clientType, class_respondsToSelector(object_getClass(request), NSSelectorFromString("setClientType:")) {
             typealias SetType = @convention(c) (AnyObject, Selector, Int) -> Void
             objcMethod(request, "setClientType:", as: SetType.self)(request, NSSelectorFromString("setClientType:"), clientType)
         }
