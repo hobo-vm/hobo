@@ -66,7 +66,7 @@ struct SimulatorIntegrationTests {
     /// `hobo ui` on the running simulator `sim` (#61), through the apps every simulator has, each
     /// part of the private frameworks it rests on: the tree, taps, typing (as keys, accents by
     /// Option's dead keys, and pasted), keys, a scroll, the on-screen keyboard, turning, a long press,
-    /// and screenshots of an app and an element.
+    /// the Home and lock buttons, and screenshots of an app and an element.
     private func driveTheUI(_ session: WindowsSession, work: URL) throws {
         func ui(_ arguments: String...) throws -> String {
             let result = try session.run(["ui", "sim"] + arguments)
@@ -147,6 +147,22 @@ struct SimulatorIntegrationTests {
         #expect(try ui("click", "--hold", "1.5", "--role", "button", "--text", "Photos").hasPrefix("long-pressed button \"Photos\""))
         _ = try ui("wait", "--text", "Small widget")
         _ = try ui("key", "escape")
+
+        // Home leaves an app for the home screen, and twice shows the app switcher with its card;
+        // lock locks the device, and Home unlocks it once lock has woken it.
+        #expect(try session.run(["app", "launch", "sim", "com.apple.Preferences"]).status == 0)
+        _ = try ui("wait", "--text", "General", "--role", "button")
+        #expect(try ui("button", "home") == "pressed home\n")
+        _ = try ui("wait", "--text", "Photos", "--role", "button")
+        #expect(try ui("button", "home", "--count", "2") == "pressed home twice\n")
+        _ = try ui("wait", "--text", "Settings", "--role", "genericelement")
+        _ = try ui("button", "home")
+        _ = try ui("wait", "--text", "Photos", "--role", "button")
+        _ = try ui("button", "lock")
+        _ = try ui("wait", "--gone", "--text", "Photos", "--role", "button")
+        _ = try ui("button", "lock")
+        _ = try ui("button", "home")
+        _ = try ui("wait", "--text", "Photos", "--role", "button")
     }
 
     @Test(.timeLimit(.minutes(20)))

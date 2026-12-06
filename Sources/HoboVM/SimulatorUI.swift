@@ -76,10 +76,13 @@ private func perform(_ receiver: AnyObject, _ name: String, _ arguments: [AnyObj
 struct SimulatorFrameworks {
     typealias MouseMessage = @convention(c) (UnsafeMutablePointer<CGPoint>, UnsafeMutablePointer<CGPoint>?, UInt32, UInt, Bool) -> UnsafeMutableRawPointer?
     typealias KeyMessage = @convention(c) (UInt32, UInt32) -> UnsafeMutableRawPointer?
+    /// A button (0 Home, 1 lock), a direction (1 down, 2 up) and a target (0x33, the hardware).
+    typealias ButtonMessage = @convention(c) (UInt32, UInt32, UInt32) -> UnsafeMutableRawPointer?
 
     let developerDir: String
     let mouseMessage: MouseMessage
     let keyMessage: KeyMessage
+    let buttonMessage: ButtonMessage
 
     nonisolated(unsafe) private static var loaded: Result<SimulatorFrameworks, SimulatorUIError>?
     private static let lock = NSLock()
@@ -103,14 +106,17 @@ struct SimulatorFrameworks {
             throw .missing("\(path) (\(String(cString: dlerror())))")
         }
         let kit = dlopen(simulatorKit, RTLD_NOW)
-        guard let mouse = dlsym(kit, "IndigoHIDMessageForMouseNSEvent"), let key = dlsym(kit, "IndigoHIDMessageForKeyboardArbitrary") else {
+        guard let mouse = dlsym(kit, "IndigoHIDMessageForMouseNSEvent"), let key = dlsym(kit, "IndigoHIDMessageForKeyboardArbitrary"),
+            let button = dlsym(kit, "IndigoHIDMessageForButton")
+        else {
             throw .missing("SimulatorKit's HID messages")
         }
         for name in ["SimServiceContext", "AXPTranslator", "AXPTranslatorResponse", "SimulatorKit.SimDeviceLegacyHIDClient"] where NSClassFromString(name) == nil {
             throw .missing(name)
         }
         return SimulatorFrameworks(
-            developerDir: developerDir, mouseMessage: unsafeBitCast(mouse, to: MouseMessage.self), keyMessage: unsafeBitCast(key, to: KeyMessage.self)
+            developerDir: developerDir, mouseMessage: unsafeBitCast(mouse, to: MouseMessage.self), keyMessage: unsafeBitCast(key, to: KeyMessage.self),
+            buttonMessage: unsafeBitCast(button, to: ButtonMessage.self)
         )
     }
 
@@ -257,6 +263,16 @@ final class SimulatorUIDevice: @unchecked Sendable {
     /// A key down or up, by HID usage.
     func key(_ usage: UInt32, down: Bool) {
         guard let message = frameworks.keyMessage(usage, down ? 1 : 2) else { return }
+        send(message)
+    }
+
+    /// The Home or lock button down or up.
+    func button(_ button: HoboUI.Button.Which, down: Bool) {
+        let source: UInt32 = switch button {
+        case .home: 0
+        case .lock: 1
+        }
+        guard let message = frameworks.buttonMessage(source, down ? 1 : 2, 0x33) else { return }
         send(message)
     }
 
@@ -716,6 +732,16 @@ final class SimulatorBackend: UIBackend {
     }
 
     func showKeyboard(_ shown: Bool) throws { try device.connectHardwareKeyboard(!shown) }
+
+    func press(_ button: HoboUI.Button.Which, hold seconds: Double, count: Int) throws {
+        for press in 0..<count {
+            // Well inside the double-press time iOS allows, which an app switcher needs.
+            if press > 0 { pause(0.1) }
+            device.button(button, down: true)
+            pause(seconds)
+            device.button(button, down: false)
+        }
+    }
 
     func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
 }

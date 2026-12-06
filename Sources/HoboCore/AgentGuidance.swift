@@ -131,7 +131,8 @@ public enum AgentGuidance {
         start it (`--wait` passes its output on until it exits), and `screenshot` captures its screen. \
         It shares this Mac's network, so its apps reach a server here on 127.0.0.1. `ui` drives the app in front \
         (`hobo app launch` brings one there): `click` taps, `click --hold 1.5` long-presses, `drag` swipes, \
-        `rotate landscape-left` turns it and `keyboard show` brings up the on-screen keyboard; `hover`, `menu` and \
+        `rotate landscape-left` turns it, `keyboard show` brings up the on-screen keyboard and `button home` goes to \
+        the home screen (`button lock` locks it); `hover`, `menu` and \
         `choose` have no touch counterpart. `cp`, `rm`, `ssh`, `ip`, `suspend` and `snapshot` refuse a simulator. \
         Work on one headless, as on a VM: `view` and `start --gui` open a window onto it only for the person at \
         the Mac, when they ask for one, and Simulator.app is never opened: don't open it.
