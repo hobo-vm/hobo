@@ -230,14 +230,25 @@ public struct GuestAgent: GuestShell {
 
         let tar = HostTar(arguments: ["-x", "-f", "-", "-C", staging.path])
         let input = try tar.startWriting()
+        // Set once a write fails: tar has exited, which it does on reading the end-of-archive
+        // blocks, before the padding that can follow them. The rest of the stream is read and
+        // dropped, and tar's exit status says whether the copy failed.
+        let tarGone = Mutex(false)
         let request = AgentRequest(op: "get", user: user, sources: copy.sources)
         let status: Int32
         do {
             status = try await perform(request) { kind, payload in
                 switch kind {
                 case .stderr: onOutput(.stderr, payload)
+                case .data where tarGone.withLock({ $0 }): break
                 case .data where payload.isEmpty: try? input.close()
-                case .data: try input.write(contentsOf: payload)
+                case .data:
+                    do {
+                        try input.write(contentsOf: payload)
+                    } catch {
+                        tarGone.withLock { $0 = true }
+                        try? input.close()
+                    }
                 default: throw AgentError.unexpectedFrame(kind)
                 }
             }
