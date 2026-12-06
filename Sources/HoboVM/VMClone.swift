@@ -7,8 +7,10 @@ extension VMStore {
     /// `hobo clone <source> <destination> [--ephemeral]` (decision 12): an APFS clone of the
     /// stopped VM `source`, with a new machine identifier and MAC so both can run at once. The
     /// clone keeps the source's aux storage and hardware model, which it must: a macOS clone with
-    /// fresh aux storage never boots. A simulator is cloned by `simctl`, which gives the clone the
-    /// new UDID it needs to run beside its source (decision 28).
+    /// fresh aux storage never boots. A simulator's clone is a new device of the source's type and
+    /// runtime, with none of its apps or settings (decision 28): a device made from another's files
+    /// writes into that one's on every boot. A kept one is booted once, as `create` does; an
+    /// ephemeral one pays its first boot's setup as it starts, which comes next.
     public func cloneVM(
         _ source: String, from sourceStore: VMStore? = nil, to destination: String, ephemeral: Bool = false, log: (String) -> Void
     ) throws -> VM {
@@ -16,9 +18,8 @@ extension VMStore {
             source, from: sourceStore, to: destination, ephemeral: ephemeral, macAddress: VZMACAddress.randomLocallyAdministered().string, log: log
         ) { from, to, config in
             if let simulator = config.simulator {
-                config.simulator?.udid = try simctl.clone(
-                    simulator.udid, from: from.appending(path: Self.simulatorDevices), to: to.appending(path: Self.simulatorDevices),
-                    name: simulator.device
+                config.simulator = try makeSimulatorDevice(
+                    deviceType: simulator.deviceType, name: simulator.device, runtime: simulator.runtime, bootOnce: !ephemeral, log: log
                 )
                 return
             }
@@ -32,7 +33,8 @@ extension VMLifecycle {
     /// `hobo start <source> --ephemeral`: clones the stopped VM `source` to a new, auto-named
     /// ephemeral VM (`VMStore.ephemeralName`) and starts that, returning its name. The clone is
     /// deleted when it stops, as it is if it fails to start. With no macOS slot free for it, it
-    /// isn't cloned at all (`checkMacSlot`).
+    /// isn't cloned at all (`checkMacSlot`). A simulator's source may be running: its clone is a
+    /// new device that takes nothing from it (`cloneVM`).
     public func startEphemeral(
         from source: String, gui: Bool = false, shares: [VMShare] = [], leaseLimits: LeaseLimits = LeaseLimits(),
         startedBy: VMStarter?, timeout: Duration = .seconds(10 * 60)
@@ -44,8 +46,8 @@ extension VMLifecycle {
         default: break
         }
         let name = try store.ephemeralName(for: vm.name)
-        _ = try store.cloneVM(vm.name, to: name, ephemeral: true, log: log)
-        log("Cloned \(vm.name) to \(name)")
+        let clone = try store.cloneVM(vm.name, to: name, ephemeral: true, log: log)
+        log(clone.config?.os == .iOS ? "Made \(name), a new \(vm.name) simulator without its apps or settings" : "Cloned \(vm.name) to \(name)")
         do {
             return (name, try await start(name, gui: gui, shares: shares, leaseLimits: leaseLimits, startedBy: startedBy, timeout: timeout))
         } catch {

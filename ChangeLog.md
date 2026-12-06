@@ -12,6 +12,8 @@ says how the file is kept).
 
 ### Changed
 
+- An iOS simulator's clone, throwaway (`hobo start --ephemeral`) or kept (`hobo clone`), is a new simulator of the same device and iOS version, without the source's apps or settings, and the source can be running while it is made; a throwaway one takes about 20 seconds longer to start. Install the app under test into each run's simulator with `hobo app install` (#80)
+
 ### Fixed
 
 - `hobo ui type`, and a click or other action aimed at an element, on a Windows guest fail saying why when Windows blocks the input or keeps another app in front, where before some or all of what was typed could be lost without a word (#74)
@@ -19,6 +21,7 @@ says how the file is kept).
 - `hobo ui rotate`, `keyboard` and `button` take `--app` as every other `hobo ui` command does, and pass over it, where before they failed with "Unknown option '--app'" (#78)
 - `hobo ui` on an iOS simulator shows the rows of an iPad app's sidebar and the buttons on a sheet's navigation bar, such as Cancel and Done, which were missing from snapshots and couldn't be clicked by text (#77)
 - `hobo ui key`, `click`, `drag`, `scroll` and `hover` on a Linux or Windows guest fail saying why when the guest refuses the input, such as Windows blocking it or a key the guest's keyboard doesn't have, where before they said they had done it (#76)
+- A renamed iOS simulator, and the source of a simulator's clone, no longer get files written back under the old name or into the source's own data each time they or the clone start, which left a broken entry under the old name in `hobo list` (#80)
 
 ## 0.8.0 - 2026-12-05
 

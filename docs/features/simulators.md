@@ -6,10 +6,10 @@ sidebar:
 ---
 
 Hobo also runs iOS simulators, the ones Xcode installs, with the commands it has for VMs: a
-simulator is made from a recipe, kept in `~/Hobo`, cloned in seconds, and started as a throwaway
-copy that deletes itself. It runs headless, and `hobo view` opens a window onto it, in its
-device's frame, when you want to watch it or use it. Prepare one simulator with your app's
-settings, then give each test run a fresh clone.
+simulator is made from a recipe, kept in `~/Hobo`, and started as a throwaway simulator that
+deletes itself. It runs headless, and `hobo view` opens a window onto it, in its device's frame,
+when you want to watch it or use it. Keep one plain simulator, then give each test run a fresh
+one and install your app into it.
 
 ```console
 $ hobo init --os ios && hobo create iphone
@@ -18,7 +18,7 @@ Making an iPhone 17 simulator on iOS 27.2 (24B8117)
 Created iphone: iOS 27.2 (24B8117), iPhone 17
 
 $ hobo start iphone --ephemeral
-Cloned iphone to iphone-ae2b
+Made iphone-ae2b, a new iphone simulator without its apps or settings
 iphone-ae2b is running; deleted after 30m idle or 3h running
 
 $ hobo app install iphone-ae2b Build/MyApp.app
@@ -32,8 +32,9 @@ Stopped and deleted iphone-ae2b, which was ephemeral
 
 A simulator isn't a VM: it runs on this Mac's own kernel, as a set of processes that Xcode's
 CoreSimulator manages. So it needs Xcode with an iOS runtime, it has no CPUs, memory or disk to
-set, and it takes none of the two macOS guest slots. Hobo's simulators are its own, each inside its
-bundle: they don't appear in Xcode or Simulator.app, and hobo never touches the ones that do.
+set, and it takes none of the two macOS guest slots. Hobo's simulators are its own, with their
+files in `~/Hobo`: they don't appear in Xcode or Simulator.app, and hobo never touches the ones
+that do.
 
 ## Make one
 
@@ -58,23 +59,28 @@ device    = "iPhone 17"
 - Hobo downloads no runtime. If the one a recipe names isn't installed, `create` says which are,
   and that `xcodebuild -downloadPlatform iOS` installs the newest.
 - `create` boots the new simulator once and shuts it down. That first boot takes about 20 seconds;
-  afterwards it and its clones start in two or three.
-- A simulator's recipe takes no `cpus`, `memory`, `disk` or `[[provision]]` steps. Prepare it by
-  hand instead, as below; what you do stays in it and goes into every clone.
+  afterwards it starts in two or three.
+- A simulator's recipe takes no `cpus`, `memory`, `disk` or `[[provision]]` steps. Set up each run
+  instead, as below.
 
-## Prepare it, then test in clones
+## Test in a fresh one each run
 
 ```sh
-hobo start iphone
-hobo app install iphone Build/MyApp.app
-hobo exec iphone -- defaults write com.example.MyApp onboarded -bool true
-hobo stop iphone
-
-hobo start iphone --ephemeral     # a clone, with the app and the setting
+hobo start iphone --ephemeral     # a new iphone simulator, made for this run
+hobo app install iphone-ae2b Build/MyApp.app
+hobo exec iphone-ae2b -- defaults write com.example.MyApp onboarded -bool true
+# ...test...
+hobo stop iphone-ae2b             # and it is gone
 ```
 
+A simulator's clone, throwaway or kept with `hobo clone`, is a new device of the same type and
+runtime, with none of the source's apps or settings, so the source can even be running while you
+make one. It isn't a copy because a simulator remembers where its files were and goes on writing
+there: a copy would write into its source's files on every boot. A throwaway one takes about 20
+seconds to start, for its first boot.
+
 `start`, `stop`, `clone`, `rename`, `delete`, `list` and `start --ephemeral` work as they do
-[for a VM](./clones.md), with the same idle timeout and maximum life on a throwaway clone. Each
+[for a VM](./clones.md), with the same idle timeout and maximum life on a throwaway one. Each
 running simulator has a hobo process of its own, which shuts it down and deletes an ephemeral
 clone when it stops, when its time runs out, or when that process is told to end. A simulator shut
 down some other way, with `simctl` say, ends the run the same way.

@@ -1111,26 +1111,49 @@ global VMs on 2026-11-01.
       `disk`, `sha256`, `[security]`, `[gui_testing]`, `[windows]` and `[[provision]]` are refused.
       Hobo downloads no runtime: Xcode's store of them isn't hobo's, and `xcodebuild` can't pin a
       build. A missing one fails `create` with what is installed and how to get more.
-    - **No provision steps.** A simulator is prepared by hand (`start`, `app install`,
-      `exec -- defaults write …`, `stop`) and that state is cloned. Step types of its own (`app`,
-      `exec`) were considered and left until someone needs a simulator rebuilt from its recipe
-      alone; a `shell` step run on the host was rejected, since a recipe handed to someone would
-      then run code on their Mac.
-    - **Storage.** A bundle like any other, `~/Hobo/<name>.hobovm`, holding `config.json`,
-      `recipe.toml` and `devices/`, a `simctl` device set of its own with one device. So a vanished
-      bundle is still a deleted simulator (decision 7), `rename` is still a directory move, and
-      hobo never lists or touches the simulators in Xcode's default set; the cost is that Xcode
-      doesn't show hobo's. A shared hobo-owned set, or Xcode's own, would each need an index
-      beside the bundles. Tested 2026-12-05 on Xcode 27.2: a device set works from any path and
-      after its directory is renamed.
-    - **Clone.** `simctl clone <udid> <name> <the new bundle's devices>`, about two seconds. A
-      plain copy of the bundle keeps the device's UDID, and two devices with one UDID can't run at
-      once: the copy failed to boot and took the original down with it. So `VMStore.clone`'s copy
-      step may change the config it is given, here to record the new UDID. A clone gets no MAC
-      address, and a simulator has no snapshots to leave behind.
+    - **No provision steps.** A simulator is kept plain, and what a run needs goes into its
+      ephemeral clone at run time: `start <sim> --ephemeral`, `app install` the app under test,
+      `exec -- defaults write …`, test, stop. Step types of its own (`app`, `exec`) were considered
+      again with #80 and left out: an agent should start from the plainest simulator and install
+      the app under test separately, and an `app` step would make the bundle keep copies of
+      build output for rebuilds to install. A `shell` step run on the host was rejected, since a
+      recipe handed to someone would then run code on their Mac; the runtime has no shell of its
+      own for one to run in.
+    - **A device never moves, and is never copied.** (Decided 2026-12-06, #80.) A CoreSimulator
+      device keeps the absolute path it was booted at in its daemons' own files (LaunchServices'
+      database, ManagedSettings, the Spotlight index, nsurlsessiond, CloudKit, Shortcuts and more)
+      and writes there on every boot, never correcting it. Measured on Xcode 27.2 with plain
+      `simctl`: a device moved to a new path wrote 71 paths under its old one on its first boot and
+      29 on its second; a `simctl clone` into another set wrote 198 and then 96 paths into its
+      source's directory, and one in the same set, as Xcode's parallel testing makes, 72 and 89.
+      So a renamed simulator re-created its old bundle as soon as it or a clone booted, and every
+      clone wrote into its source's files, while it ran beside it too. Deleting those caches in a
+      clone doesn't converge (with six of them gone it wrote into the source's Shortcuts database),
+      and rewriting the paths in their SQLite and binary stores isn't hobo's to do.
+    - **Storage.** A bundle like any other, `~/Hobo/<name>.hobovm`, holding `config.json` and
+      `recipe.toml`; its device set, a `simctl` set of its own with one device, is
+      `~/Hobo/.simulators/<set>`, beside the bundles, where it stays for the simulator's life, so
+      `rename` moves only the bundle. `<set>` is 8 random hex digits, recorded in `config.json`
+      (`simulator.set`) and chosen before `simctl create`, which needs the set's path first; the
+      UDID can't name it. Beside the bundles rather than in `~/.hobo`, so a `HOBO_VMS` store keeps
+      its own (the integration tests' go with their store) and the set is on the bundles' volume.
+      It is no longer than the old `<name>.hobovm/devices`, which matters: a booted device's
+      sockets are under it, and socket paths are capped at 103 bytes. Hobo never lists or touches
+      the simulators in Xcode's default set; the cost is that Xcode doesn't show hobo's.
+      A simulator's disk use (`list`, `usage`) counts its set.
+    - **Clone.** A simulator's clone, kept or ephemeral, is a new device of the source's device
+      type and runtime (`VMStore.makeSimulatorDevice`), with none of its apps or settings; hobo
+      says so as it makes one. Since nothing is read from the source but its config, its source
+      may be running. A plain copy of the bundle would keep the device's UDID, and two devices
+      with one UDID can't run at once; `simctl clone` gives a new UDID but writes into its source
+      (above). So `VMStore.clone`'s copy step changes the config it is given, here to record the
+      new device and set. A clone gets no MAC address, and a simulator has no snapshots to leave
+      behind. Hobo's priority is the ephemeral run being cleaned up and driven like any guest, not
+      a clone's fidelity or speed.
     - **Create** makes the device, boots it once and shuts it down. The first boot takes about 20
-      seconds and later ones, and every clone's, two or three, so the wait is paid once at create
-      and not by the first ephemeral clone; it also proves the simulator works.
+      seconds and later ones two or three, so a kept simulator, and a kept clone, pay it once; an
+      ephemeral clone pays it as it starts, rather than booting twice. It also proves the
+      simulator works.
     - **Process.** One hobo process per running simulator, as for a VM (decision 14): `start`
       registers the same launchd job, and `hobo _vm-run` hands a simulator's bundle to
       `SimulatorRunner`, which boots the device (`simctl bootstatus -b`), serves the control socket
@@ -1140,9 +1163,13 @@ global VMs on 2026-11-01.
       and deletes an ephemeral clone on `stop`, on either limit and on SIGTERM or SIGINT, and it
       ends the run the same way when it sees the device shut down from outside (it looks every 3
       seconds). Killed outright, it leaves the device booted: `stop` on a simulator with no process
-      shuts its device set down, and the store does the same before it deletes a bundle
+      shuts its device set down, and the store does the same before it deletes a bundle and its set
       (`Simctl.retire`), an ephemeral one found without its process included. Deleting also removes
       the logs CoreSimulator keeps per UDID in `~/Library/Logs/CoreSimulator`, which `simctl` leaves.
+      A set no bundle names (a `create` or `clone` killed before it wrote its config, a bundle
+      deleted from Finder) is shut down and removed by a sweep each time a simulator is created
+      or deleted (`VMStore.sweepSimulatorSets`), which waits while any bundle is being built,
+      since that build's set isn't named yet.
       A simulator needs no entitlement and takes no macOS guest slot, since both belong to the
       Virtualization framework. It runs headless, and nothing in hobo opens Simulator.app.
     - **Window.** (Decided 2026-12-05, #67.) `view` and `start --gui` show a simulator in a window

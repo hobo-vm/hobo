@@ -20,7 +20,7 @@ import Testing
         func text(_ stream: GuestStream) -> String { String(decoding: value.withLock { $0[stream] ?? Data() }, as: UTF8.self) }
     }
 
-    let device = SimulatorDevice(udid: "77B51B48-E89F-44EA-A7BE-DA2A443CE355", device: "iPhone 17", deviceType: "t", runtime: "r")
+    let device = SimulatorDevice(udid: "77B51B48-E89F-44EA-A7BE-DA2A443CE355", set: "0000abcd", device: "iPhone 17", deviceType: "t", runtime: "r")
     let work = FileManager.default.temporaryDirectory.appending(path: "hobo-sim-\(UUID().uuidString)", directoryHint: .isDirectory)
 
     private func cleanUp() { try? FileManager.default.removeItem(at: work) }
@@ -191,18 +191,26 @@ import Testing
         return store
     }
 
-    /// `simctl clone` is the only copy that can run beside its source: it gives the clone a new UDID.
-    @Test func cloningASimulatorIsSimctlsCloneIntoTheNewBundle() throws {
+    /// A device made from another's files writes into that one's on every boot, so a simulator's
+    /// clone is a new device of its type and runtime, in a set of its own; a kept one is booted once,
+    /// as `create` does, and an ephemeral one pays that as it starts.
+    @Test func cloningASimulatorMakesANewDeviceOfItsKind() throws {
         defer { cleanUp() }
         let calls = Calls()
         let store = try simulatorStore(calls: calls)
+        let new = "11111111-2222-3333-4444-555555555555"
         let clone = try store.cloneVM("iphone", to: "run") { _ in }
-        #expect(clone.config?.simulator == SimulatorDevice(udid: "11111111-2222-3333-4444-555555555555", device: "iPhone 17", deviceType: "t", runtime: "r"))
-        #expect(clone.config?.ephemeral == false && clone.config?.macAddress == "")
-        #expect(calls.value.withLock { $0.map(\.arguments) } == [[
-            "--set", store.bundle(for: "iphone").appending(path: "devices").path, "clone", device.udid, "iPhone 17",
-            store.bundle(for: "run").appending(path: "devices").path,
-        ]])
+        let made = try #require(clone.config?.simulator)
+        #expect(made == SimulatorDevice(udid: new, set: made.set, device: "iPhone 17", deviceType: "t", runtime: "r"))
+        #expect(made.set != device.set && clone.config?.ephemeral == false && clone.config?.macAddress == "")
+        let set = store.simulatorSet(made.set).path
+        #expect(calls.value.withLock { $0.map(\.arguments) } == [
+            ["--set", set, "create", "iPhone 17", "t", "r"], ["--set", set, "bootstatus", new, "-b"], ["--set", set, "shutdown", new],
+        ])
+        calls.value.withLock { $0 = [] }
+        let ephemeral = try store.cloneVM("iphone", to: "tmp", ephemeral: true) { _ in }
+        let tmp = try #require(ephemeral.config?.simulator)
+        #expect(calls.value.withLock { $0.map(\.arguments) } == [["--set", store.simulatorSet(tmp.set).path, "create", "iPhone 17", "t", "r"]])
     }
 
     @Test func aSimulatorHasNoVMBundleAndNothingToSetButKeep() throws {

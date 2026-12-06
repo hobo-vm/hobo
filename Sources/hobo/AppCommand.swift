@@ -41,7 +41,7 @@ struct AppInstall: OutputCommand {
     static let configuration = CommandConfiguration(
         commandName: "install",
         abstract: "Install an app bundle, replacing a copy already installed.",
-        discussion: "Installed in a simulator that is then stopped, the app is in every clone made of it."
+        discussion: "A simulator's clone is a new device without its apps, so install the app under test in each one: hobo start <sim> --ephemeral, then this."
     )
 
     @Argument(help: "Name of the simulator.")

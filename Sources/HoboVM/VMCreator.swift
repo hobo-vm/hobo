@@ -63,7 +63,7 @@ public struct VMCreator {
         }
 
         let bundle = try store.beginCreate(options.name)
-        let interrupts = InterruptCleanup(bundle: bundle, simctl: store.simctl, interrupted: interrupted)
+        let interrupts = InterruptCleanup(bundle: bundle, store: store, interrupted: interrupted)
         defer { interrupts.cancel() }
         do {
             log("Creating \(options.name) from \(options.recipeFile.path) in \(bundle.path)")
@@ -95,7 +95,7 @@ public struct VMCreator {
         guard case .simulator(let runtime, let device) = recipe.source else { preconditionFailure("an iOS recipe's source is a simulator") }
         // Off the main actor: the first boot takes some 20 seconds.
         return try await Task.detached { [store, log] in
-            try store.simctl.makeSimulator(runtime: runtime, device: device, in: directory, recipeSHA256: recipeSHA256, log: log)
+            try store.makeSimulator(runtime: runtime, device: device, recipeSHA256: recipeSHA256, log: log)
         }.value
     }
 
@@ -456,16 +456,17 @@ extension GuestVM {
 private final class InterruptCleanup: Sendable {
     private let sources: [any DispatchSourceSignal]
 
-    init(bundle: URL, simctl: Simctl, interrupted: @escaping @Sendable (String) -> Void) {
+    init(bundle: URL, store: VMStore, interrupted: @escaping @Sendable (String) -> Void) {
         sources = [SIGINT, SIGTERM].map { signo in
             signal(signo, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: signo, queue: .global())
             source.setEventHandler {
                 interrupted("deleting \(bundle.path)")
                 WindowsInstallMedia.ejectAttached()
-                // A simulator being made may be booted, and would run on with its files gone.
-                simctl.retire(deviceSet: bundle.appending(path: VMStore.simulatorDevices))
                 try? FileManager.default.removeItem(at: bundle)
+                // A simulator being made has a device set no config names yet, and its device may
+                // be booted, which would run on with its files gone: the sweep shuts it down.
+                store.sweepSimulatorSets()
                 exit(128 + signo)
             }
             source.resume()

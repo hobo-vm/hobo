@@ -1182,15 +1182,18 @@ struct Clone: OutputCommand {
     func execute(_ output: Output) async throws -> Reply {
         let store = VMStore.standard()
         let vm = try store.cloneVM(source, to: destination, ephemeral: ephemeral, log: output.log)
-        return Reply(VMSummary(vm), text: Self.text(source: source, clone: vm.name, ephemeral: ephemeral))
+        return Reply(
+            VMSummary(vm), text: Self.text(source: source, clone: vm.name, ephemeral: ephemeral, simulator: vm.config?.os == .iOS)
+        )
     }
 
     /// What was made, and how to boot it, since a clone is left stopped. For an ephemeral one, also
-    /// the one step that clones and boots.
-    static func text(source: String, clone: String, ephemeral: Bool) -> String {
-        guard ephemeral else { return "Cloned \(source) to \(clone); hobo start \(clone) boots it" }
+    /// the one step that clones and boots. A simulator's clone is a new device, which it says.
+    static func text(source: String, clone: String, ephemeral: Bool, simulator: Bool = false) -> String {
+        let made = simulator ? "Made \(clone), a new \(source) simulator without its apps or settings" : "Cloned \(source) to \(clone)"
+        guard ephemeral else { return "\(made); hobo start \(clone) boots it" }
         return """
-            Cloned \(source) to \(clone) (ephemeral: deleted when it stops); hobo start \(clone) boots it
+            \(made) (ephemeral: deleted when it stops); hobo start \(clone) boots it
             (hobo start \(source) --ephemeral clones and boots in one step)
             """
     }

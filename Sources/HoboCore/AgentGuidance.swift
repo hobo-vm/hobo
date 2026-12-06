@@ -125,7 +125,10 @@ public enum AgentGuidance {
         ## iOS simulators
 
         `list` also shows iOS simulators, by their OS (`iOS 27.2 …, iPhone 17`). One is used in the same \
-        ephemeral session, headless, and takes none of the macOS slots, but it has no shell and no SSH: \
+        ephemeral session, headless, and takes none of the macOS slots, but it has no shell and no SSH. Its \
+        ephemeral clone is a new device of its type and runtime, with none of its apps or settings, so keep \
+        the simulator plain and set up each run: `start <sim> --ephemeral`, then `app install` the app under \
+        test into the clone, test, and stop it, which deletes it. \
         `exec` runs one of the runtime's own tools with no shell around it (`exec <sim> -- defaults write …`), \
         `app install <sim> <path.app>` and `app launch <sim> <bundle-id> --env KEY=value` put an app in it and \
         start it (`--wait` passes its output on until it exits), and `screenshot` captures its screen. \

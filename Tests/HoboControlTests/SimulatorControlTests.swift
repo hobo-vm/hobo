@@ -32,12 +32,13 @@ import Testing
                 return Simctl.Output(status: 0)
             }
         )
-        let bundle = try store.beginCreate("iphone")
-        try FileManager.default.createDirectory(at: bundle.appending(path: "devices/\(udid)"), withIntermediateDirectories: true)
+        _ = try store.beginCreate("iphone")
+        let set = try store.makeSimulatorSet()
+        try FileManager.default.createDirectory(at: store.simulatorSet(set).appending(path: udid), withIntermediateDirectories: true)
         try store.finishCreate("iphone", config: VMConfig(
             os: .iOS, cpus: 0, memory: 0, disk: 0, macAddress: "", guestOSVersion: "27.2 (24B8117)",
             created: Date(timeIntervalSince1970: 1_800_000_000), recipeSHA256: String(repeating: "a", count: 64), sourceSHA256: "",
-            simulator: SimulatorDevice(udid: udid, device: "iPhone 17", deviceType: "t", runtime: "r")
+            simulator: SimulatorDevice(udid: udid, set: set, device: "iPhone 17", deviceType: "t", runtime: "r")
         ), recipe: Data())
         _ = try store.beginCreate("dev")
         try store.finishCreate("dev", config: VMConfig(
@@ -132,7 +133,7 @@ import Testing
     @Test func stoppingASimulatorWithNoProcessShutsItsDeviceDown() async throws {
         defer { cleanUp() }
         #expect(try await lifecycle.stop("iphone", force: false) == .wasNotRunning)
-        #expect(simctl.value.withLock { $0 } == [["--set", store.bundle(for: "iphone").appending(path: "devices").path, "shutdown", "all"]])
+        #expect(simctl.value.withLock { $0 } == [["--set", try #require(store.find("iphone").simulatorDevices).path, "shutdown", "all"]])
         simctl.value.withLock { $0 = [] }
         #expect(try await lifecycle.stop("dev", force: false) == .wasNotRunning)
         #expect(simctl.value.withLock { $0 }.isEmpty, "a VM has no device to shut down")
@@ -145,7 +146,7 @@ import Testing
         defer { server.close() }
         #expect(try await lifecycle.stop("iphone", force: true) == .stopped)
         #expect(launchctl.called("kill"))
-        #expect(simctl.value.withLock { $0 } == [["--set", store.bundle(for: "iphone").appending(path: "devices").path, "shutdown", "all"]])
+        #expect(simctl.value.withLock { $0 } == [["--set", try #require(store.find("iphone").simulatorDevices).path, "shutdown", "all"]])
     }
 
     @Test func stopAsksTheSimulatorsProcessAsItWouldAVMs() async throws {

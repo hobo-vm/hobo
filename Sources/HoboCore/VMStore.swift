@@ -14,8 +14,11 @@ public struct VMStore: Sendable {
     /// it has neither a process nor saved state (`removeIfEphemeral`); until then, a clone made
     /// with `clone --ephemeral` stays, stopped, waiting for its first start.
     public static let startedMarker = "started"
-    /// An iOS simulator's device set, with its one device (decision 28): what a VM's disk is to it.
-    public static let simulatorDevices = "devices"
+    /// Where the simulators' device sets live, each with its one device (decision 28): what a VM's
+    /// disk is to it. Beside the bundles rather than in them, since a device writes to the path it
+    /// was booted at for as long as it lives, and a rename moves a bundle. Hidden, so only
+    /// `.hobovm` bundles are VMs.
+    public static let simulatorSets = ".simulators"
 
     public var directory: URL
     /// Where the VM processes' sockets, logs and plists live.
@@ -58,8 +61,8 @@ public struct VMStore: Sendable {
         public var name: String
         public var bundle: URL
         public var status: Status
-        /// Bytes the VM's own files occupy on the host: its bundle without its snapshots, which
-        /// `diskUsage()` measures. Blocks shared with a clone count in full.
+        /// Bytes the VM's own files occupy on the host (`ownFiles`): its bundle without its
+        /// snapshots, which `diskUsage()` measures. Blocks shared with a clone count in full.
         public var allocatedBytes: UInt64
         /// The VM's launchd job, if it is loaded.
         public var job: Launchd.Job?
@@ -144,12 +147,67 @@ public struct VMStore: Sendable {
         return bundle
     }
 
-    /// Records the finished VM: its recipe, its config, and then clears the building marker.
+    /// Records the finished VM: its recipe, its config, and then clears the building marker. A
+    /// simulator's config now names its device set, so the sets no bundle names can go.
     public func finishCreate(_ name: String, config: VMConfig, recipe: Data) throws {
         let bundle = bundle(for: name)
         try recipe.write(to: bundle.appending(path: Self.recipeFile), options: .atomic)
         try config.write(to: bundle.appending(path: Self.configFile))
         try FileManager.default.removeItem(at: bundle.appending(path: Self.buildingMarker))
+        if config.os == .iOS { sweepSimulatorSets() }
+    }
+
+    /// The device set called `id` in the store at `directory`.
+    public static func simulatorSet(_ id: String, in directory: URL) -> URL {
+        directory.appending(path: "\(simulatorSets)/\(id)", directoryHint: .isDirectory)
+    }
+
+    public func simulatorSet(_ id: String) -> URL { Self.simulatorSet(id, in: directory) }
+
+    /// Makes an empty device set for a new simulator and returns its id: 8 random hex digits, drawn
+    /// again if a set has them. Until a config names it, the sweep leaves it alone only while some
+    /// bundle is being built, so a caller makes it after `beginCreate`.
+    public func makeSimulatorSet() throws -> String {
+        try FileManager.default.createDirectory(at: directory.appending(path: Self.simulatorSets), withIntermediateDirectories: true)
+        for _ in 0..<100 {
+            let id = String(format: "%08x", UInt32.random(in: .min ... .max))
+            do {
+                // Not intermediate: fails if the set exists, which another simulator may be using.
+                try FileManager.default.createDirectory(at: simulatorSet(id), withIntermediateDirectories: false)
+                return id
+            } catch CocoaError.fileWriteFileExists {
+                continue
+            }
+        }
+        throw VMStoreError.exists("\(Self.simulatorSets)/*")
+    }
+
+    /// Deletes a simulator's device set, shutting down its device first if it is still booted: one
+    /// left running would go on with its files gone (`Simctl.retire`).
+    public func removeSimulatorSet(_ id: String) {
+        let set = simulatorSet(id)
+        simctl.retire(deviceSet: set)
+        try? FileManager.default.removeItem(at: set)
+    }
+
+    /// Deletes the device sets no bundle names: a `create` or `clone` killed before it wrote its
+    /// config, or a bundle deleted from Finder. Does nothing while any bundle is being built,
+    /// since that build's set isn't named yet. Reads the bundles without `list`, which would delete
+    /// a stopped ephemeral simulator and so sweep again from inside this one.
+    public func sweepSimulatorSets() {
+        let sets = directory.appending(path: Self.simulatorSets)
+        guard let ids = try? FileManager.default.contentsOfDirectory(atPath: sets.path), !ids.isEmpty else { return }
+        var named: Set<String> = []
+        for name in names() {
+            let bundle = bundle(for: name)
+            if FileManager.default.fileExists(atPath: bundle.appending(path: Self.buildingMarker).path) {
+                // A build that died is no longer making anything, so its set can go.
+                guard case .failed = status(of: bundle, job: nil) else { return }
+                continue
+            }
+            if let id = (try? VMConfig.load(from: bundle.appending(path: Self.configFile)))?.simulator?.set { named.insert(id) }
+        }
+        for id in ids where !named.contains(id) && !id.hasPrefix(".") { removeSimulatorSet(id) }
     }
 
     /// Deletes a failed or interrupted build's bundle.
@@ -157,18 +215,19 @@ public struct VMStore: Sendable {
         try removeBundle(bundle(for: name))
     }
 
-    /// Deletes a bundle, a simulator's with what it has outside it: a device still booted, which
-    /// would run on with its files gone, and its logs (`Simctl.retire`).
+    /// Deletes a bundle, and a simulator's device set with it (`removeSimulatorSet`). A bundle with
+    /// no config yet (an abandoned build) names no set, so the sweep finds the one it made.
     private func removeBundle(_ bundle: URL) throws {
-        simctl.retire(deviceSet: bundle.appending(path: Self.simulatorDevices))
+        let set = (try? VMConfig.load(from: bundle.appending(path: Self.configFile)))?.simulator?.set
+        if let set { removeSimulatorSet(set) }
         try FileManager.default.removeItem(at: bundle)
+        sweepSimulatorSets()
     }
 
     /// Shuts down a stopped simulator's device that is still booted, as one is after its process
-    /// was killed: `simctl` can't clone a booted device, and one whose files moved would run on
-    /// from where they were. Does nothing for a VM.
+    /// was killed, with nothing left to shut it down. Does nothing for a VM.
     public func shutDownOrphanedDevice(of vm: VM) {
-        if vm.config?.os == .iOS { simctl.retire(deviceSet: vm.simulatorDevices, keepingLogs: true) }
+        if let set = vm.simulatorDevices { simctl.retire(deviceSet: set, keepingLogs: true) }
     }
 
     /// Throws if `vm` is being built, running (unless `allowRunning`), or holding saved state
@@ -225,7 +284,7 @@ public struct VMStore: Sendable {
         try checkStopped(
             vm, allowSuspended: true, runningAlternative: "hobo suspend \(vm.name) keeps what it is doing through a rename"
         )
-        shutDownOrphanedDevice(of: vm)
+        // A simulator's device set stays where it is: only the bundle moves.
         try FileManager.default.moveItem(at: vm.bundle, to: bundle(for: new))
         forgetJob(of: vm.name)
     }
@@ -233,8 +292,10 @@ public struct VMStore: Sendable {
     /// `hobo clone` (decision 12): a new VM `destination` from the stopped VM `source`, with its
     /// recipe and `config.json` but a new MAC (`macAddress`), and `ephemeral` as asked. `copy`
     /// copies the platform files from the source bundle to the new one and gives the new one its
-    /// own machine identifier, changing the clone's config where that is recorded (a simulator's
-    /// UDID); it is HoboVM's, which knows each guest OS's files. The new bundle is
+    /// own machine identifier, changing the clone's config where that is recorded; it is HoboVM's,
+    /// which knows each guest OS's files. A simulator's `copy` copies nothing: it makes a new device
+    /// of the source's type and runtime, recording its UDID and set, so its source may be running
+    /// (decision 28). The new bundle is
     /// marked as being built until it is complete, and deleted if anything fails. `source` is found
     /// in `sourceStore`, this store by default: the integration tests clone a kept VM from the real
     /// store into their own.
@@ -243,10 +304,12 @@ public struct VMStore: Sendable {
         log: (String) -> Void, copy: (_ from: URL, _ to: URL, inout VMConfig) throws -> Void
     ) throws -> VM {
         let vm = try (sourceStore ?? self).find(source)
-        try checkStopped(vm)
+        // A simulator's clone reads nothing of its source's but its config.
+        try checkStopped(vm, allowRunning: vm.config?.os == .iOS)
         let config: VMConfig
         switch vm.status {
         case .stopped(let stored), .crashed(let stored, _): config = stored
+        case .running(let stored, _) where stored.os == .iOS: config = stored
         case .running, .building, .suspended: preconditionFailure("checkStopped refuses a running, building or suspended VM")
         case .failed: throw VMStoreError.notClonable(vm.name, "its build failed (hobo delete \(vm.name))")
         case .broken: throw VMStoreError.notClonable(vm.name, "its bundle has no valid \(Self.configFile)")
@@ -256,11 +319,10 @@ public struct VMStore: Sendable {
                 vm.name, "its guest finds its network card by MAC, so a clone would have no network; create it again to clone it"
             )
         }
-        shutDownOrphanedDevice(of: vm)
         let recipe = try Data(contentsOf: vm.bundle.appending(path: Self.recipeFile))
         let bundle = try beginCreate(destination)
         do {
-            if !Self.sameVolume(vm.bundle, directory) {
+            if config.os != .iOS, !Self.sameVolume(vm.bundle, directory) {
                 log("warning: \(vm.name)'s bundle is on another volume, so cloning it is a full copy of its disk")
             }
             var cloned = config
@@ -355,7 +417,9 @@ public struct VMStore: Sendable {
         default: nil
         }
         if let keepLog, removeIfEphemeral(name, keepLog: keepLog) { return nil }
-        return VM(name: name, bundle: bundle, status: status, allocatedBytes: Self.allocatedBytes(of: bundle, excluding: Snapshot.directoryName), job: job)
+        var vm = VM(name: name, bundle: bundle, status: status, allocatedBytes: 0, job: job)
+        vm.allocatedBytes = Self.ownFiles(of: vm).reduce(0) { $0 + Self.allocatedBytes(ofFile: $1) }
+        return vm
     }
 
     private func status(of bundle: URL, job: Launchd.Job?) -> Status {
@@ -393,9 +457,17 @@ public struct VMStore: Sendable {
 
     /// Bytes `directory` occupies on the host, leaving out any top-level entry named `excluded`.
     static func allocatedBytes(of directory: URL, excluding excluded: String? = nil) -> UInt64 {
-        files(in: directory, excluding: excluded).reduce(0) { total, file in
-            total + UInt64((try? file.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0)
-        }
+        files(in: directory, excluding: excluded).reduce(0) { $0 + allocatedBytes(ofFile: $1) }
+    }
+
+    static func allocatedBytes(ofFile file: URL) -> UInt64 {
+        UInt64((try? file.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0)
+    }
+
+    /// A VM's own files: its bundle without its snapshots, and a simulator's device set, which lies
+    /// outside it.
+    static func ownFiles(of vm: VM) -> [URL] {
+        files(in: vm.bundle, excluding: Snapshot.directoryName) + (vm.simulatorDevices.map { files(in: $0) } ?? [])
     }
 
     /// Everything under `directory`, leaving out any top-level entry named `excluded`.

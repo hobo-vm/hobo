@@ -230,7 +230,7 @@ public enum RecipeError: Error, Equatable, CustomStringConvertible {
         case .missingFiles(let paths): "recipe refers to missing files: \(paths.joined(separator: ", "))"
         case .notForSimulator(let key):
             "\(key) isn't available for an iOS simulator: its recipe has only [source] simulator and device"
-                + (key == "[[provision]]" ? " (prepare it with hobo app install and hobo exec, then clone it)" : "")
+                + (key == "[[provision]]" ? " (set up each run instead: hobo start <name> --ephemeral, then hobo app install and hobo exec in it)" : "")
         case .invalidSimulator(let name): "[source] simulator = \"\(name)\": expected an iOS runtime such as \"iOS 27.2\" (hobo images --os ios lists them)"
         case .missingDevice: "[source] simulator needs a device, e.g. device = \"iPhone 17\" (hobo images --os ios lists them)"
         case .deviceNeedsSimulator: "[source] device goes with simulator, for an iOS simulator"

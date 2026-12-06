@@ -4,7 +4,8 @@ import HoboCore
 import Testing
 
 /// A real iOS simulator through the built `hobo`: made from a recipe, started and stopped under
-/// launchd, an app installed and launched in it, a screenshot, its window, an ephemeral clone, and
+/// launchd, an app installed and launched in it, a screenshot, its window, an ephemeral clone (a new
+/// device of its kind), a rename that leaves its old path alone, and
 /// the verbs a simulator refuses. It needs Xcode with an iOS runtime, and no entitlement, so the signed build
 /// `make integration-test` passes is more than it needs. `HOBO_IOS_SIMULATOR=` set empty leaves it
 /// out; a Mac with no iOS runtime fails it rather than skip it. Simulators go to a temp `HOBO_VMS`,
@@ -234,7 +235,9 @@ struct SimulatorIntegrationTests {
         let config = try VMConfig.load(from: vms.appending(path: "sim.hobovm/config.json"))
         let device = try #require(config.simulator)
         #expect(config.os == .iOS && config.guestOSVersion.contains(/^\d+\.\d+ \(\w+\)$/), "\(config.guestOSVersion)")
-        #expect(FileManager.default.fileExists(atPath: vms.appending(path: "sim.hobovm/devices/\(device.udid)").path))
+        // Its device set lives beside the bundles, where it stays for as long as the simulator does.
+        let deviceSet = vms.appending(path: "\(VMStore.simulatorSets)/\(device.set)")
+        #expect(FileManager.default.fileExists(atPath: deviceSet.appending(path: device.udid).path))
         #expect(try session.run(["list"]).text.contains(/sim\s+stopped\s+iOS \d+\.\d+ \(\w+\), iPhone/))
 
         // Everything that needs it running refuses it stopped.
@@ -270,7 +273,7 @@ struct SimulatorIntegrationTests {
         let launched = try session.run(["app", "launch", "sim", "app.hobo.probe", "--env", "GREETING=hi there", "--json", "--", "--stay", "x y"])
         let launch = try JSONDecoder().decode(AppLaunch.self, from: launched.data)
         #expect(launch.bundleID == "app.hobo.probe" && launch.pid > 0)
-        #expect(launch.stdout.hasPrefix(vms.appending(path: "sim.hobovm/devices/\(device.udid)/data/").path))
+        #expect(launch.stdout.hasPrefix(deviceSet.appending(path: "\(device.udid)/data/").path))
         func eventually(_ what: String, _ condition: () throws -> Bool) throws {
             let deadline = ContinuousClock.now + .seconds(30)
             while try !condition() {
@@ -310,31 +313,33 @@ struct SimulatorIntegrationTests {
         #expect(try session.run(["screenshot", "sim", "-o", shot.path]).status == 0)
         #expect(try Data(contentsOf: shot).starts(with: GuestScreenshot.pngSignature))
 
-        // A clone can't be made of a running simulator; a stopped one's clone has the app, runs
-        // beside it under a UDID of its own, and an ephemeral one is deleted when it stops.
-        #expect(try session.run(["clone", "sim", "copy"]).status != 0)
         #expect(try session.run(["stop", "sim"]).text.contains("Stopped sim"))
         #expect(try session.run(["list"]).text.contains(/sim\s+stopped\s/))
         #expect(try session.run(["start", "sim"]).status == 0)
-        let ephemeral = try session.run(["start", "sim", "--ephemeral", "--json"])
-        #expect(ephemeral.status != 0, "its source is running")
-        #expect(try session.run(["stop", "sim"]).status == 0)
+
+        // A simulator's clone is a new device of its type and runtime, made while it runs: a device
+        // made from another's files writes into that one's on every boot. It has none of the
+        // source's apps or settings, takes the app under test as any simulator does, and, being
+        // ephemeral, goes with its device set when it stops.
         let run = try session.run(["start", "sim", "--ephemeral"])
+        #expect(run.text.contains("a new sim simulator without its apps or settings"), "\(run.text)")
         let clone = String(try #require(run.text.firstMatch(of: /(sim-[0-9a-f]{4}) is running/)?.1, "\(run.text)"))
         let cloneDevice = try #require(try VMConfig.load(from: vms.appending(path: "\(clone).hobovm/config.json")).simulator)
-        #expect(cloneDevice.udid != device.udid && cloneDevice.device == device.device)
-        #expect(try session.run(["start", "sim"]).status == 0, "the source runs beside its clone")
+        #expect(cloneDevice.udid != device.udid && cloneDevice.set != device.set && cloneDevice.device == device.device)
         #expect(try session.run(["list"]).text.contains(try Regex("\(clone)\\s+running, ephemeral")))
-        #expect(try session.run(["exec", clone, "--", "defaults", "read", "app.hobo.test", "answer"]).text == "42\n", "the clone has what the source was given")
-        #expect(try session.run(["app", "launch", clone, "app.hobo.probe", "--wait"]).text.contains("GREETING=unset"), "and its app")
+        #expect(try session.run(["exec", clone, "--", "defaults", "read", "app.hobo.test", "answer"]).status != 0, "nothing the source was given")
+        #expect(try session.run(["app", "launch", clone, "app.hobo.probe"]).status != 0, "nor its app")
+        #expect(try session.run(["app", "install", clone, app.path]).status == 0)
+        #expect(try session.run(["app", "launch", clone, "app.hobo.probe", "--wait"]).text.contains("GREETING=unset"))
         #expect(try session.run(["stop", clone]).text.contains("Stopped and deleted \(clone)"))
         #expect(!FileManager.default.fileExists(atPath: vms.appending(path: "\(clone).hobovm").path))
+        #expect(!FileManager.default.fileExists(atPath: vms.appending(path: "\(VMStore.simulatorSets)/\(cloneDevice.set)").path))
         #expect(try session.run(["exec", "sim", "--", "defaults", "read", "app.hobo.test", "answer"]).text == "42\n", "the source is still running")
 
         // A simulator shut down from outside hobo ends its run.
         let shutdown = Process()
         shutdown.executableURL = URL(filePath: "/usr/bin/xcrun")
-        shutdown.arguments = ["simctl", "--set", vms.appending(path: "sim.hobovm/devices").path, "shutdown", device.udid]
+        shutdown.arguments = ["simctl", "--set", deviceSet.path, "shutdown", device.udid]
         try shutdown.run()
         shutdown.waitUntilExit()
         try eventually("hobo notices the shutdown") { try session.run(["list"]).text.contains(/sim\s+stopped\s/) }
@@ -352,19 +357,26 @@ struct SimulatorIntegrationTests {
         // A `simctl` boot outlives the process that ran it, so the device has to stay off.
         let stillOff = ContinuousClock.now + .seconds(10)
         while ContinuousClock.now < stillOff {
-            let state = try Simctl.system.state(of: device.udid, in: vms.appending(path: "sim.hobovm/devices"))
+            let state = try Simctl.system.state(of: device.udid, in: deviceSet)
             try #require(state == .shutdown, "a device with no process to shut it down is \(String(describing: state))")
             Thread.sleep(forTimeInterval: 0.5)
         }
 
-        // Rename, a kept clone, and delete, which leaves nothing behind.
+        // Rename, a kept clone, and delete, which leaves nothing behind. A device writes to the path
+        // it was first booted at on every boot, so a rename moves only the bundle, and booting the
+        // renamed simulator leaves its old name free (#80).
         #expect(try session.run(["rename", "sim", "phone"]).status == 0)
+        #expect(try session.run(["start", "phone"]).status == 0)
+        #expect(try session.run(["exec", "phone", "--", "defaults", "read", "app.hobo.test", "answer"]).text == "42\n", "the same device")
+        #expect(try session.run(["stop", "phone"]).status == 0)
+        #expect(!FileManager.default.fileExists(atPath: vms.appending(path: "sim.hobovm").path))
         #expect(try session.run(["clone", "phone", "copy"]).status == 0)
         #expect(try session.run(["start", "copy"]).status == 0)
         #expect(try session.run(["delete", "copy", "--yes"]).status != 0, "running")
         #expect(try session.run(["delete", "copy", "--force"]).text.contains("Deleted copy"))
         #expect(try session.run(["delete", "phone", "--yes"]).status == 0)
         let left = try FileManager.default.contentsOfDirectory(atPath: vms.path).filter { $0.hasSuffix(".hobovm") }
+            + ((try? FileManager.default.contentsOfDirectory(atPath: vms.appending(path: VMStore.simulatorSets).path)) ?? [])
         let listed = try session.run(["list"]).text
         #expect(left.isEmpty, "left behind: \(left), \(listed)")
         #expect(try simulatorAppIsRunning() == openBefore, "Simulator.app was opened")

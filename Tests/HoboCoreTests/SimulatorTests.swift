@@ -68,7 +68,7 @@ let runtimesJSON = Data("""
         ("", "sha256 = \"\(String(repeating: "a", count: 64))\"\n", "sha256 isn't available for an iOS simulator: its recipe has only [source] simulator and device"),
         (
             "", "[[provision]]\ntype = \"shell\"\ninline = \"true\"\n",
-            "[[provision]] isn't available for an iOS simulator: its recipe has only [source] simulator and device (prepare it with hobo app install and hobo exec, then clone it)"
+            "[[provision]] isn't available for an iOS simulator: its recipe has only [source] simulator and device (set up each run instead: hobo start <name> --ephemeral, then hobo app install and hobo exec in it)"
         ),
         ("", "[security]\nsip = false\n", "[security] is for macOS guests only; this recipe's [source] isn't an IPSW"),
         ("", "[gui_testing]\nenabled = true\n", "[gui_testing] is for macOS guests only; this recipe's [source] isn't an IPSW"),
@@ -185,15 +185,6 @@ let runtimesJSON = Data("""
         #expect(fake.commands == [["create", "iPhone 17", "type", "runtime"]])
     }
 
-    @Test func cloneGoesIntoTheOtherBundlesSetAndReturnsTheNewUDID() throws {
-        defer { cleanUp() }
-        let destination = set.appending(path: "clone/devices")
-        fake.answer.withLock { $0 = { _ in FakeSimctl.text("11111111-2222-3333-4444-555555555555\n") } }
-        #expect(try fake.simctl.clone(udid, from: set, to: destination, name: "iPhone 17") == "11111111-2222-3333-4444-555555555555")
-        #expect(FileManager.default.fileExists(atPath: destination.path))
-        #expect(fake.calls.withLock { $0 } == [["--set", set.path, "clone", udid, "iPhone 17", destination.path]])
-    }
-
     @Test func aFailureCarriesSimctlsOwnMessage() {
         fake.answer.withLock { $0 = { _ in Simctl.Output(status: 164, stderr: "Invalid device: nope\n") } }
         #expect { try fake.simctl.boot("nope", in: set) } throws: {
@@ -259,44 +250,6 @@ let runtimesJSON = Data("""
         fake.simctl.retire(deviceSet: set)
         #expect(fake.calls.withLock { $0 } == [["--set", set.path, "shutdown", "all"]])
     }
-
-    @Test func makingASimulatorBootsItOnceAndRecordsWhatItIs() throws {
-        defer { cleanUp() }
-        fake.answer.withLock { $0 = { [udid, listing] command in
-            switch command.first {
-            case "list": command.contains("runtimes") ? Simctl.Output(status: 0, stdout: runtimesJSON) : listing("Shutdown")
-            case "create": FakeSimctl.text(udid)
-            default: Simctl.Output(status: 0)
-            }
-        } }
-        let logged = Mutex<[String]>([])
-        let config = try fake.simctl.makeSimulator(
-            runtime: "iOS 27.2", device: "iphone 17", in: set, recipeSHA256: "abc", log: { line in logged.withLock { $0.append(line) } }
-        )
-        #expect(fake.commands == [
-            ["list", "runtimes", "-j"],
-            ["create", "iPhone 17", "com.apple.CoreSimulator.SimDeviceType.iPhone-17", "com.apple.CoreSimulator.SimRuntime.iOS-27-2"],
-            ["bootstatus", udid, "-b"],
-            ["shutdown", udid],
-        ])
-        #expect(fake.calls.withLock { $0[1] }.prefix(2) == ["--set", set.appending(path: "devices", directoryHint: .isDirectory).path])
-        #expect(config.os == .iOS && config.guestOSVersion == "27.2 (24B8117)" && config.recipeSHA256 == "abc")
-        #expect(config.cpus == 0 && config.memory == 0 && config.disk == 0 && config.macAddress.isEmpty && config.sourceSHA256.isEmpty)
-        #expect(config.simulator == SimulatorDevice(
-            udid: udid, device: "iPhone 17", deviceType: "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
-            runtime: "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
-        ))
-        #expect(config.osDescription == "iOS 27.2 (24B8117), iPhone 17")
-        #expect(logged.withLock { $0.first } == "Making an iPhone 17 simulator on iOS 27.2 (24B8117)")
-    }
-
-    @Test func aRuntimeOrDeviceXcodeLacksStopsTheBuildBeforeAnythingIsMade() {
-        fake.answer.withLock { $0 = { _ in Simctl.Output(status: 0, stdout: runtimesJSON) } }
-        #expect(throws: SimulatorError.self) { try fake.simctl.makeSimulator(runtime: "iOS 28.0", device: "iPhone 17", in: set, recipeSHA256: "", log: { _ in }) }
-        #expect(throws: SimulatorError.self) { try fake.simctl.makeSimulator(runtime: "iOS 27.2", device: "iPhone 3G", in: set, recipeSHA256: "", log: { _ in }) }
-        #expect(fake.commands.allSatisfy { $0 == ["list", "runtimes", "-j"] })
-        #expect(!FileManager.default.fileExists(atPath: set.path))
-    }
 }
 
 @Suite struct SimulatorAppTests {
@@ -328,7 +281,7 @@ let runtimesJSON = Data("""
     }
 
     @Test func aLaunchsOutputIsInTheDevicesOwnFilesystem() {
-        let device = SimulatorDevice(udid: "UDID", device: "iPhone 17", deviceType: "t", runtime: "r")
+        let device = SimulatorDevice(udid: "UDID", set: "0000abcd", device: "iPhone 17", deviceType: "t", runtime: "r")
         let output = SimulatorApp.Output(bundleID: "com.example.App", device: device, deviceSet: URL(filePath: "/vms/a.hobovm/devices"))
         #expect(output.stdoutInDevice == "/tmp/hobo-app/com.example.App.stdout")
         #expect(output.stderr.path == "/vms/a.hobovm/devices/UDID/data/tmp/hobo-app/com.example.App.stderr")
@@ -338,7 +291,7 @@ let runtimesJSON = Data("""
 @Suite struct GuestKindTests {
     let simulator = VMConfig(
         os: .iOS, cpus: 0, memory: 0, disk: 0, macAddress: "", guestOSVersion: "27.2 (24B8117)", created: Date(timeIntervalSince1970: 1_800_000_000),
-        recipeSHA256: "a", sourceSHA256: "", simulator: SimulatorDevice(udid: "U", device: "iPhone 17", deviceType: "t", runtime: "r")
+        recipeSHA256: "a", sourceSHA256: "", simulator: SimulatorDevice(udid: "U", set: "0000abcd", device: "iPhone 17", deviceType: "t", runtime: "r")
     )
     let vm = VMConfig(
         os: .linux, cpus: 4, memory: 4 << 30, disk: 32 << 30, macAddress: "5a:00:00:00:00:01", guestOSVersion: "Ubuntu 26.04",
@@ -373,16 +326,17 @@ let runtimesJSON = Data("""
     }
 }
 
-/// The store's part in a simulator's life: its bundle holds a device set, which `simctl` must be
-/// told about before the bundle goes.
+/// The store's part in a simulator's life: its device set lives beside the bundles and never
+/// moves, and goes with its bundle, shut down first.
 @Suite struct SimulatorStoreTests {
     let launchctl = FakeLaunchctl()
     let fake = FakeSimctl()
     let store: VMStore
+    let udid = "77B51B48-E89F-44EA-A7BE-DA2A443CE355"
     let config = VMConfig(
         os: .iOS, cpus: 0, memory: 0, disk: 0, macAddress: "", guestOSVersion: "27.2 (24B8117)", created: Date(timeIntervalSince1970: 1_800_000_000),
         recipeSHA256: String(repeating: "a", count: 64), sourceSHA256: "",
-        simulator: SimulatorDevice(udid: "77B51B48-E89F-44EA-A7BE-DA2A443CE355", device: "iPhone 17", deviceType: "t", runtime: "r")
+        simulator: SimulatorDevice(udid: "77B51B48-E89F-44EA-A7BE-DA2A443CE355", set: "", device: "iPhone 17", deviceType: "t", runtime: "r")
     )
 
     init() {
@@ -399,70 +353,202 @@ let runtimesJSON = Data("""
         try? FileManager.default.removeItem(at: store.home.root)
     }
 
-    /// A finished simulator called `name`, with its device's directory in its device set.
+    /// A device set with a device's directory in it, as `simctl create` leaves one.
+    private func deviceSet() throws -> String {
+        let id = try store.makeSimulatorSet()
+        try FileManager.default.createDirectory(at: store.simulatorSet(id).appending(path: udid), withIntermediateDirectories: true)
+        return id
+    }
+
+    /// A finished simulator called `name`, with its device set.
     private func made(_ name: String, ephemeral: Bool = false) throws -> VMStore.VM {
-        let bundle = try store.beginCreate(name)
-        let device = bundle.appending(path: "devices/\(config.simulator!.udid)")
-        try FileManager.default.createDirectory(at: device, withIntermediateDirectories: true)
+        _ = try store.beginCreate(name)
         var config = config
+        config.simulator?.set = try deviceSet()
         config.ephemeral = ephemeral
         try store.finishCreate(name, config: config, recipe: Data())
         return try store.find(name)
     }
 
-    @Test func aSimulatorIsListedLikeAVMWithItsDeviceSetInItsBundle() throws {
+    private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+
+    @Test func aSimulatorsDeviceSetLivesBesideTheBundlesAndIsntAVM() throws {
         defer { cleanUp() }
         let vm = try made("iphone")
-        #expect(vm.config == config)
-        #expect(vm.simulatorDevices.path == vm.bundle.appending(path: "devices").path)
+        let set = try #require(vm.config?.simulator?.set)
+        #expect(set.wholeMatch(of: /[0-9a-f]{8}/) != nil)
+        #expect(vm.simulatorDevices?.path == store.directory.appending(path: ".simulators/\(set)").path)
+        #expect(store.list().map(\.name) == ["iphone"])
         #expect(throws: GuestKindError.notForSimulator(.suspend, name: "iphone")) { try vm.requireVM(for: .suspend) }
     }
 
-    @Test func aCloneTakesTheUDIDItsCopyGivesItAndNoMAC() throws {
+    @Test func eachDeviceSetGetsItsOwnDirectory() throws {
         defer { cleanUp() }
-        _ = try made("iphone")
-        let clone = try store.clone("iphone", to: "run", ephemeral: true, macAddress: "5a:00:00:00:00:02", log: { _ in }) { _, _, config in
-            config.simulator?.udid = "NEW"
-        }
-        #expect(clone.config?.simulator?.udid == "NEW" && clone.config?.simulator?.device == "iPhone 17")
-        #expect(clone.config?.macAddress == "" && clone.config?.ephemeral == true)
-        #expect(try store.find("iphone").config?.simulator?.udid == config.simulator?.udid)
+        let ids = try (0..<20).map { _ in try store.makeSimulatorSet() }
+        #expect(Set(ids).count == ids.count)
+        #expect(ids.allSatisfy { exists(store.simulatorSet($0)) })
     }
 
-    /// A simulator whose process was killed may still be booted, which neither a move nor `simctl clone` survives.
-    @Test func renamingOrCloningASimulatorShutsItsDeviceDownFirst() throws {
-        defer { cleanUp() }
-        _ = try made("iphone")
-        _ = try store.clone("iphone", to: "copy", ephemeral: false, macAddress: "", log: { _ in }) { _, _, _ in }
-        #expect(fake.commands == [["shutdown", "all"]])
-        try store.rename("iphone", to: "phone")
-        #expect(fake.commands == [["shutdown", "all"], ["shutdown", "all"]])
-        #expect(try store.find("phone").config?.simulator == config.simulator)
-    }
-
-    @Test func deletingASimulatorShutsItsDeviceDownFirst() throws {
+    @Test func aSimulatorsDiskUseCountsItsDeviceSet() throws {
         defer { cleanUp() }
         let vm = try made("iphone")
+        let empty = vm.allocatedBytes
+        try Data(count: 1 << 20).write(to: try #require(vm.simulatorDevices).appending(path: "\(udid)/disk"))
+        #expect(try store.find("iphone").allocatedBytes >= empty + (1 << 20))
+    }
+
+    /// A device writes to the path it was booted at on every boot, so a rename moves only the bundle.
+    @Test func renamingASimulatorLeavesItsDeviceSetWhereItIs() throws {
+        defer { cleanUp() }
+        let vm = try made("iphone")
+        try store.rename("iphone", to: "phone")
+        let renamed = try store.find("phone")
+        #expect(renamed.simulatorDevices == vm.simulatorDevices)
+        #expect(exists(try #require(renamed.simulatorDevices).appending(path: udid)))
+        #expect(fake.commands.isEmpty)
+    }
+
+    @Test func aClonesCopyRecordsTheNewDeviceAndNoMAC() throws {
+        defer { cleanUp() }
+        let source = try made("iphone")
+        var made = config.simulator!
+        let clone = try store.clone("iphone", to: "run", ephemeral: true, macAddress: "5a:00:00:00:00:02", log: { _ in }) { _, _, config in
+            made.udid = "NEW"
+            made.set = try deviceSet()
+            config.simulator = made
+        }
+        #expect(clone.config?.simulator == made && clone.simulatorDevices != source.simulatorDevices)
+        #expect(clone.config?.macAddress == "" && clone.config?.ephemeral == true)
+        #expect(try store.find("iphone").config?.simulator == source.config?.simulator)
+        #expect(fake.commands.isEmpty, "the source's device is left alone")
+    }
+
+    /// A simulator's clone takes nothing from it, so it needn't stop first; a VM's still must.
+    @Test func aRunningSimulatorCanBeCloned() throws {
+        defer { cleanUp() }
+        _ = try made("iphone")
+        launchctl.list = "PID\tStatus\tLabel\n4242\t0\t\(store.job(for: "iphone").label)\n"
+        let clone = try store.clone("iphone", to: "run", ephemeral: false, macAddress: "", log: { _ in }) { _, _, config in
+            config.simulator?.set = try deviceSet()
+        }
+        #expect(clone.config?.os == .iOS)
+    }
+
+    @Test func deletingASimulatorShutsDownAndDeletesItsDeviceSet() throws {
+        defer { cleanUp() }
+        let vm = try made("iphone")
+        let set = try #require(vm.simulatorDevices)
         try store.delete("iphone")
-        #expect(fake.calls.withLock { $0 } == [["--set", vm.simulatorDevices.path, "shutdown", "all"]])
-        #expect(!FileManager.default.fileExists(atPath: vm.bundle.path))
+        #expect(fake.calls.withLock { $0 } == [["--set", set.path, "shutdown", "all"]])
+        #expect(!exists(vm.bundle) && !exists(set))
     }
 
     /// Its process was killed, so the device may still be booted when the store finds it gone.
     @Test func anEphemeralSimulatorWithoutAProcessIsShutDownAndDeleted() throws {
         defer { cleanUp() }
         let vm = try made("run", ephemeral: true)
+        let set = try #require(vm.simulatorDevices)
         try Data().write(to: vm.bundle.appending(path: VMStore.startedMarker))
         #expect(throws: VMStoreError.notFound("run")) { try store.find("run") }
         #expect(fake.commands == [["shutdown", "all"]])
-        #expect(!FileManager.default.fileExists(atPath: vm.bundle.path))
+        #expect(!exists(vm.bundle) && !exists(set))
     }
 
-    @Test func anAbandonedBuildShutsDownWhatItBooted() throws {
+    /// A build that stops before its config names its set: the set is found by being no one's.
+    @Test func anAbandonedBuildShutsDownAndDeletesTheSetItMade() throws {
         defer { cleanUp() }
-        let bundle = try store.beginCreate("half")
-        try FileManager.default.createDirectory(at: bundle.appending(path: "devices"), withIntermediateDirectories: true)
+        _ = try store.beginCreate("half")
+        let set = try deviceSet()
         try store.abandonCreate("half")
         #expect(fake.commands == [["shutdown", "all"]])
+        #expect(!exists(store.simulatorSet(set)))
+    }
+
+    @Test func theSweepDeletesOnlyTheSetsNoBundleNames() throws {
+        defer { cleanUp() }
+        let kept = try made("iphone")
+        let orphan = try deviceSet()
+        store.sweepSimulatorSets()
+        #expect(!exists(store.simulatorSet(orphan)))
+        #expect(exists(try #require(kept.simulatorDevices)))
+        #expect(fake.calls.withLock { $0 } == [["--set", store.simulatorSet(orphan).path, "shutdown", "all"]])
+    }
+
+    /// A build in progress has a set its config doesn't name yet; one whose builder died doesn't.
+    @Test func theSweepWaitsForBuildsInProgress() throws {
+        defer { cleanUp() }
+        _ = try store.beginCreate("building")
+        let set = try deviceSet()
+        store.sweepSimulatorSets()
+        #expect(exists(store.simulatorSet(set)))
+        try "999999".write(to: store.bundle(for: "building").appending(path: VMStore.buildingMarker), atomically: true, encoding: .utf8)
+        store.sweepSimulatorSets()
+        #expect(!exists(store.simulatorSet(set)))
+    }
+
+    @Test func makingASimulatorBootsItOnceInASetOfItsOwnAndRecordsWhatItIs() throws {
+        defer { cleanUp() }
+        fake.answer.withLock { $0 = { [udid] command in
+            switch command.first {
+            case "list": Simctl.Output(status: 0, stdout: runtimesJSON)
+            case "create": FakeSimctl.text(udid)
+            default: Simctl.Output(status: 0)
+            }
+        } }
+        let logged = Mutex<[String]>([])
+        _ = try store.beginCreate("iphone")
+        let config = try store.makeSimulator(
+            runtime: "iOS 27.2", device: "iphone 17", recipeSHA256: "abc", log: { line in logged.withLock { $0.append(line) } }
+        )
+        #expect(fake.commands == [
+            ["list", "runtimes", "-j"],
+            ["create", "iPhone 17", "com.apple.CoreSimulator.SimDeviceType.iPhone-17", "com.apple.CoreSimulator.SimRuntime.iOS-27-2"],
+            ["bootstatus", udid, "-b"],
+            ["shutdown", udid],
+        ])
+        let device = try #require(config.simulator)
+        #expect(fake.calls.withLock { $0[1] }.prefix(2) == ["--set", store.simulatorSet(device.set).path])
+        #expect(config.os == .iOS && config.guestOSVersion == "27.2 (24B8117)" && config.recipeSHA256 == "abc")
+        #expect(config.cpus == 0 && config.memory == 0 && config.disk == 0 && config.macAddress.isEmpty && config.sourceSHA256.isEmpty)
+        #expect(device == SimulatorDevice(
+            udid: udid, set: device.set, device: "iPhone 17", deviceType: "com.apple.CoreSimulator.SimDeviceType.iPhone-17",
+            runtime: "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+        ))
+        #expect(config.osDescription == "iOS 27.2 (24B8117), iPhone 17")
+        #expect(logged.withLock { $0.first } == "Making an iPhone 17 simulator on iOS 27.2 (24B8117)")
+    }
+
+    /// An ephemeral clone pays its first boot's setup as it starts, rather than booting twice.
+    @Test func aDeviceMadeWithoutItsFirstBootIsOnlyCreated() throws {
+        defer { cleanUp() }
+        fake.answer.withLock { $0 = { [udid] command in command.first == "create" ? FakeSimctl.text(udid) : Simctl.Output(status: 0) } }
+        let device = try store.makeSimulatorDevice(deviceType: "t", name: "iPhone 17", runtime: "r", bootOnce: false, log: { _ in })
+        #expect(fake.commands == [["create", "iPhone 17", "t", "r"]])
+        #expect(device == SimulatorDevice(udid: udid, set: device.set, device: "iPhone 17", deviceType: "t", runtime: "r"))
+    }
+
+    @Test func aDeviceThatFailsToBeMadeTakesItsSetWithIt() throws {
+        defer { cleanUp() }
+        fake.answer.withLock { $0 = { [udid] command in
+            switch command.first {
+            case "create": FakeSimctl.text(udid)
+            case "bootstatus": Simctl.Output(status: 1, stderr: "boot failed")
+            default: Simctl.Output(status: 0)
+            }
+        } }
+        #expect(throws: SimulatorError.self) {
+            try store.makeSimulatorDevice(deviceType: "t", name: "iPhone 17", runtime: "r", bootOnce: true, log: { _ in })
+        }
+        let sets = try FileManager.default.contentsOfDirectory(atPath: store.directory.appending(path: VMStore.simulatorSets).path)
+        #expect(sets.isEmpty)
+    }
+
+    @Test func aRuntimeOrDeviceXcodeLacksStopsTheBuildBeforeAnythingIsMade() throws {
+        defer { cleanUp() }
+        fake.answer.withLock { $0 = { _ in Simctl.Output(status: 0, stdout: runtimesJSON) } }
+        #expect(throws: SimulatorError.self) { try store.makeSimulator(runtime: "iOS 28.0", device: "iPhone 17", recipeSHA256: "", log: { _ in }) }
+        #expect(throws: SimulatorError.self) { try store.makeSimulator(runtime: "iOS 27.2", device: "iPhone 3G", recipeSHA256: "", log: { _ in }) }
+        #expect(fake.commands.allSatisfy { $0 == ["list", "runtimes", "-j"] })
+        #expect(!exists(store.directory.appending(path: VMStore.simulatorSets)))
     }
 }

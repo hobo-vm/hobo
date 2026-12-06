@@ -89,7 +89,7 @@ public final class SimulatorRunner {
         let config = try VMConfig.load(from: configFile)
         let device = try config.requireSimulator(for: "this process", name: vm.name)
         self.device = device
-        deviceSet = vm.simulatorDevices
+        deviceSet = store.simulatorSet(device.set)
         // `hobo ui`'s refs are this boot's, as a VM's are: each start begins afresh.
         try? FileManager.default.removeItem(at: job.uiState)
         // From now on, the simulator going without a process deletes it.

@@ -2,8 +2,8 @@ import Foundation
 import Synchronization
 
 /// Xcode's `simctl`, run through `xcrun`: how hobo makes, boots and drives iOS simulators
-/// (decision 28). Every simulator is the one device of a device set of its own, inside its
-/// bundle (`VMStore.simulatorDevices`), so `--set` goes on every call that names a device, and
+/// (decision 28). Every simulator is the one device of a device set of its own, beside the
+/// bundles (`VMStore.simulatorSet`), so `--set` goes on every call that names a device, and
 /// nothing here touches the simulators Xcode lists.
 public struct Simctl: Sendable {
     /// What a `simctl` run left: its exit status, its stdout, and its stderr as text.
@@ -84,14 +84,6 @@ public struct Simctl: Sendable {
     public func create(in set: URL, name: String, deviceType: String, runtime: String) throws -> String {
         try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
         return try udid(from: checked(set, ["create", name, deviceType, runtime], what: "creating the simulator"))
-    }
-
-    /// Clones the shut-down device `udid` of `source` into the device set at `destination`, which
-    /// is made, and returns the clone's UDID. A plain copy of a device set keeps the UDID, and two
-    /// devices with one UDID can't run at once, so this is the only way to copy a simulator.
-    public func clone(_ udid: String, from source: URL, to destination: URL, name: String) throws -> String {
-        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-        return try self.udid(from: checked(source, ["clone", udid, name, destination.path], what: "cloning the simulator"))
     }
 
     /// Boots the device, if it isn't booted, and waits until it has finished booting.

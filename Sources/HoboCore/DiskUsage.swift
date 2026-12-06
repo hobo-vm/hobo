@@ -155,7 +155,7 @@ extension VMStore {
     /// The VM's own files, and each entry under its `snapshots/`, with where their data lies.
     private static func holdings(of vm: VM) -> [(holder: DiskUsage.Holder, extents: FileExtents)] {
         var own = FileExtents()
-        for file in files(in: vm.bundle, excluding: Snapshot.directoryName) { own.add(file: file) }
+        for file in ownFiles(of: vm) { own.add(file: file) }
         let root = Snapshot.root(in: vm.bundle)
         let entries = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         return [(.vm(vm.name), own)] + entries.map { entry in
