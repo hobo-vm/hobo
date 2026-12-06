@@ -192,8 +192,9 @@ public struct VMStore: Sendable {
 
     /// Deletes the device sets no bundle names: a `create` or `clone` killed before it wrote its
     /// config, or a bundle deleted from Finder. Does nothing while any bundle is being built, since
-    /// that build's set isn't named yet, or has a config it can't read. Reads the bundles without `list`, which would delete
-    /// a stopped ephemeral simulator and so sweep again from inside this one.
+    /// that build's set isn't named yet, or while any bundle has a config it can't read. Reads the
+    /// bundles without `list`, which would delete a stopped ephemeral simulator and so sweep again
+    /// from inside this one.
     public func sweepSimulatorSets() {
         let sets = directory.appending(path: Self.simulatorSets)
         guard let ids = try? FileManager.default.contentsOfDirectory(atPath: sets.path), !ids.isEmpty else { return }
@@ -300,10 +301,9 @@ public struct VMStore: Sendable {
     /// own machine identifier, changing the clone's config where that is recorded; it is HoboVM's,
     /// which knows each guest OS's files. A simulator's `copy` copies nothing: it makes a new device
     /// of the source's type and runtime, recording its UDID and set, so its source may be running
-    /// (decision 28). The new bundle is
-    /// marked as being built until it is complete, and deleted if anything fails. `source` is found
-    /// in `sourceStore`, this store by default: the integration tests clone a kept VM from the real
-    /// store into their own.
+    /// (decision 28). The new bundle is marked as being built until it is complete, and deleted if
+    /// anything fails. `source` is found in `sourceStore`, this store by default: the integration
+    /// tests clone a kept VM from the real store into their own.
     public func clone(
         _ source: String, from sourceStore: VMStore? = nil, to destination: String, ephemeral: Bool, macAddress: String,
         log: (String) -> Void, copy: (_ from: URL, _ to: URL, inout VMConfig) throws -> Void
