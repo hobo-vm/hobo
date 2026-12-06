@@ -763,6 +763,8 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
 /// A Linux guest's backend, answering from a fixed tree, that records what it was asked.
 final class FakeGuest: UITransport {
     var calls: [[String: Any]] = []
+    /// Ops the guest fails, with the error it gives for each.
+    var errors: [String: String] = [:]
     let tree: [String: Any] = [
         "id": 1, "role": "application", "title": "Text Editor", "children": [
             ["id": 2, "role": "frame", "title": "Untitled", "frame": [0, 0, 800, 600], "children": [
@@ -777,6 +779,7 @@ final class FakeGuest: UITransport {
     func send(_ line: Data) throws -> Data {
         let request = try JSONSerialization.jsonObject(with: line) as! [String: Any]
         calls.append(request)
+        if let error = errors[request["op"] as! String] { return try JSONSerialization.data(withJSONObject: ["error": error]) }
         let ok: Any = switch request["op"] as! String {
         case "hello": ["platform": "linux", "scale": 2.0, "screen": [0, 0, 800, 600]]
         case "apps": ["apps": [["name": "Text Editor", "id": "org.gnome.TextEditor", "pid": 42]], "focused": 42]
@@ -855,6 +858,26 @@ final class TreeGuest: UITransport {
         #expect(click["x"] as? Double == 50)
         #expect(click["y"] as? Double == 25)
         #expect(guest.ops.contains("raise"))
+    }
+
+    /// A window the guest couldn't bring forward fails the click, and nothing is clicked: the click
+    /// would land on whatever stayed in front (#74).
+    @Test func aWindowThatDidntComeForwardFailsTheClickBeforeClicking() throws {
+        let guest = FakeGuest()
+        guest.errors["raise"] = #"Windows didn't bring "Untitled" forward: explorer (pid 7) stayed in front"#
+        #expect {
+            try driver(guest).run(try HoboUI.parseAsRoot(["click", "--text", "Save"]))
+        } throws: { String(describing: $0).contains("explorer (pid 7) stayed in front") }
+        #expect(!guest.ops.contains("click"))
+    }
+
+    /// Typing the guest couldn't deliver fails saying why, rather than saying it typed (#74).
+    @Test func typingTheGuestCouldntDeliverFailsSayingWhy() throws {
+        let guest = FakeGuest()
+        guest.errors["type"] = "Windows took 3 of 26 input events (error 5): input is blocked"
+        #expect {
+            try driver(guest).run(try HoboUI.parseAsRoot(["type", "hello"]))
+        } throws: { String(describing: $0).contains("input is blocked") }
     }
 
     /// A hover moves the pointer and presses nothing: to an element's centre, with its app brought
