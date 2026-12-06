@@ -19,6 +19,21 @@ uid=$(id -u)
 plain() { local path=${1%/}; echo "${path#/private}"; }
 tmp=$(plain "${TMPDIR:-/tmp}")
 
+# The test's hobo-* folder a store is in, under $TMPDIR or /tmp; fails for any other store.
+test_folder() {
+    local store=$1 root rest
+    for root in "$tmp" /tmp; do
+        case "$store" in
+            "$root"/hobo-*/*)
+                rest=${store#"$root"/}
+                echo "$root/${rest%%/*}"
+                return 0
+                ;;
+        esac
+    done
+    return 1
+}
+
 shopt -s nullglob
 for plist in "$home"/launchd/*.plist; do
     program=$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$plist" 2> /dev/null) || continue
@@ -26,17 +41,7 @@ for plist in "$home"/launchd/*.plist; do
     label=$(/usr/libexec/PlistBuddy -c 'Print :Label' "$plist" 2> /dev/null) || continue
     [ "$program" = "$bin" ] || continue
     store=$(plain "$store")
-    work=""
-    for root in "$tmp" /tmp; do
-        case "$store" in
-            "$root"/hobo-*/*)
-                rest=${store#"$root"/}
-                work="$root/${rest%%/*}"
-                break
-                ;;
-        esac
-    done
-    [ -n "$work" ] || continue
+    work=$(test_folder "$store") || continue
     key=${label#com.hobo.vm.}
 
     pid=$(launchctl print "gui/${uid}/${label}" 2> /dev/null | awk '$1 == "pid" { print $3; exit }')
