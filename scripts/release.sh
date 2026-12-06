@@ -121,8 +121,8 @@ INTERRUPTED=""
 # Runs a long step (make test, make integration-test, make release-test) in a process group of its
 # own and waits for it. Bash runs a trap only once a foreground command has exited, so a step that
 # doesn't stop at Ctrl-C would hold the trap back with nothing said; a `wait` is interrupted at
-# once. The step gets SIGINT back (an asynchronous command starts with it ignored) and not the
-# terminal's, which stop_step sends it.
+# once. The step gets back the default SIGINT that an asynchronous command starts without; in a
+# group of its own, the terminal's Ctrl-C doesn't reach it, and stop_step sends it one instead.
 run_step() {
     STEP_NAME="$*"
     perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; setpgrp(0, 0); exec @ARGV or die "release: $ARGV[0]: $!\n"' "$@" &
@@ -234,14 +234,16 @@ fi
 
 # From here each step is public and isn't undone: a failure says what is left to do by hand.
 trap - ERR INT HUP TERM
-left="git push origin ${TAG}; gh release create; ${TAP}'s Formula/hobo.rb; git push origin ${TAG}^{}:main; git checkout main; git merge --ff-only ${TAG}"
+# The last of it: main on origin, then this checkout's main, move to the release's commit.
+left_main="git push origin ${TAG}^{}:main; git checkout main; git merge --ff-only ${TAG}"
+left="git push origin ${TAG}; gh release create; ${TAP}'s Formula/hobo.rb; ${left_main}"
 trap 'echo "release: failed while publishing. Still to do: ${left}" >&2' ERR
 
 git push -q origin "$TAG"
-left="gh release create; ${TAP}'s Formula/hobo.rb; git push origin ${TAG}^{}:main; git checkout main; git merge --ff-only ${TAG}"
+left="gh release create; ${TAP}'s Formula/hobo.rb; ${left_main}"
 
 gh release create "$TAG" "$TARBALL" --repo "$REPO" --verify-tag --title "hobo ${VERSION}" --notes-file "$NOTES"
-left="${TAP}'s Formula/hobo.rb (from ${DIST}/hobo.rb); git push origin ${TAG}^{}:main; git checkout main; git merge --ff-only ${TAG}"
+left="${TAP}'s Formula/hobo.rb (from ${DIST}/hobo.rb); ${left_main}"
 
 rm -rf .build/dist/tap
 gh repo clone "$TAP" "$DIST/tap" -- -q
@@ -252,7 +254,7 @@ git -C "$DIST/tap" commit -q -m "hobo ${VERSION}"
 # gh cloned it over HTTPS, so the push uses gh's credentials: git has none of its own for
 # github.com when the checkout it runs from pushes over SSH, and would stop to ask for a username.
 git -C "$DIST/tap" -c credential.helper= -c credential.helper='!gh auth git-credential' push -q origin HEAD
-left="git push origin ${TAG}^{}:main; git checkout main; git merge --ff-only ${TAG}"
+left="${left_main}"
 
 git push -q origin HEAD:main
 left="git checkout main; git merge --ff-only ${TAG}"

@@ -31,11 +31,11 @@ for plist in "$home"/launchd/*.plist; do
     esac
     rest=${store#"$tmp"/}
     work="$tmp/${rest%%/*}"
+    key=${label#com.hobo.vm.}
 
     pid=$(launchctl print "gui/${uid}/${label}" 2> /dev/null | awk '$1 == "pid" { print $3; exit }')
     launchctl bootout "gui/${uid}/${label}" 2> /dev/null
-    [ -z "$pid" ] || echo "stop-test-vms: stopped ${label#com.hobo.vm.} (pid ${pid}), a test's VM in ${work}"
-    key=${label#com.hobo.vm.}
+    [ -z "$pid" ] || echo "stop-test-vms: stopped ${key} (pid ${pid}), a test's VM in ${work}"
     rm -f "$plist" "$home/$key.sock" "$home/$key.log" "$home/$key.ui"
     rm -rf "$work"
 done
