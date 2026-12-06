@@ -91,7 +91,7 @@ public struct UIDriver<Backend: UIBackend> {
     /// of `role` (`click --role`), inside the element `scope` names if given (`--in`), failing with
     /// the candidates when there are several: picking one would be a guess. With `index` (`--index`),
     /// the nth match instead, counting from 1, in the order the failure would list them.
-    func ref(showing text: String?, partial: Bool, role: String?, in scope: Int?, index: Int? = nil, app spec: String?) throws -> Int {
+    func ref(showing text: String?, partial: Bool, role: String?, in scope: Int?, index: Int?, app spec: String?) throws -> Int {
         let app = try app(spec)
         let container = try scope.map { try element($0, in: app) }
         let matches = elements(showing: text, partial: partial, role: role, under: app.root) { match in
