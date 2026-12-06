@@ -46,6 +46,7 @@ release-test: sign ## Package .build/dist (tarball, formula) and brew install th
 test: readme-check windows-ui-check site-test ## README and Windows backend checks, the docs site's checks, the release scripts' tests, then unit tests
 	Tests/release/changelog-test.sh
 	Tests/release/stop-test-vms-test.sh
+	Tests/release/release-test.sh
 	swift test
 	cd Agent && go test ./...
 
