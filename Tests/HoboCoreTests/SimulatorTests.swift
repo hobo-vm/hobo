@@ -492,6 +492,18 @@ let runtimesJSON = Data("""
         #expect(fake.calls.withLock { $0 } == [["--set", store.simulatorSet(orphan).path, "shutdown", "all"]])
     }
 
+    /// A config hobo can't read may name a set, which must outlive it until it can be read.
+    @Test func theSweepDeletesNothingWhileABundlesConfigIsUnreadable() throws {
+        defer { cleanUp() }
+        let vm = try made("iphone")
+        let set = try #require(vm.simulatorDevices)
+        let orphan = try deviceSet()
+        try Data("{".utf8).write(to: vm.bundle.appending(path: VMStore.configFile))
+        store.sweepSimulatorSets()
+        #expect(exists(store.simulatorSet(orphan)) && exists(set))
+        #expect(fake.commands.isEmpty)
+    }
+
     /// A build in progress has a set its config doesn't name yet; one whose builder died doesn't.
     @Test func theSweepWaitsForBuildsInProgress() throws {
         defer { cleanUp() }

@@ -191,8 +191,8 @@ public struct VMStore: Sendable {
     }
 
     /// Deletes the device sets no bundle names: a `create` or `clone` killed before it wrote its
-    /// config, or a bundle deleted from Finder. Does nothing while any bundle is being built,
-    /// since that build's set isn't named yet. Reads the bundles without `list`, which would delete
+    /// config, or a bundle deleted from Finder. Does nothing while any bundle is being built, since
+    /// that build's set isn't named yet, or has a config it can't read. Reads the bundles without `list`, which would delete
     /// a stopped ephemeral simulator and so sweep again from inside this one.
     public func sweepSimulatorSets() {
         let sets = directory.appending(path: Self.simulatorSets)
@@ -205,7 +205,12 @@ public struct VMStore: Sendable {
                 guard case .failed = status(of: bundle, job: nil) else { return }
                 continue
             }
-            if let id = (try? VMConfig.load(from: bundle.appending(path: Self.configFile)))?.simulator?.set { named.insert(id) }
+            let configFile = bundle.appending(path: Self.configFile)
+            guard FileManager.default.fileExists(atPath: configFile.path) else { continue }
+            // A config that can't be read may still name a set, maybe of a running simulator, so
+            // nothing is deleted until it can be.
+            guard let config = try? VMConfig.load(from: configFile) else { return }
+            if let id = config.simulator?.set { named.insert(id) }
         }
         for id in ids where !named.contains(id) && !id.hasPrefix(".") { removeSimulatorSet(id) }
     }
