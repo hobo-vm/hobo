@@ -43,8 +43,9 @@ release: ## Cut a release: tests, tarball, tag, GitHub release and Homebrew tap 
 release-test: sign ## Package .build/dist (tarball, formula) and brew install the formula from the local tarball
 	scripts/package.sh --test
 
-test: readme-check windows-ui-check site-test ## README and Windows backend checks, the docs site's checks, the changelog script's test, then unit tests
+test: readme-check windows-ui-check site-test ## README and Windows backend checks, the docs site's checks, the release scripts' tests, then unit tests
 	Tests/release/changelog-test.sh
+	Tests/release/stop-test-vms-test.sh
 	swift test
 	cd Agent && go test ./...
 
