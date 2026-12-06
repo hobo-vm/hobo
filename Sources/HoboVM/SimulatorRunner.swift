@@ -310,7 +310,7 @@ public final class SimulatorRunner {
     private func shutDownAndFinish(_ code: Int32) async -> Never {
         status.state = .stopping
         guard let device else { finish(code) }
-        if case .failure(let error)? = await booting?.result, case .missingDevice? = error as? SimulatorError { finish(code) }
+        if case .failure(SimulatorError.missingDevice)? = await booting?.result { finish(code) }
         do {
             try await onSimctl { simctl, set in try simctl.shutdown(device.udid, in: set) }
             finish(code)
