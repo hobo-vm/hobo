@@ -75,7 +75,8 @@ check "and so is its test's folder" [ ! -e "$work/tmp/hobo-a1" ]
 check "and it says so, with the pid" grep -qF "stopped test (pid 4242), a test's VM in $work/tmp/hobo-a1" "$work/out.log"
 check "a test's VM whose store is in /tmp/hobo-*, not under TMPDIR, is booted out" \
     grep -qx "bootout gui/$(id -u)/com.hobo.vm.short" "$STOP_TEST_LOG"
-check "and its launchd job, files and folder are removed" eval 'gone short && [ ! -e "$short" ]'
+check "and its launchd job and files in HOBO_HOME are removed" gone short
+check "and so is its test's folder" [ ! -e "$short" ]
 check "a VM in a store of HOBO_HOME is left" kept real
 check "and its store" [ -d "$HOBO_HOME/vms" ]
 check "a VM another hobo binary runs is left" kept other-bin
