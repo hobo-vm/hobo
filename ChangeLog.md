@@ -8,16 +8,6 @@ says how the file is kept).
 
 ### Added
 
-### Changed
-
-### Fixed
-
-- An iOS simulator whose device is gone from hobo's files fails to start saying that its device is missing, where, and to delete the simulator and create it again, where before it gave only simctl's bare "Invalid device" (#81)
-
-## 0.9.0 - 2026-12-06
-
-### Added
-
 - `hobo ui click --text` and `click --role` take `--index n` to click the nth element that matches, in the order a snapshot lists them, where before several matches meant taking a snapshot and clicking by ref (#79)
 
 ### Changed
@@ -26,6 +16,7 @@ says how the file is kept).
 
 ### Fixed
 
+- An iOS simulator whose device is gone from hobo's files fails to start saying that its device is missing, where, and to delete the simulator and create it again, where before it gave only simctl's bare "Invalid device" (#81)
 - `hobo ui type`, and a click or other action aimed at an element, on a Windows guest fail saying why when Windows blocks the input or keeps another app in front, where before some or all of what was typed could be lost without a word (#74)
 - `hobo cp` from a guest no longer fails now and then with "Broken pipe" after it has copied everything (#75)
 - `hobo ui rotate`, `keyboard` and `button` take `--app` as every other `hobo ui` command does, and pass over it, where before they failed with "Unknown option '--app'" (#78)
