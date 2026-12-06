@@ -43,7 +43,9 @@ make integration-test
 - The iOS simulator test makes its own simulator, so it needs Xcode with an iOS runtime
   (`xcodebuild -downloadPlatform iOS`). `HOBO_IOS_SIMULATOR=` set empty leaves it out.
 - A Mac runs at most two macOS guests at once, so `make integration-test` takes a host-wide lock,
-  and runs from different checkouts queue.
+  and runs from different checkouts queue. Inside it, before the tests and after them, it stops the
+  VMs a killed run of this checkout left running (`scripts/stop-test-vms.sh`): a test that is
+  killed never reaches its own `hobo stop`.
 - Run it for a change that touches VMs, guests or the agent. Say in the PR which guests you ran.
 
 ### hobo ui's Windows backend
@@ -70,12 +72,17 @@ No file states the version: a build takes it from the checkout's tags (`git desc
 
 `scripts/release.sh` first refuses while a closed issue has neither a changelog entry nor a skip
 line (see [Changelog](#changelog)). It then makes `ChangeLog.md`'s Unreleased section the
-version's, commits that, tags the commit locally and runs `make test`, `make integration-test` (so
-it needs the kept VMs) and `make release-test`. It then shows what it would publish and asks. If
-you say no, or anything failed, the tag and the commit are deleted, `ChangeLog.md` is as it was,
-and nothing has left your machine. If you say yes, it pushes the tag, creates the GitHub release
-with the version's changelog section as its notes, commits the formula to the tap, and pushes
-`main` last. It then publishes the docs site from the release's commit (`scripts/site.sh deploy`;
+version's, commits that on a detached HEAD (so `main` doesn't move, and a worktree made meanwhile
+isn't based on it), tags the commit locally and runs `make test`, `make integration-test` (so it
+needs the kept VMs) and `make release-test`. It then shows what it would publish and asks. If you
+say no, or anything failed, the tag and the commit are deleted, `main` is checked out again with
+`ChangeLog.md` as it was, and nothing has left your machine. Ctrl-C does the same: it stops the
+running step (killing it if it hasn't stopped after 30 seconds, or at a second Ctrl-C) and the
+test VMs a killed run left. A run killed outright (`kill -9`) can't clean up, so the next
+`make release` finds the detached commit and its tag and offers to take them back. If you say
+yes, it pushes the tag, creates the GitHub release with the version's changelog section as its
+notes, commits the formula to the tap, and pushes the commit to `main` last, then moves your
+`main` to it. It then publishes the docs site from the release's commit (`scripts/site.sh deploy`;
 see [Docs](#docs)), so the site describes the hobo people install. The release stands if that
 fails, and it prints `run: make site-deploy`. Last, it installs the release as a user would, with
 `brew install hobo-vm/tap/hobo` in place of any hobo Homebrew had, and checks that its
