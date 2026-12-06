@@ -12,6 +12,8 @@ says how the file is kept).
 
 ### Fixed
 
+- `hobo cp` from a guest no longer fails now and then with "Broken pipe" after it has copied everything (#75)
+
 ## 0.8.0 - 2026-12-05
 
 ### Added
