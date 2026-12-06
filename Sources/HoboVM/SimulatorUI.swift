@@ -422,12 +422,12 @@ final class AccessibilityBridge: NSObject, @unchecked Sendable {
     /// How long one request may take before it's answered empty: a device that's gone or wedged
     /// would otherwise hold the command for good.
     static let requestTimeout: TimeInterval = 5
-    /// The client type requests go as while `askingForTheViewTree` runs, nil for the translator's
-    /// own (0). The device answers type 0 as VoiceOver would, and leaves out some containers'
-    /// elements: a SwiftUI sidebar's rows and a sheet's navigation bar's buttons. 2 is one of the
-    /// types (2 to 6, as seen on iOS 27.2) that get the whole view tree, as XCTest sees it.
+    /// A request's client type that gets the whole view tree, as XCTest sees it: one of 2 to 6, as
+    /// seen on iOS 27.2. The translator's own, 0, is answered as VoiceOver would be, which leaves
+    /// out some containers' elements: a SwiftUI sidebar's rows, a sheet's navigation bar's buttons.
+    private static let viewTreeClientType = 2
+    /// The client type requests go as while `askingForTheViewTree` runs, nil for the translator's own.
     private var clientType: Int?
-    static let viewTreeClientType = 2
 
     /// `body`'s requests asked as a client that sees the whole view tree. Only on a command's
     /// thread, which has the device to itself (`SimulatorUIDevice.exclusively`).
@@ -788,12 +788,13 @@ final class SimulatorElement: AccessibleElement {
 
     func children() -> [SimulatorElement] {
         if let cached { return cached }
-        var objects = (call(object, "accessibilityChildren") as? [NSObject]) ?? []
+        func askChildren() -> [NSObject] { (call(object, "accessibilityChildren") as? [NSObject]) ?? [] }
+        var objects = askChildren()
         // A group VoiceOver's view of the tree leaves empty can still hold elements: a SwiftUI
         // sidebar's rows, a sheet's navigation bar's buttons (#77). Asked again as a client that
         // sees the whole view tree, only for these, since a whole tree takes many times as long.
         if objects.isEmpty, attributes().nativeRole == "AXGroup" {
-            objects = AccessibilityBridge.shared.askingForTheViewTree { (call(object, "accessibilityChildren") as? [NSObject]) ?? [] }
+            objects = AccessibilityBridge.shared.askingForTheViewTree(askChildren)
         }
         let children = objects.map { SimulatorElement($0, parent: self) }
         cached = children
