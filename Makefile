@@ -76,7 +76,8 @@ site-test: ## Test of the docs site's scripts, then its check of the pages: link
 	node site/scripts/check.mjs
 
 # The test runner can't hold the entitlement, so VM tests drive the signed binary. A host-wide
-# lock queues runs from different worktrees: only 2 macOS guests fit on a host.
+# lock queues runs from different worktrees: only 2 macOS guests fit on a host. Inside it,
+# scripts/integration-test.sh stops the VMs a killed run left, before the tests and after them.
 INTEGRATION_LOCK := $(or $(HOBO_HOME),$(HOME)/.hobo)/integration.lock
 # The kept VMs the guest tests clone, built from Tests/HoboVMTests/recipes by test-vms. Set one
 # empty to leave that guest out; a missing one fails its tests.
@@ -88,7 +89,7 @@ KEPT_VMS = HOBO_MACOS_VM=$(HOBO_MACOS_VM) HOBO_LINUX_VM=$(HOBO_LINUX_VM) HOBO_WI
 HOBO_IOS_SIMULATOR ?= 1
 integration-test: sign ## Tests that drive the signed binary
 	@mkdir -p $(dir $(INTEGRATION_LOCK))
-	$(KEPT_VMS) HOBO_IOS_SIMULATOR=$(HOBO_IOS_SIMULATOR) HOBO_INTEGRATION=1 HOBO_BIN=$(abspath $(BIN)) lockf $(INTEGRATION_LOCK) swift test --filter HoboVMTests
+	$(KEPT_VMS) HOBO_IOS_SIMULATOR=$(HOBO_IOS_SIMULATOR) HOBO_INTEGRATION=1 HOBO_BIN=$(abspath $(BIN)) lockf $(INTEGRATION_LOCK) scripts/integration-test.sh
 
 test-vms: sign ## Build the kept VMs the guest tests clone, any that are missing (Windows needs HOBO_WINDOWS_ISO)
 	$(KEPT_VMS) HOBO_BIN=$(abspath $(BIN)) scripts/test-vms.sh
