@@ -172,16 +172,27 @@ public struct Simctl: Sendable {
         throw SimulatorError.failed("terminating \(bundleID)", output.status, output.stderr)
     }
 
+    /// How long `launch` goes on retrying an app that isn't launchable yet, and how often, in seconds.
+    static let launchRetry: (window: TimeInterval, interval: TimeInterval) = (10, 0.5)
+
     /// Launches the app, ending a copy that is already running so that this launch's arguments and
     /// environment are the ones it has, and returns its process ID. `stdout` and `stderr` are
     /// paths in the device's own filesystem (`SimulatorApp.Output`), where the app's output goes.
+    /// The first launch after an app's first install on a device fails with no process and no
+    /// error, and one a second later works, with nothing `simctl` reports telling them apart
+    /// beforehand (Xcode 27.2), so that one failure is retried for a while.
     public func launch(
         _ bundleID: String, arguments: [String], environment: [String: String], stdout: String, stderr: String,
         on udid: String, in set: URL
     ) throws -> Int32 {
         let child = Dictionary(uniqueKeysWithValues: environment.map { ("SIMCTL_CHILD_\($0.key)", $0.value) })
         let command = ["launch", "--terminate-running-process", "--stdout=\(stdout)", "--stderr=\(stderr)", udid, bundleID] + arguments
-        let output = try run(set, command, environment: child)
+        let deadline = Date.now.addingTimeInterval(Self.launchRetry.window)
+        var output = try run(set, command, environment: child)
+        while output.status != 0, output.stderr.contains("did not return a process handle"), Date.now < deadline {
+            Thread.sleep(forTimeInterval: Self.launchRetry.interval)
+            output = try run(set, command, environment: child)
+        }
         guard output.status == 0 else { throw SimulatorError.failed("launching \(bundleID)", output.status, output.stderr) }
         // `<bundle ID>: <pid>`.
         guard let pid = output.text.split(separator: ":").last.flatMap({ Int32($0.trimmingCharacters(in: .whitespaces)) }) else {

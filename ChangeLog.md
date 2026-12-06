@@ -22,6 +22,7 @@ says how the file is kept).
 - `hobo ui` on an iOS simulator shows the rows of an iPad app's sidebar and the buttons on a sheet's navigation bar, such as Cancel and Done, which were missing from snapshots and couldn't be clicked by text (#77)
 - `hobo ui key`, `click`, `drag`, `scroll` and `hover` on a Linux or Windows guest fail saying why when the guest refuses the input, such as Windows blocking it or a key the guest's keyboard doesn't have, where before they said they had done it (#76)
 - A renamed iOS simulator, and the source of a simulator's clone, no longer get files written back under the old name or into the source's own data each time they or the clone start, which left a broken entry under the old name in `hobo list` (#80)
+- `hobo app launch` straight after an app's first `hobo app install` on an iOS simulator starts the app, where before it could fail with "did not return a process handle" (#80)
 
 ## 0.8.0 - 2026-12-05
 

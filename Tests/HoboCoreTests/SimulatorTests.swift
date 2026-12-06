@@ -234,6 +234,24 @@ let runtimesJSON = Data("""
         }
     }
 
+    /// The first launch after an app's first install on a device finds no process; one a moment
+    /// later works. Any other failure is the launch's own, at once.
+    @Test func launchRetriesAnAppThatIsntLaunchableYet() throws {
+        let notYet = Simctl.Output(
+            status: 3, stderr: "Application launch for 'com.example.App' did not return a process handle nor launch error.\nNo such process"
+        )
+        let tries = Mutex(0)
+        fake.answer.withLock { $0 = { _ in tries.withLock { $0 += 1; return $0 } < 3 ? notYet : FakeSimctl.text("com.example.App: 4242\n") } }
+        #expect(try fake.simctl.launch("com.example.App", arguments: [], environment: [:], stdout: "/tmp/o", stderr: "/tmp/e", on: udid, in: set) == 4242)
+        #expect(tries.withLock { $0 } == 3)
+        fake.calls.withLock { $0 = [] }
+        fake.answer.withLock { $0 = { _ in Simctl.Output(status: 4, stderr: "The request to open \"com.example.App\" failed.") } }
+        #expect(throws: SimulatorError.self) {
+            try fake.simctl.launch("com.example.App", arguments: [], environment: [:], stdout: "/tmp/o", stderr: "/tmp/e", on: udid, in: set)
+        }
+        #expect(fake.calls.withLock { $0.count } == 1)
+    }
+
     @Test func terminateTellsAnAppThatWasntRunningFromAFailure() throws {
         #expect(try fake.simctl.terminate("com.example.App", on: udid, in: set))
         fake.answer.withLock { $0 = { _ in Simctl.Output(status: 3, stderr: "failed to terminate com.example.App.\nfound nothing to terminate") } }
