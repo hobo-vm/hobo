@@ -578,6 +578,14 @@ namespace Hobo
                 throw new Failure("Windows took " + taken + " of " + inputs.Length + " input events (error " + Marshal.GetLastWin32Error() + "): input is blocked");
         }
 
+        /// After a Send failed partway: releases the keys and button the sequence may have pressed,
+        /// which would otherwise stay down for whatever comes next, and doesn't fail again.
+        static void LetGo(IEnumerable<string> mods, params Native.INPUT[] ups)
+        {
+            var all = ups.Concat(mods.Select(Modifier).Where(vk => vk != 0).Select(vk => KeyInput(vk, true))).ToArray();
+            Native.SendInput((uint)all.Length, all, Marshal.SizeOf(typeof(Native.INPUT)));
+        }
+
         static Native.INPUT KeyInput(ushort vk, bool up, bool unicode = false, ushort scan = 0)
         {
             uint flags = (up ? Native.KEYEVENTF_KEYUP : 0) | (unicode ? Native.KEYEVENTF_UNICODE : 0) | (Extended.Contains(vk) ? Native.KEYEVENTF_EXTENDEDKEY : 0);
@@ -599,11 +607,15 @@ namespace Hobo
         public void Tap(ushort vk, IEnumerable<string> mods = null)
         {
             var held = mods?.ToList() ?? new List<string>();
-            Modifiers(held, false);
-            Send(KeyInput(vk, false));
-            Thread.Sleep(10);
-            Send(KeyInput(vk, true));
-            Modifiers(held, true);
+            try
+            {
+                Modifiers(held, false);
+                Send(KeyInput(vk, false));
+                Thread.Sleep(10);
+                Send(KeyInput(vk, true));
+                Modifiers(held, true);
+            }
+            catch (Failure) { LetGo(held, KeyInput(vk, true)); throw; }
             Thread.Sleep(10);
         }
 
@@ -619,33 +631,41 @@ namespace Hobo
         public void Click(double x, double y, bool right, int count, List<string> mods)
         {
             Move(x, y);
-            Modifiers(mods, false);
             var (down, up) = right ? (Native.MOUSEEVENTF_RIGHTDOWN, Native.MOUSEEVENTF_RIGHTUP) : (Native.MOUSEEVENTF_LEFTDOWN, Native.MOUSEEVENTF_LEFTUP);
-            for (var i = 0; i < count; i++)
+            try
             {
-                Send(MouseInput(down));
-                Thread.Sleep(20);
-                Send(MouseInput(up));
-                Thread.Sleep(20);
+                Modifiers(mods, false);
+                for (var i = 0; i < count; i++)
+                {
+                    Send(MouseInput(down));
+                    Thread.Sleep(20);
+                    Send(MouseInput(up));
+                    Thread.Sleep(20);
+                }
+                Modifiers(mods, true);
             }
-            Modifiers(mods, true);
+            catch (Failure) { LetGo(mods, MouseInput(up)); throw; }
         }
 
         public void Drag(double fromX, double fromY, double toX, double toY, List<string> mods)
         {
             Move(fromX, fromY);
-            Modifiers(mods, false);
-            Send(MouseInput(Native.MOUSEEVENTF_LEFTDOWN));
-            Thread.Sleep(100);
-            const int steps = 20;
-            for (var step = 1; step <= steps; step++)
+            try
             {
-                var t = (double)step / steps;
-                Move(fromX + (toX - fromX) * t, fromY + (toY - fromY) * t, 15);
+                Modifiers(mods, false);
+                Send(MouseInput(Native.MOUSEEVENTF_LEFTDOWN));
+                Thread.Sleep(100);
+                const int steps = 20;
+                for (var step = 1; step <= steps; step++)
+                {
+                    var t = (double)step / steps;
+                    Move(fromX + (toX - fromX) * t, fromY + (toY - fromY) * t, 15);
+                }
+                Thread.Sleep(300);
+                Send(MouseInput(Native.MOUSEEVENTF_LEFTUP));
+                Modifiers(mods, true);
             }
-            Thread.Sleep(300);
-            Send(MouseInput(Native.MOUSEEVENTF_LEFTUP));
-            Modifiers(mods, true);
+            catch (Failure) { LetGo(mods, MouseInput(Native.MOUSEEVENTF_LEFTUP)); throw; }
             Thread.Sleep(100);
         }
 
