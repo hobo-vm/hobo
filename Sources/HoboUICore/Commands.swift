@@ -20,7 +20,7 @@ public struct HoboUI: ParsableCommand {
             """,
         subcommands: [
             Snapshot.self, At.self, Click.self, Hover.self, Drag.self, Scroll.self, TypeText.self, Key.self, Menu.self, Choose.self, Wait.self,
-            Rotate.self, Keyboard.self,
+            Rotate.self, Keyboard.self, Button.self,
         ]
     )
 
@@ -389,6 +389,30 @@ extension HoboUI {
         @Argument public var visibility: Visibility
         @Flag(help: "Print the result as JSON.") public var json = false
         public init() {}
+    }
+
+    public struct Button: ParsableCommand {
+        public static let configuration = CommandConfiguration(
+            abstract: "Press an iOS simulator's Home or lock button.",
+            discussion: """
+                home goes to the home screen, and twice (--count 2) opens the app switcher. \
+                lock locks the device or wakes it, and held (--hold 2) brings up Siri. \
+                A device with Face ID has no Home button, but takes the press all the same.
+                """
+        )
+        public enum Which: String, CaseIterable, ExpressibleByArgument, Sendable { case home, lock }
+        @Argument public var button: Which
+        @Option(help: ArgumentHelp("Hold it down this many seconds.", valueName: "seconds")) public var hold: Double?
+        @Option(help: "Press it this many times in quick succession.") public var count = 1
+        @Flag(help: "Print the result as JSON.") public var json = false
+        public init() {}
+
+        public func validate() throws {
+            // `nan` and `inf` parse as Doubles, and would hold it forever.
+            if let hold, !hold.isFinite || hold <= 0 { throw ValidationError("--hold must be a number of seconds more than 0") }
+            if !(1...3).contains(count) { throw ValidationError("--count must be 1, 2 or 3") }
+            if hold != nil && count > 1 { throw ValidationError("give --hold or --count, not both") }
+        }
     }
 }
 

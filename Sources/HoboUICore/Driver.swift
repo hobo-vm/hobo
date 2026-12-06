@@ -48,6 +48,7 @@ public struct UIDriver<Backend: UIBackend> {
         case let c as HoboUI.Wait: return try wait(c)
         case let c as HoboUI.Rotate: return try rotate(c)
         case let c as HoboUI.Keyboard: return try keyboard(c)
+        case let c as HoboUI.Button: return try button(c)
         default: throw UIError.failed("no such command")
         }
     }
@@ -549,7 +550,7 @@ public struct UIDriver<Backend: UIBackend> {
         }
     }
 
-    // MARK: rotate, keyboard
+    // MARK: rotate, keyboard, button
 
     func rotate(_ c: HoboUI.Rotate) throws -> Outcome {
         try requireTouchScreen("rotate")
@@ -563,6 +564,19 @@ public struct UIDriver<Backend: UIBackend> {
         return Outcome(text: c.visibility == .show
             ? "the on-screen keyboard now shows while a text field has focus"
             : "the on-screen keyboard is hidden: a hardware keyboard is connected")
+    }
+
+    func button(_ c: HoboUI.Button) throws -> Outcome {
+        try requireTouchScreen("button")
+        try backend.press(c.button, hold: c.hold ?? 0.05, count: c.count)
+        let name = c.button.rawValue
+        if let hold = c.hold { return Outcome(text: "held \(name) for \(hold.formatted()) s") }
+        let times = switch c.count {
+        case 2: " twice"
+        case 3: " three times"
+        default: ""
+        }
+        return Outcome(text: "pressed \(name)\(times)")
     }
 
     // MARK: menu

@@ -1190,9 +1190,10 @@ global VMs on 2026-11-01.
       download whose taps lag. The cost: none of it is API, so an Xcode update can break it, and
       the integration test exercises every part.
       - The existing verbs: `click` is a tap and `click --hold` a long press, `drag` a swipe,
-        `scroll` a swipe the other way (down shows what is below, as on a Mac). New: `rotate` and
+        `scroll` a swipe the other way (down shows what is below, as on a Mac). New: `rotate`,
         `keyboard show|hide` (the latter connects or disconnects a hardware keyboard, as
-        Simulator.app's menu does). `hover`, `menu`, `choose`, `--right`, `--double`, `--mods` on
+        Simulator.app's menu does) and `button home|lock` (#68: SimulatorKit's
+        `IndigoHIDMessageForButton`, `--count` for the app switcher's double press, `--hold` for Siri). `hover`, `menu`, `choose`, `--right`, `--double`, `--mods` on
         a touch and `fn` refuse with the reason. Only the app in front can be driven, so `--app`
         names it or fails pointing at `hobo app launch`, and `wait --app` waits for it in front.
       - Points stay in the screenshot's pixels; touches go in portrait device points, mapped by
