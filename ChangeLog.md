@@ -8,6 +8,8 @@ says how the file is kept).
 
 ### Added
 
+- `hobo ui click --text` and `click --role` take `--index n` to click the nth element that matches, in the order a snapshot lists them, where before several matches meant taking a snapshot and clicking by ref (#79)
+
 ### Changed
 
 ### Fixed
