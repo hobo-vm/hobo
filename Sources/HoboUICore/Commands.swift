@@ -96,7 +96,8 @@ public struct HoboUI: ParsableCommand {
                 It first waits, for up to 2 s, for windows over it to finish animating in or out: a prompt or sheet \
                 can be there to accessibility before it's there to click, and gone from it before it stops taking clicks. \
                 --text clicks the one element showing exactly that text, e.g. click --text Remove --role menuitem, \
-                and fails listing them if several do; with --contains, the one showing it as part of its text, \
+                and fails listing them if several do, unless --index n picks the nth of them in the order listed, \
+                which is the snapshot's; with --contains, the one showing it as part of its text, \
                 for a label that carries more, such as a photo cell's capture time. --in <ref> looks only inside that \
                 element, such as the list when an inspector shows the same name. --role without --text clicks the one \
                 element of that role, for one that shows no text: click --role segment opens the menu of a macOS split \
@@ -110,6 +111,7 @@ public struct HoboUI: ParsableCommand {
         @Option(help: ArgumentHelp("Only elements of this role as snapshot shows it, e.g. button: with --text, or alone for the one element of the role.", valueName: "role")) public var role: String?
         @Flag(help: "With --text, match elements showing it as part of their text, not all of it.") public var contains = false
         @Option(name: .customLong("in"), help: ArgumentHelp("With --text or --role, only elements inside this one.", valueName: "ref")) public var `in`: String?
+        @Option(help: ArgumentHelp("With --text or --role, the nth of the elements that match, counting from 1 in the snapshot's order, rather than failing when several do.", valueName: "n")) public var index: Int?
         @Option(help: ArgumentHelp("Modifiers held down: cmd, shift, opt, ctrl.", valueName: "cmd,shift")) public var mods: String?
         @Flag(help: "Right-click.") public var right = false
         @Flag(help: "Double-click.") public var double = false
@@ -136,10 +138,12 @@ public struct HoboUI: ParsableCommand {
             case (let at?, nil):
                 if role != nil { throw ValidationError("give a ref or point, or --role, not both") }
                 if self.in != nil { throw ValidationError("--in goes with --text or --role") }
+                if index != nil { throw ValidationError("--index goes with --text or --role") }
                 if contains { throw ValidationError("--contains goes with --text") }
                 let point = try parsePoint(at)
                 if press && point != nil { throw ValidationError("--press needs a ref or --text, not a point") }
             }
+            if let index, index < 1 { throw ValidationError("--index counts from 1") }
             if press && (right || double || mods != nil) { throw ValidationError("--press takes no --right, --double or --mods") }
             if right && double { throw ValidationError("--right and --double can't go together") }
             if let mods { _ = try Modifier.parseList(mods) }

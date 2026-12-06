@@ -13,12 +13,39 @@ import Testing
 @Suite(.enabled(if: integrationEnabled && environment["HOBO_IOS_SIMULATOR"] != ""), .serialized)
 struct SimulatorIntegrationTests {
     /// A command-line program in an app bundle: all a simulator needs to install and launch it.
+    /// With `--ui` it is a SwiftUI app instead, whose sheet's navigation bar has Cancel and Done,
+    /// which VoiceOver's view of the tree leaves out (#77).
     static let probeSource = """
-        import Foundation
-        setvbuf(stdout, nil, _IONBF, 0)
-        print("probe: GREETING=\\(ProcessInfo.processInfo.environment["GREETING"] ?? "unset") args=\\(Array(CommandLine.arguments.dropFirst()))")
-        FileHandle.standardError.write(Data("probe on stderr\\n".utf8))
-        if CommandLine.arguments.contains("--stay") { sleep(600) }
+        import SwiftUI
+
+        struct SheetApp: App {
+            var body: some Scene { WindowGroup { Opener() } }
+        }
+
+        struct Opener: View {
+            @State var open = false
+            var body: some View {
+                Button("Open sheet") { open = true }
+                    .sheet(isPresented: $open) {
+                        NavigationStack {
+                            Text("In the sheet").navigationTitle("Sheet").toolbar {
+                                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { open = false } }
+                                ToolbarItem(placement: .confirmationAction) { Button("Done") { open = false } }
+                            }
+                        }
+                    }
+            }
+        }
+
+        @main enum Probe {
+            static func main() {
+                if CommandLine.arguments.contains("--ui") { return SheetApp.main() }
+                setvbuf(stdout, nil, _IONBF, 0)
+                print("probe: GREETING=\\(ProcessInfo.processInfo.environment["GREETING"] ?? "unset") args=\\(Array(CommandLine.arguments.dropFirst()))")
+                FileHandle.standardError.write(Data("probe on stderr\\n".utf8))
+                if CommandLine.arguments.contains("--stay") { sleep(600) }
+            }
+        }
         """
 
     static let probeInfo = """
@@ -33,6 +60,7 @@ struct SimulatorIntegrationTests {
         <key>CFBundleShortVersionString</key><string>1.0</string>
         <key>MinimumOSVersion</key><string>17.0</string>
         <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+        <key>UILaunchScreen</key><dict/>
         <key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array>
         </dict></plist>
         """
@@ -46,7 +74,7 @@ struct SimulatorIntegrationTests {
         try Self.probeSource.write(to: source, atomically: true, encoding: .utf8)
         let swiftc = Process()
         swiftc.executableURL = URL(filePath: "/usr/bin/xcrun")
-        swiftc.arguments = ["-sdk", "iphonesimulator", "swiftc", "-target", "arm64-apple-ios17.0-simulator", source.path, "-o", app.appending(path: "Probe").path]
+        swiftc.arguments = ["-sdk", "iphonesimulator", "swiftc", "-parse-as-library", "-target", "arm64-apple-ios17.0-simulator", source.path, "-o", app.appending(path: "Probe").path]
         try swiftc.run()
         swiftc.waitUntilExit()
         try #require(swiftc.terminationStatus == 0, "building the probe app")
@@ -66,7 +94,7 @@ struct SimulatorIntegrationTests {
     /// `hobo ui` on the running simulator `sim` (#61), through the apps every simulator has, each
     /// part of the private frameworks it rests on: the tree, taps, typing (as keys, accents by
     /// Option's dead keys, and pasted), keys, a scroll, the on-screen keyboard, turning, a long press,
-    /// the Home and lock buttons, and screenshots of an app and an element.
+    /// the Home and lock buttons, screenshots of an app and an element, and the probe app's sheet.
     private func driveTheUI(_ session: WindowsSession, work: URL) throws {
         func ui(_ arguments: String...) throws -> String {
             let result = try session.run(["ui", "sim"] + arguments)
@@ -163,6 +191,18 @@ struct SimulatorIntegrationTests {
         _ = try ui("button", "lock")
         _ = try ui("button", "home")
         _ = try ui("wait", "--text", "Photos", "--role", "button")
+
+        // A sheet's navigation bar shows its buttons, which VoiceOver's view of the tree leaves out (#77).
+        #expect(try session.run(["app", "launch", "sim", "app.hobo.probe", "--", "--ui"]).status == 0)
+        // In front before SwiftUI has drawn its button.
+        _ = try ui("wait", "--text", "Open sheet", "--role", "button")
+        _ = try ui("click", "--text", "Open sheet")
+        _ = try ui("wait", "--text", "Done", "--role", "button")
+        let sheet = try ui("snapshot")
+        #expect(sheet.contains(/button "Cancel" \[e\d+\]/) && sheet.contains(/heading "Sheet" \[e\d+\]/), "\(sheet)")
+        _ = try ui("click", "--text", "Cancel", "--role", "button")
+        _ = try ui("wait", "--gone", "--text", "Done", "--role", "button")
+        _ = try session.run(["app", "terminate", "sim", "app.hobo.probe"])
     }
 
     @Test(.timeLimit(.minutes(20)))
