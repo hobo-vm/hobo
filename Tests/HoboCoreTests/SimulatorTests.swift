@@ -186,13 +186,32 @@ let runtimesJSON = Data("""
     }
 
     @Test func aFailureCarriesSimctlsOwnMessage() {
-        fake.answer.withLock { $0 = { _ in Simctl.Output(status: 164, stderr: "Invalid device: nope\n") } }
-        #expect { try fake.simctl.boot("nope", in: set) } throws: {
-            "\($0)" == "booting the simulator failed (simctl exited 164): Invalid device: nope"
+        fake.answer.withLock { $0 = { _ in Simctl.Output(status: 164, stderr: "Unable to boot device\n") } }
+        #expect { try fake.simctl.boot(udid, in: set) } throws: {
+            "\($0)" == "booting the simulator failed (simctl exited 164): Unable to boot device"
         }
         fake.answer.withLock { $0 = { _ in FakeSimctl.text("not a UDID") } }
         #expect(throws: SimulatorError.self) { try fake.simctl.create(in: set, name: "n", deviceType: "t", runtime: "r") }
         cleanUp()
+    }
+
+    @Test func aDeviceTheSetLacksSaysSoInHobosWords() {
+        fake.answer.withLock { $0 = { [udid] _ in Simctl.Output(status: 148, stderr: "Invalid device: \(udid)\n") } }
+        let missing = SimulatorError.missingDevice(udid, set: set.path)
+        #expect(throws: missing) { try fake.simctl.boot(udid, in: set) }
+        #expect(throws: missing) { try fake.simctl.shutdown(udid, in: set) }
+        #expect(throws: missing) { try fake.simctl.install(URL(filePath: "/a/App.app"), on: udid, in: set) }
+        #expect(throws: missing) { try fake.simctl.terminate("com.example.App", on: udid, in: set) }
+        #expect("\(missing)" == "the simulator's device \(udid) is missing from \(set.path); delete the simulator and create it again")
+        // The shutdown asks for no state of a device that isn't there.
+        #expect(!fake.commands.contains { $0.first == "list" })
+    }
+
+    @Test func anInvalidDeviceThatIsntTheOneNamedIsAnOrdinaryFailure() {
+        fake.answer.withLock { $0 = { _ in Simctl.Output(status: 148, stderr: "Invalid device: 00000000-0000-0000-0000-000000000000\n") } }
+        #expect { try fake.simctl.boot(udid, in: set) } throws: {
+            if case .failed = $0 as? SimulatorError { true } else { false }
+        }
     }
 
     private func listing(_ state: String) -> Simctl.Output {

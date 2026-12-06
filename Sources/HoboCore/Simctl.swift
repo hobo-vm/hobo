@@ -201,14 +201,21 @@ public struct Simctl: Sendable {
         return pid
     }
 
-    /// Runs `command` on the device set at `set`.
+    /// Runs `command` on the device set at `set`. A device the command names that the set doesn't
+    /// have is `SimulatorError.missingDevice`, whatever the command was.
     private func run(_ set: URL, _ command: [String], environment: [String: String] = [:]) throws -> Output {
-        try run(["--set", set.path] + command, environment)
+        let output = try run(["--set", set.path] + command, environment)
+        if output.status != 0, let udid = command.first(where: { output.stderr.contains("Invalid device: \($0)") }), UUID(uuidString: udid) != nil {
+            throw SimulatorError.missingDevice(udid, set: set.path)
+        }
+        return output
     }
 
     @discardableResult
     private func checked(_ set: URL, _ command: [String], what: String) throws -> Output {
-        try checked(["--set", set.path] + command, what: what)
+        let output = try run(set, command)
+        guard output.status == 0 else { throw SimulatorError.failed(what, output.status, output.stderr) }
+        return output
     }
 
     @discardableResult
@@ -232,6 +239,9 @@ public enum SimulatorError: Error, Equatable, CustomStringConvertible {
     case noRuntimes
     case unknownRuntime(String, installed: [String])
     case unknownDevice(String, runtime: String, known: [String])
+    /// The device set at `set` has no device `udid` (simctl's "Invalid device"): its files are
+    /// gone, or CoreSimulator no longer knows it.
+    case missingDevice(String, set: String)
 
     /// How to get a runtime, which hobo leaves to Xcode: its store of them isn't hobo's.
     static let installHint = "xcodebuild -downloadPlatform iOS installs the newest, and Xcode's Settings > Components has the others"
@@ -248,6 +258,8 @@ public enum SimulatorError: Error, Equatable, CustomStringConvertible {
             "no iOS simulator runtime \"\(name)\" is installed; Xcode has \(installed.joined(separator: ", ")) (\(Self.installHint))"
         case .unknownDevice(let name, let runtime, let known):
             "\(runtime) has no device type \"\(name)\"; it has \(known.joined(separator: ", ")) (hobo images --os ios lists them all)"
+        case .missingDevice(let udid, let set):
+            "the simulator's device \(udid) is missing from \(set); delete the simulator and create it again"
         }
     }
 }

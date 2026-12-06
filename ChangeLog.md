@@ -12,6 +12,8 @@ says how the file is kept).
 
 ### Fixed
 
+- An iOS simulator whose device is gone from hobo's files fails to start saying that its device is missing, where, and to delete the simulator and create it again, where before it gave only simctl's bare "Invalid device" (#81)
+
 ## 0.9.0 - 2026-12-06
 
 ### Added

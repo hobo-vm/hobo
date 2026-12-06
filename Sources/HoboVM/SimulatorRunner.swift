@@ -306,11 +306,11 @@ public final class SimulatorRunner {
     }
 
     /// Shuts the device down, if the run got as far as having one, and exits: with `code`, or 1
-    /// if the device couldn't be shut down.
+    /// if the device couldn't be shut down. A device the boot found missing has nothing to shut down.
     private func shutDownAndFinish(_ code: Int32) async -> Never {
         status.state = .stopping
         guard let device else { finish(code) }
-        _ = await booting?.result
+        if case .failure(let error)? = await booting?.result, case .missingDevice? = error as? SimulatorError { finish(code) }
         do {
             try await onSimctl { simctl, set in try simctl.shutdown(device.udid, in: set) }
             finish(code)
