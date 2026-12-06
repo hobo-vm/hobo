@@ -153,6 +153,7 @@ struct SimulatorIntegrationTests {
     func iOSSimulator() throws {
         let hobo = try #require(environment["HOBO_BIN"], "run via make integration-test")
         // Short: a booted simulator's sockets are under its bundle, and socket paths are capped.
+        // scripts/stop-test-vms.sh knows a killed run's simulator by this folder: /tmp/hobo-*.
         let work = URL(filePath: "/tmp/hobo-sim-\(UUID().uuidString.prefix(8))")
         let vms = work.appending(path: "vms")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)

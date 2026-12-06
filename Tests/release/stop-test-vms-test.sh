@@ -10,7 +10,9 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 script="$(cd "$here/../.." && pwd)/scripts/stop-test-vms.sh"
 # Under /var/folders, which is /private/var/folders: the stores below are named the other way.
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+# A test's folder in /tmp itself, as the iOS simulator test makes its own.
+short="/tmp/hobo-stop-test-$$"
+trap 'rm -rf "$work" "$short"' EXIT
 
 failures=0
 check() { # check NAME COMMAND...
@@ -53,6 +55,7 @@ job() {
     touch "$HOBO_HOME/$1.sock" "$HOBO_HOME/$1.log" "$HOBO_HOME/$1.ui"
 }
 job test "$bin" "/private$work/tmp/hobo-a1/vms"
+job short "$bin" "$short/vms"
 job real "$bin" "$HOBO_HOME/vms"
 job other-bin /usr/local/bin/hobo "$work/tmp/hobo-b2/vms"
 job not-hobo "$bin" "$work/tmp/other/vms"
@@ -70,6 +73,9 @@ check "a test's VM, its store under TMPDIR/hobo-* named through /private, is boo
 check "and its launchd job and files in HOBO_HOME are removed" gone test
 check "and so is its test's folder" [ ! -e "$work/tmp/hobo-a1" ]
 check "and it says so, with the pid" grep -qF "stopped test (pid 4242), a test's VM in $work/tmp/hobo-a1" "$work/out.log"
+check "a test's VM whose store is in /tmp/hobo-*, not under TMPDIR, is booted out" \
+    grep -qx "bootout gui/$(id -u)/com.hobo.vm.short" "$STOP_TEST_LOG"
+check "and its launchd job, files and folder are removed" eval 'gone short && [ ! -e "$short" ]'
 check "a VM in a store of HOBO_HOME is left" kept real
 check "and its store" [ -d "$HOBO_HOME/vms" ]
 check "a VM another hobo binary runs is left" kept other-bin

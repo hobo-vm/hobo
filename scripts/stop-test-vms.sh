@@ -4,8 +4,9 @@
 # never reaches its `defer … stop`, and its VM, a launchd job, runs on and holds a macOS VM slot.
 #
 # A test's VM is one whose launchd job runs the given hobo binary on a store (HOBO_VMS) in a
-# `$TMPDIR/hobo-*` folder, where the tests make theirs. Each is booted out (which stops a running
-# VM), its files in ~/.hobo are removed, and so is the test's folder. Run by `make
+# `hobo-*` folder of $TMPDIR or of /tmp, where the tests make theirs (/tmp is the iOS simulator
+# test's, which needs a short path). Each is booted out (which stops a running VM or simulator),
+# its files in ~/.hobo are removed, and so is the test's folder. Run by `make
 # integration-test` before the tests and after them, inside its lock, so no other run's VMs are
 # live; and by `make release` after it kills a test run. Real VMs live in ~/.hobo/vms, or the
 # HOBO_VMS someone set, and aren't touched.
@@ -25,12 +26,17 @@ for plist in "$home"/launchd/*.plist; do
     label=$(/usr/libexec/PlistBuddy -c 'Print :Label' "$plist" 2> /dev/null) || continue
     [ "$program" = "$bin" ] || continue
     store=$(plain "$store")
-    case "$store" in
-        "$tmp"/hobo-*/*) ;;
-        *) continue ;;
-    esac
-    rest=${store#"$tmp"/}
-    work="$tmp/${rest%%/*}"
+    work=""
+    for root in "$tmp" /tmp; do
+        case "$store" in
+            "$root"/hobo-*/*)
+                rest=${store#"$root"/}
+                work="$root/${rest%%/*}"
+                break
+                ;;
+        esac
+    done
+    [ -n "$work" ] || continue
     key=${label#com.hobo.vm.}
 
     pid=$(launchctl print "gui/${uid}/${label}" 2> /dev/null | awk '$1 == "pid" { print $3; exit }')
