@@ -113,6 +113,10 @@ scripts/changelog.sh check >&2 \
 # it, and what it is called in messages.
 STEP_PID=""
 STEP_NAME=""
+# Set by an interrupt that arrives while a step runs: run_step then stops the step and takes the
+# release back, outside the trap's handler. /bin/bash (3.2) runs no INT trap while it is in one,
+# so a step stopped from the handler couldn't be killed with a second Ctrl-C.
+INTERRUPTED=""
 
 # Runs a long step (make test, make integration-test, make release-test) in a process group of its
 # own and waits for it. Bash runs a trap only once a foreground command has exited, so a step that
@@ -125,7 +129,10 @@ run_step() {
     STEP_PID=$!
     local status=0
     wait "$STEP_PID" || status=$?
+    [ -z "$INTERRUPTED" ] || undo_release "interrupted"
     STEP_PID=""
+    # Again, for an interrupt that came after the check above and before the step was forgotten.
+    [ -z "$INTERRUPTED" ] || undo_release "interrupted"
     return "$status"
 }
 
@@ -148,6 +155,8 @@ stop_step() {
     done
     trap '' INT
     kill -KILL "$timer" 2> /dev/null
+    # Reaped here, with nowhere to say so: the shell would report the kill on the terminal.
+    wait "$timer" 2> /dev/null
     kill -KILL -- "-${STEP_PID}" 2> /dev/null
     scripts/stop-test-vms.sh "$PWD/.build/hobo/bin/hobo"
 }
@@ -176,6 +185,10 @@ interrupted() {
     trap '' INT HUP TERM
     echo >&2
     echo "release: interrupted; taking back ${TAG}" >&2
+    if [ -n "$STEP_PID" ]; then
+        INTERRUPTED=1
+        return 0
+    fi
     undo_release "interrupted"
 }
 BASE=$(git rev-parse HEAD)
