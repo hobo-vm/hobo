@@ -112,7 +112,7 @@ public enum SimulatorAppError: Error, Equatable, CustomStringConvertible {
 /// command refuses a simulator with the same error, `GuestKindError.notForSimulator`, so that each
 /// verb either works on a simulator or says plainly that it doesn't apply.
 public enum VMOnlyFeature: Equatable, Sendable {
-    case ssh, suspend, discard, coldStart, window, shares, snapshots, hardware, copy, remove, ip, provision, guiExec
+    case ssh, suspend, discard, coldStart, shares, snapshots, hardware, copy, remove, ip, provision, guiExec
 
     /// The command or option, as the error names it.
     var name: String {
@@ -121,7 +121,6 @@ public enum VMOnlyFeature: Equatable, Sendable {
         case .suspend: "hobo suspend"
         case .discard: "hobo discard"
         case .coldStart: "start --cold"
-        case .window: "A window (hobo view, start --gui)"
         case .shares: "A shared folder (--share, --unshare)"
         case .snapshots: "hobo snapshot"
         case .hardware: "Changing hardware (hobo set --cpus, --memory, --disk)"
@@ -140,7 +139,7 @@ public enum VMOnlyFeature: Equatable, Sendable {
         case .ip: "it shares this Mac's network, so it reaches a server on 127.0.0.1 as it is"
         case .guiExec: "a plain hobo exec runs a tool in the simulator, and hobo app launch an app"
         case .suspend, .discard, .coldStart: "a simulator's memory can't be saved; hobo stop shuts it down"
-        case .window, .shares, .snapshots, .hardware, .copy, .remove, .provision: nil
+        case .shares, .snapshots, .hardware, .copy, .remove, .provision: nil
         }
     }
 }

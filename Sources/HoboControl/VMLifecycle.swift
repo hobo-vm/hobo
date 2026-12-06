@@ -39,7 +39,6 @@ public struct VMLifecycle: Sendable {
     ) async throws -> StartResult {
         let vm = try store.find(name)
         let job = store.job(for: vm.name)
-        if gui { try vm.requireVM(for: .window) }
         if cold { try vm.requireVM(for: .coldStart) }
         if !shares.isEmpty { try vm.requireVM(for: .shares) }
         let config: VMConfig
@@ -195,7 +194,6 @@ public struct VMLifecycle: Sendable {
     /// Shows the window of a running (or booting) VM and brings it to the front.
     public func view(_ name: String, activate: Bool = true) async throws {
         let vm = try store.find(name)
-        try vm.requireVM(for: .window)
         guard vm.job?.pid != nil else { throw LifecycleError.notRunning(vm.name) }
         let response: ControlResponse
         do {

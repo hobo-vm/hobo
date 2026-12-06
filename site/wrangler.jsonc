@@ -1,9 +1,12 @@
-// The hobo.gsquared.app Worker: the built site as static assets, no code.
+// The hobo.gsquared.app Worker: the built site as static assets, no code. `make release` deploys
+// it once a release is out (scripts/site.sh deploy), so the site describes the hobo people have
+// installed; the first deploy makes the Worker, and the route its DNS record and certificate.
 {
   "name": "hobo-site",
   "compatibility_date": "2026-10-01",
   "assets": {
     "directory": "./dist",
     "not_found_handling": "404-page"
-  }
+  },
+  "routes": [{ "pattern": "hobo.gsquared.app", "custom_domain": true }]
 }

@@ -16,7 +16,7 @@ and update it when a decision changes.
 | Command | What it does |
 | --- | --- |
 | `swift build` | Debug build |
-| `make test` | README and Windows backend checks, the docs-script tests, `swift test`, and `go test` in `Agent/` |
+| `make test` | README and Windows backend checks, the docs site's checks (`make site-test`), `swift test`, and `go test` in `Agent/` |
 | `make sign` | Release build staged in `.build/hobo` (`bin/hobo`, `share/hobo`), signed with the virtualization entitlement |
 | `make install` | `make sign`, then copies it under `/usr/local` (`PREFIX`), uninstalling a hobo Homebrew installed |
 | `make help` | Every target |
@@ -75,8 +75,11 @@ it needs the kept VMs) and `make release-test`. It then shows what it would publ
 you say no, or anything failed, the tag and the commit are deleted, `ChangeLog.md` is as it was,
 and nothing has left your machine. If you say yes, it pushes the tag, creates the GitHub release
 with the version's changelog section as its notes, commits the formula to the tap, and pushes
-`main` last. It then installs the release as a user would, with `brew install hobo-vm/tap/hobo` in place
-of any hobo Homebrew had, and checks that its `hobo --version` prints the new version.
+`main` last. It then publishes the docs site from the release's commit (`scripts/site.sh deploy`;
+see [Docs](#docs)), so the site describes the hobo people install. The release stands if that
+fails, and it prints `run: make site-deploy`. Last, it installs the release as a user would, with
+`brew install hobo-vm/tap/hobo` in place of any hobo Homebrew had, and checks that its
+`hobo --version` prints the new version.
 
 `make release-test` is the part to run when you change the packaging. It writes the tarball and
 the formula to `.build/dist`, installs the formula with Homebrew from the local tarball (through
@@ -107,7 +110,20 @@ next release overwrites.
 Each feature has a page in `docs/features/`, and README.md's feature tour is generated from them.
 When a change alters what a user sees, update that feature's page and run `make readme`;
 `make test` fails while the README is stale. `make site-preview` serves the docs site,
-[hobo.gsquared.app](https://hobo.gsquared.app/), with live reload.
+[hobo.gsquared.app](https://hobo.gsquared.app/), with live reload: an Astro Starlight project in
+`site/` whose pages are `docs/site/` (home, getting started) and `docs/features/`.
+
+The site is published by `make release` once the release is out, so it describes the hobo people
+have installed, not `main`. `make site-deploy` publishes a fix to the pages between releases.
+Both run `scripts/site.sh deploy`, which builds the site and runs `npx wrangler deploy`; the
+Worker, its custom domain and its certificate are all declared in `site/wrangler.jsonc`, so
+nothing is set up in Cloudflare's dashboard. The Mac that publishes must be signed in to
+Cloudflare once, with `npx wrangler login` in `site/`.
+
+`make site-test` (in `make test`, and run again by the site's build) checks the pages before they
+go public: every relative link goes to a file that is there, every image is in `docs/images`,
+and no page holds anything private (an email address, a home folder other than `/Users/me` or a
+guest's `/Users/hobo`, a tailnet name or address).
 
 ## Changelog
 

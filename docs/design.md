@@ -1140,7 +1140,27 @@ global VMs on 2026-11-01.
       (`Simctl.retire`), an ephemeral one found without its process included. Deleting also removes
       the logs CoreSimulator keeps per UDID in `~/Library/Logs/CoreSimulator`, which `simctl` leaves.
       A simulator needs no entitlement and takes no macOS guest slot, since both belong to the
-      Virtualization framework. It is headless, and nothing in hobo opens Simulator.app.
+      Virtualization framework. It runs headless, and nothing in hobo opens Simulator.app.
+    - **Window.** (Decided 2026-12-05, #67.) `view` and `start --gui` show a simulator in a window
+      its own process draws (`SimulatorWindow`), as a VM's process draws `VMWindow`, and it comes
+      and goes as that one does: a regular app while it shows, `activate: false` for tests, and a
+      close that asks Keep Running or Shut Down (there is no state to suspend to). Simulator.app
+      was the other way, and was rejected: Xcode 27 no longer ships it (DeviceHub replaced it), and
+      it showed one device set at a time, chosen by a preference global to the user's own copy.
+      The window uses Xcode's private simulator frameworks, by name through the Objective-C
+      runtime, as idb does: CoreSimulator's display port hands over the screen as an IOSurface,
+      drawn in a layer and refreshed on each frame, and SimulatorKit's HID client
+      (`SimDeviceLegacyHIDClient` with the `IndigoHIDMessageFor…` functions) takes the mouse as a
+      finger, typing as a hardware keyboard, and button presses. SimulatorKit's own views were no
+      use: they are set up through Swift-only API. Around the screen goes the device's frame,
+      drawn from the DeviceKit bundle its device type names (`SimulatorChrome`): nine PDF pieces
+      for the body, which reaches `sizing` points past the screen on each side, and the buttons
+      `chrome.json` places against its edges, each pressing the HID usage it gives. The window is
+      clear, so the device stands alone with a shadow of its own shape, as in Xcode's Simulator,
+      which is also what makes a capture of it look like the device. A missing framework or
+      method refuses the window with an error and leaves the simulator running. Agents still work
+      headless, and open a window only when the person asks for one. #61's input for `hobo ui`
+      can reuse the same HID client.
     - **exec** runs `simctl spawn <udid> <tool> …`: one of the runtime's tools, with no shell, since
       the runtime has none (no `sh`, no `sshd`). Output and exit status pass through as for a VM,
       and a client that hangs up ends the tool.
@@ -1156,7 +1176,7 @@ global VMs on 2026-11-01.
       request of its own), where a VM's is a command run in the guest. `--crop` works on the PNG
       as for any guest.
     - **Refused:** `ssh`, `ip` (the simulator shares the host's network, so 127.0.0.1 is the
-      host), `cp`, `rm`, `view` and `start --gui`, `start --cold`, `suspend`, `discard`, `snapshot`,
+      host), `cp`, `rm`, `start --cold`, `suspend`, `discard`, `snapshot`,
       `provision`, shares, and `set` but for `--keep`.
     - **`hobo ui`** (#61, decided 2026-12-05) runs `UIDriver` in the simulator's own process, over
       the private frameworks Xcode drives a simulator with, loaded with `dlopen` and called through
@@ -1221,7 +1241,8 @@ global VMs on 2026-11-01.
     otherwise, runs the unit tests, the integration tests and `make release-test`, and asks before
     publishing; a failure or a no deletes the tag. Publishing pushes the tag, creates the GitHub
     release, commits the formula to the tap and pushes `main` last, so docs on `main` that say
-    `brew install` go live only once it works. Last, the script installs the release from the tap
+    `brew install` go live only once it works. It then deploys the docs site (decision 27), and
+    a failure there leaves the release standing and says to run `make site-deploy`. Last, the script installs the release from the tap
     with Homebrew, in place of any hobo Homebrew had (the one `make release-test` leaves is from its
     local tap, and Homebrew refuses the same name from a second tap), and fails unless that
     `hobo --version` prints the version released.
@@ -1289,8 +1310,13 @@ global VMs on 2026-11-01.
     build fail if the README is out of date, so the two can't disagree. The site,
     hobo.gsquared.app, is Astro Starlight in `site/`, reading `docs/features` and `docs/site` (home
     and getting-started pages) directly, so the files stay plain Markdown that reads well on GitHub;
-    a remark plugin turns their links to each other into site URLs. Cloudflare Workers Builds
-    deploys it from this repo on each push to `main`. Starlight over MkDocs Material, which is in
+    a remark plugin turns their links to each other into site URLs. `make release` deploys it with
+    `wrangler deploy` once the release is out (decided 2026-12-05, as aizy does), so it describes
+    the hobo people have installed rather than `main`, and `make site-deploy` publishes a fix
+    between releases; this replaced a Cloudflare Workers Builds deploy on each push to `main`. The
+    Worker and its custom domain are declared in `site/wrangler.jsonc`, not set up in a dashboard,
+    and `make site-test` refuses a page with a broken link, an image outside `docs/images` or a
+    private string before it goes public. Starlight over MkDocs Material, which is in
     maintenance mode, and over a hand-rolled generator, which would have to rebuild search and
     navigation. Screenshots live in `docs/images/`; regenerating them with demo VMs is issue #12.
 

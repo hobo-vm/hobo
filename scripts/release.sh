@@ -14,7 +14,9 @@
 # tarball and the version's section of ChangeLog.md as its notes, the formula in the tap, and last `main`, so that docs on main that tell people to
 # `brew install` go live only once that works. It then installs the release as a user would
 # (`brew install hobo-vm/tap/hobo`, replacing any hobo Homebrew had) and checks that its
-# `hobo --version` prints the version.
+# `hobo --version` prints the version. Between the two, it publishes the docs site,
+# hobo.gsquared.app, from the release's commit (scripts/site.sh deploy), so the site describes the
+# hobo people install; the release stands whether or not that works.
 set -euo pipefail
 
 REPO="hobo-vm/hobo"
@@ -132,6 +134,11 @@ git -C "$DIST/tap" -c credential.helper= -c credential.helper='!gh auth git-cred
 left="git push origin main"
 
 git push -q origin main
+
+# The docs site follows the release, so it describes the hobo people install. The release is out
+# whether or not this works.
+scripts/site.sh deploy ||
+    echo "release: ${VERSION} is published, but the docs site was not; run: make site-deploy" >&2
 left="brew uninstall hobo; brew install ${TAP_NAME}/hobo; check that hobo --version prints ${VERSION}"
 
 # The install a user gets, from the published tap and the release's tarball. Uninstalled first:

@@ -9,6 +9,7 @@ says how the file is kept).
 ### Added
 
 - hobo runs iOS simulators with the commands it has for VMs: `hobo init --os ios` and `hobo create` make one from a runtime Xcode has installed, `hobo start --ephemeral` boots a throwaway clone of it headless in a few seconds, `hobo app install` and `hobo app launch` put an app in it and start it, and `hobo exec` and `hobo screenshot` work on it; Simulator.app never opens, and `hobo ui` on a simulator is still to come (#37)
+- `hobo view` and `hobo start --gui` open a window onto an iOS simulator, showing its screen live inside the frame of the device it is: click or drag to touch it, type to use it as a hardware keyboard, and press the buttons on its frame; closing the window keeps it running or shuts it down (#67)
 
 - `hobo ui` drives an iOS simulator's app headless, with Simulator.app still closed: it reads the screen's elements, taps, long-presses (`click --hold`), swipes, scrolls, types (accented letters as keys, other scripts and emoji pasted), presses keys such as Escape and Control-letters, turns the device (`hobo ui rotate`) and shows or hides the on-screen keyboard (`hobo ui keyboard`), and `hobo screenshot --app` and `--ref` work on a simulator (#61)
 
@@ -16,6 +17,7 @@ says how the file is kept).
 
 - The guidance hobo gives agents says that on a Windows guest each `hobo exec` already sees what an install added to PATH, so they stop rebuilding PATH by hand after `winget install` (#63)
 - `hobo list` says that a Windows or Linux VM is Arm (`Windows 11 Pro on Arm (26300)`, `Ubuntu 26.04 arm64`), and the agent guidance says every guest is arm64, so builds and downloads pick arm64 rather than x64; VMs built before this release show the old name until built again (#64)
+- The docs at [hobo.gsquared.app](https://hobo.gsquared.app/) are published with each release, so they describe the hobo you can install rather than changes not yet released (#66)
 
 ### Fixed
 

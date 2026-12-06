@@ -71,34 +71,15 @@ final class VMWindow: NSObject, NSWindowDelegate {
 
     var isKey: Bool { window.isKeyWindow }
 
-    /// Shows the window in front and tries to take focus. A process launchd started can't always
-    /// take focus from the active app (cooperative activation), so the window may need a click.
-    /// Without `activate` (an integration test's `view`, a restore bringing a window back) it
-    /// takes nothing from the person at the Mac: hobo stays out of the Dock and the window goes
-    /// behind every other.
+    /// Shows the window as `GuestWindowPresence.show` says.
     func show(activate: Bool = true) {
         // The guest display follows the window's size while it shows: in Retina pixels by VZ (turning
         // this on resizes it), or in points by `followWindowInPoints`.
         view.automaticallyReconfiguresDisplay = displayFollowsWindow && hiDPI
         hidesAfterFullScreen = false
-        // An `.accessory` app never owns the menu bar, so clicking it sent the window behind the
-        // active app, and it had no ⌘Tab entry or full-screen Space.
-        if activate {
-            NSApp.setActivationPolicy(.regular)
-            // After the policy change: the Dock keeps the generic icon if this is set before it.
-            NSApp.applicationIconImage = icon
-        }
         // Rebuilt on every show: its items target this window, and a process can show more than
         // one over its life (create's recoveryOS step opens a new one on each try).
-        NSApp.mainMenu = makeMenu()
-        if activate {
-            if window.isMiniaturized { window.deminiaturize(nil) }
-            window.makeKeyAndOrderFront(nil)
-            window.orderFrontRegardless()
-            NSApp.activate()
-        } else if !window.isVisible {
-            window.orderBack(nil)
-        }
+        GuestWindowPresence.show(window, icon: icon, menu: makeMenu(), activate: activate)
         isShown = true
         followWindowInPoints()
         clipboard?.start()
@@ -136,8 +117,7 @@ final class VMWindow: NSObject, NSWindowDelegate {
             window.toggleFullScreen(nil)
             return
         }
-        window.orderOut(nil)
-        NSApp.setActivationPolicy(.accessory)
+        GuestWindowPresence.withdraw(window)
         view.automaticallyReconfiguresDisplay = false
         guard displayFollowsWindow else { return }
         do {
@@ -152,8 +132,7 @@ final class VMWindow: NSObject, NSWindowDelegate {
     func close() {
         isShown = false
         clipboard?.stop()
-        window.orderOut(nil)
-        NSApp.setActivationPolicy(.accessory)
+        GuestWindowPresence.withdraw(window)
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
@@ -174,20 +153,7 @@ final class VMWindow: NSObject, NSWindowDelegate {
             appMenu.addItem(withTitle: "Shut Down \(name)", action: #selector(shutDown), keyEquivalent: "").target = self
         }
 
-        let windowMenu = NSMenu(title: "Window")
-        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
-        let fullScreen = windowMenu.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
-        fullScreen.keyEquivalentModifierMask = [.control, .command]
-        NSApp.windowsMenu = windowMenu
-
-        let menu = NSMenu()
-        for submenu in [appMenu, windowMenu] {
-            let item = NSMenuItem()
-            item.submenu = submenu
-            menu.addItem(item)
-        }
-        return menu
+        return GuestWindowPresence.menuBar([appMenu])
     }
 
     @objc private func keepRunning() { hide() }

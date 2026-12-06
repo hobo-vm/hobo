@@ -7,7 +7,7 @@ BIN := $(STAGE)/bin/hobo
 PREFIX ?= /usr/local
 
 .DEFAULT_GOAL := help
-.PHONY: help build sign install release release-test test integration-test test-vms readme readme-check windows-ui windows-ui-check site site-preview clean
+.PHONY: help build sign install release release-test test integration-test test-vms readme readme-check windows-ui windows-ui-check site site-preview site-deploy site-test clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -43,8 +43,7 @@ release: ## Cut a release: tests, tarball, tag, GitHub release and Homebrew tap 
 release-test: sign ## Package .build/dist (tarball, formula) and brew install the formula from the local tarball
 	scripts/package.sh --test
 
-test: readme-check windows-ui-check ## README and Windows backend checks, docs-script and changelog-script tests, then unit tests
-	node --test 'site/scripts/*.test.mjs'
+test: readme-check windows-ui-check site-test ## README and Windows backend checks, the docs site's checks, the changelog script's test, then unit tests
 	Tests/release/changelog-test.sh
 	swift test
 	cd Agent && go test ./...
@@ -63,11 +62,18 @@ windows-ui: ## Rebuild hobo ui's Windows backend in a Windows build VM
 windows-ui-check: ## Fail if hobo ui's Windows backend is out of date with UIWindows/
 	scripts/windows-ui.sh check
 
-site: ## Build the hobo.gsquared.app site into site/dist
-	cd site && npm ci && npm run build
+site: ## Build the hobo.gsquared.app docs site from docs/ into site/dist
+	scripts/site.sh build
 
-site-preview: ## Serve the site with live reload from docs/, and open it in the browser
-	cd site && npm ci && npm run dev -- --open
+site-preview: ## Serve the docs site with live reload from docs/, and open it in the browser
+	scripts/site.sh preview
+
+site-deploy: ## Build the docs site and publish it to hobo.gsquared.app; make release does this too
+	scripts/site.sh deploy
+
+site-test: ## Test of the docs site's scripts, then its check of the pages: links, images, and nothing private
+	node --test 'site/scripts/*.test.mjs'
+	node site/scripts/check.mjs
 
 # The test runner can't hold the entitlement, so VM tests drive the signed binary. A host-wide
 # lock queues runs from different worktrees: only 2 macOS guests fit on a host.

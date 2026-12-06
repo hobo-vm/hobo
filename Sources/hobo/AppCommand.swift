@@ -17,8 +17,8 @@ struct AppCommand: ParsableCommand {
             In a VM, hobo cp and hobo exec do this instead.
 
             An iOS simulator comes from a recipe whose [source] is simulator (hobo init --os ios), and is kept, listed and \
-            run headless like a VM: create, start (and --ephemeral), stop, clone, rename, delete, screenshot (with --crop) \
-            and set --keep work on it, and exec runs one of the iOS runtime's own tools, with no shell. \
+            run headless like a VM: create, start (and --ephemeral, --gui), stop, view, clone, rename, delete, screenshot \
+            (with --crop) and set --keep work on it, and exec runs one of the iOS runtime's own tools, with no shell. \
             It takes none of the macOS guest slots. Every other command refuses a simulator and says so.
             """,
         subcommands: [AppInstall.self, AppLaunchCommand.self, AppTerminate.self, AppUninstall.self]

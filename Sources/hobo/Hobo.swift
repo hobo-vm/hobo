@@ -1037,7 +1037,7 @@ struct VMRun: ParsableCommand {
                 }
                 // An iOS simulator's process is this one too, with a runner of its own.
                 if SimulatorRunner.owns(name) {
-                    await SimulatorRunner(name: name, leaseLimits: leaseLimits, startedBy: startedBy, log: log).start()
+                    await SimulatorRunner(name: name, gui: gui, activateWindow: activateWindow, leaseLimits: leaseLimits, startedBy: startedBy, log: log).start()
                 } else {
                     await VMRunner(name: name, gui: gui, activateWindow: activateWindow, runShares: runShares, leaseLimits: leaseLimits, startedBy: startedBy, log: log).start()
                 }

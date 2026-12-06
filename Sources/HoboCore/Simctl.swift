@@ -138,6 +138,26 @@ public struct Simctl: Sendable {
     /// Where CoreSimulator keeps each device's logs, by UDID, whatever set the device is in.
     static let logs = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/CoreSimulator")
 
+    /// The Xcode `xcrun` uses (`DEVELOPER_DIR`, else `xcode-select`'s), as its `Contents/Developer`:
+    /// a simulator's window loads Xcode's simulator frameworks from beside it.
+    public static func developerDirectory() throws -> URL {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/xcode-select")
+        process.arguments = ["--print-path"]
+        let out = Pipe()
+        process.standardOutput = out
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            throw SimulatorError.noSimctl(error.localizedDescription)
+        }
+        let path = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        process.waitUntilExit()
+        guard process.terminationStatus == 0, !path.isEmpty else { throw SimulatorError.noSimctl("xcode-select found no Xcode") }
+        return URL(filePath: path, directoryHint: .isDirectory)
+    }
+
     /// Saves a PNG of the device's screen at `file`.
     public func screenshot(_ udid: String, in set: URL, to file: URL) throws {
         try checked(set, ["io", udid, "screenshot", "--type=png", file.path], what: "capturing the simulator's screen")

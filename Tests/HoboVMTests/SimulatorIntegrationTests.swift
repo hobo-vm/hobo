@@ -4,11 +4,12 @@ import HoboCore
 import Testing
 
 /// A real iOS simulator through the built `hobo`: made from a recipe, started and stopped under
-/// launchd, an app installed and launched in it, a screenshot, an ephemeral clone, and the verbs a
-/// simulator refuses. It needs Xcode with an iOS runtime, and no entitlement, so the signed build
+/// launchd, an app installed and launched in it, a screenshot, its window, an ephemeral clone, and
+/// the verbs a simulator refuses. It needs Xcode with an iOS runtime, and no entitlement, so the signed build
 /// `make integration-test` passes is more than it needs. `HOBO_IOS_SIMULATOR=` set empty leaves it
 /// out; a Mac with no iOS runtime fails it rather than skip it. Simulators go to a temp `HOBO_VMS`,
-/// as in `HoboVMIntegrationTests`, and Simulator.app must never open.
+/// as in `HoboVMIntegrationTests`, and Simulator.app must never open: hobo draws a simulator's
+/// window itself, and opens it here behind every other window without activating.
 @Suite(.enabled(if: integrationEnabled && environment["HOBO_IOS_SIMULATOR"] != ""), .serialized)
 struct SimulatorIntegrationTests {
     /// A command-line program in an app bundle: all a simulator needs to install and launch it.
@@ -226,7 +227,7 @@ struct SimulatorIntegrationTests {
 
         // What a simulator has no counterpart for refuses it, running as stopped.
         for refused in [
-            ["ssh", "sim"], ["ip", "sim"], ["suspend", "sim"], ["view", "sim"], ["cp", "Hobo.toml", "sim:/tmp/"], ["rm", "sim:/tmp/x"],
+            ["ssh", "sim"], ["ip", "sim"], ["suspend", "sim"], ["cp", "Hobo.toml", "sim:/tmp/"], ["rm", "sim:/tmp/x"],
             ["ui", "sim", "hover", "10,10"], ["ui", "sim", "menu", "File"], ["snapshot", "save", "sim", "a"], ["set", "sim", "--cpus", "2"],
             ["exec", "sim", "--gui", "--", "true"], ["provision", "sim"],
         ] {
@@ -234,12 +235,20 @@ struct SimulatorIntegrationTests {
         }
         #expect(try session.run(["list"]).text.contains(/sim\s+running\s/), "none of them stopped it")
 
+        // Its window, drawn by its own process from the device's screen and Xcode's frame for it,
+        // as `hobo view` shows it but behind every other window, taking nothing from the person at
+        // the Mac. A screenshot is still of the screen alone.
+        let socket = VMStore(directory: vms).job(for: "sim").socket
+        #expect(try ControlClient.send(.view(activate: false), to: socket) == .accepted)
+        #expect(try session.run(["list"]).text.contains(/sim\s+running \(window\)/))
+        #expect(try session.run(["screenshot", "sim", "-o", shot.path]).status == 0)
+        #expect(try Data(contentsOf: shot).starts(with: GuestScreenshot.pngSignature))
+
         // A clone can't be made of a running simulator; a stopped one's clone has the app, runs
         // beside it under a UDID of its own, and an ephemeral one is deleted when it stops.
         #expect(try session.run(["clone", "sim", "copy"]).status != 0)
         #expect(try session.run(["stop", "sim"]).text.contains("Stopped sim"))
         #expect(try session.run(["list"]).text.contains(/sim\s+stopped\s/))
-        #expect(try session.run(["start", "sim", "--gui"]).status != 0)
         #expect(try session.run(["start", "sim"]).status == 0)
         let ephemeral = try session.run(["start", "sim", "--ephemeral", "--json"])
         #expect(ephemeral.status != 0, "its source is running")
@@ -268,7 +277,6 @@ struct SimulatorIntegrationTests {
         // none is left booted with no process. A booted device boots again in about a second, so
         // the stop goes as soon as the simulator's process has its socket, before it boots; `start`
         // failing shows the stop came during the boot.
-        let socket = VMStore(directory: vms).job(for: "sim").socket
         let starting = try session.start(["start", "sim"])
         try eventually("the simulator's process opens its socket") { FileManager.default.fileExists(atPath: socket.path) }
         #expect(try session.run(["stop", "sim"]).text.contains("Stopped sim"))
