@@ -760,7 +760,11 @@ global VMs on 2026-11-01.
         with what covers the element. `click --text` (2026-11-11) clicks the one element whose title,
         value or label is exactly the text, `--role` narrowing it to a role as snapshot shows it:
         agents were grepping snapshots for a ref to click. Several matches fail with their lines
-        rather than pick one, and a match inside another match is left to the outer one, as is a
+        rather than pick one, unless `--index n` (2026-12-06) names which, counting in their listed
+        (depth-first, the snapshot's) order: where matches are the same thing shown twice, such as
+        an app's icon in an iPad's Dock and again among its recent apps, no narrowing tells them
+        apart, and a snapshot taken only for a ref was the step `click --text` exists to save. A
+        match inside another match is left to the outer one, as is a
         second match of the same role in the same frame: AppKit can report one menu item twice,
         and an agent's `--role menuitem` failed on the pair. A click made while a pop-up menu is
         open (a window at the pop-up menu level, not at alpha 0, which a closing menu fades

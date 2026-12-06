@@ -185,38 +185,38 @@ public final class RemoteBackend: UIBackend {
 
     func modifiers(_ modifiers: [Modifier]) -> [String] { modifiers.map(\.rawValue) }
 
-    public func click(at point: CGPoint, right: Bool, count: Int, modifiers: [Modifier]) {
+    public func click(at point: CGPoint, right: Bool, count: Int, modifiers: [Modifier]) throws {
         var arguments = self.point(point)
         arguments["right"] = right
         arguments["count"] = count
         arguments["mods"] = self.modifiers(modifiers)
-        _ = try? call("click", arguments)
+        _ = try call("click", arguments)
     }
 
-    public func movePointer(to point: CGPoint) {
-        _ = try? call("move", self.point(point))
+    public func movePointer(to point: CGPoint) throws {
+        _ = try call("move", self.point(point))
     }
 
-    public func drag(from start: CGPoint, to end: CGPoint, modifiers: [Modifier]) {
-        _ = try? call("drag", ["from": [start.x, start.y], "to": [end.x, end.y], "mods": self.modifiers(modifiers)])
+    public func drag(from start: CGPoint, to end: CGPoint, modifiers: [Modifier]) throws {
+        _ = try call("drag", ["from": [start.x, start.y], "to": [end.x, end.y], "mods": self.modifiers(modifiers)])
     }
 
-    public func scroll(at point: CGPoint, _ direction: HoboUI.ScrollDirection, lines: Int) {
+    public func scroll(at point: CGPoint, _ direction: HoboUI.ScrollDirection, lines: Int) throws {
         var arguments = self.point(point)
         arguments["direction"] = direction.rawValue
         arguments["lines"] = lines
-        _ = try? call("scroll", arguments)
+        _ = try call("scroll", arguments)
     }
 
-    public func scroll(at point: CGPoint, _ direction: HoboUI.ScrollDirection, distance: Double) {
+    public func scroll(at point: CGPoint, _ direction: HoboUI.ScrollDirection, distance: Double) throws {
         var arguments = self.point(point)
         arguments["direction"] = direction.rawValue
         arguments["distance"] = distance
-        _ = try? call("scroll", arguments)
+        _ = try call("scroll", arguments)
     }
 
-    public func key(_ spec: KeySpec) {
-        _ = try? call("key", ["key": spec.key, "mods": modifiers(spec.modifiers)])
+    public func key(_ spec: KeySpec) throws {
+        _ = try call("key", ["key": spec.key, "mods": modifiers(spec.modifiers)])
     }
 
     public func type(_ text: String) throws {

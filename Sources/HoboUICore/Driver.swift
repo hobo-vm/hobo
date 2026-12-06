@@ -89,8 +89,9 @@ public struct UIDriver<Backend: UIBackend> {
 
     /// The ref of the one element showing `text` (`click --text`), or with no text the one element
     /// of `role` (`click --role`), inside the element `scope` names if given (`--in`), failing with
-    /// the candidates when there are several: picking one would be a guess.
-    func ref(showing text: String?, partial: Bool, role: String?, in scope: Int?, app spec: String?) throws -> Int {
+    /// the candidates when there are several: picking one would be a guess. With `index` (`--index`),
+    /// the nth match instead, counting from 1, in the order the failure would list them.
+    func ref(showing text: String?, partial: Bool, role: String?, in scope: Int?, index: Int?, app spec: String?) throws -> Int {
         let app = try app(spec)
         let container = try scope.map { try element($0, in: app) }
         let matches = elements(showing: text, partial: partial, role: role, under: app.root) { match in
@@ -120,15 +121,24 @@ public struct UIDriver<Backend: UIBackend> {
             }
             throw UIError.failed("no \(kind) in \(place) \(how) \(AppSnapshot.quoted(text)); take a snapshot to see what's there\(hint)")
         }
+        let one = nodes.count == 1
+        let counted = "\(nodes.count) \(kind)\(one ? "" : "s") in \(place)"
+        let found = text.map { "\(counted) \(one ? "shows" : "show") \(AppSnapshot.quoted($0))" } ?? counted
+        if let index {
+            guard index <= nodes.count, let ref = RefMap.parse(nodes[index - 1].ref) else {
+                throw UIError.failed("--index \(index), but only \(found)")
+            }
+            return ref
+        }
         guard nodes.count == 1 else {
             let listed = 10
-            let lines = nodes.prefix(listed).map { "\n  " + AppSnapshot.line($0) }.joined()
+            let lines = nodes.prefix(listed).enumerated().map { "\n  \($0.offset + 1). " + AppSnapshot.line($0.element) }.joined()
             let rest = nodes.count > listed ? "\n  … \(nodes.count - listed) more" : ""
             let narrow = [
                 role == nil ? "--role" : nil, text == nil ? "--text" : nil, scope == nil ? "--in <ref> (inside that element)" : nil,
             ].compactMap { $0 }
-            let advice = "click one by its ref, as in click \(first.ref)" + (narrow.isEmpty ? "" : ", or narrow with \(narrow.joined(separator: " or "))")
-            let found = text.map { "\(nodes.count) \(kind)s in \(place) show \(AppSnapshot.quoted($0))" } ?? "\(nodes.count) \(kind)s in \(place)"
+            let advice = "click one by its ref, as in click \(first.ref), or by its place in this list, as in --index 1"
+                + (narrow.isEmpty ? "" : ", or narrow with \(narrow.joined(separator: " or "))")
             throw UIError.failed("\(found); \(advice):\(lines)\(rest)")
         }
         return ref
@@ -353,7 +363,7 @@ public struct UIDriver<Backend: UIBackend> {
     func click(_ c: HoboUI.Click) throws -> Outcome {
         let target: UITarget
         if c.text != nil || c.role != nil {
-            target = .ref(try ref(showing: c.text, partial: c.contains, role: c.role, in: c.in.flatMap(RefMap.parse), app: c.target.app))
+            target = .ref(try ref(showing: c.text, partial: c.contains, role: c.role, in: c.in.flatMap(RefMap.parse), index: c.index, app: c.target.app))
         } else {
             // Validation leaves --text or --role, or the ref or point.
             target = try UITarget(parsing: c.at ?? "")
@@ -377,12 +387,12 @@ public struct UIDriver<Backend: UIBackend> {
         let aim = try aim(target, app: c.target.app)
         let modifiers = try c.mods.map(Modifier.parseList) ?? []
         if let hold = c.hold {
-            backend.touch(at: aim.point, hold: hold)
+            try backend.touch(at: aim.point, hold: hold)
             let (what, node) = outcomeTarget(aim)
             return Outcome(text: "long-pressed \(what) for \(hold.formatted()) s", element: node)
         }
         let menu = backend.openMenu(notAt: aim.point)
-        backend.click(at: aim.point, right: c.right, count: c.double ? 2 : 1, modifiers: modifiers)
+        try backend.click(at: aim.point, right: c.right, count: c.double ? 2 : 1, modifiers: modifiers)
         let (what, node) = outcomeTarget(aim)
         if touchScreen { return Outcome(text: "tapped \(what)", element: node) }
         let clicked = "\(c.right ? "right-clicked" : c.double ? "double-clicked" : "clicked") \(what)"
@@ -398,7 +408,7 @@ public struct UIDriver<Backend: UIBackend> {
     func hover(_ c: HoboUI.Hover) throws -> Outcome {
         try refuseOnTouchScreen("hover", "a touch screen has no pointer")
         let aim = try aim(UITarget(parsing: c.at), app: c.target.app)
-        backend.movePointer(to: aim.point)
+        try backend.movePointer(to: aim.point)
         let (what, node) = outcomeTarget(aim)
         return Outcome(text: "moved the pointer to \(what)", element: node)
     }
@@ -407,7 +417,7 @@ public struct UIDriver<Backend: UIBackend> {
         if c.mods != nil { try refuseOnTouchScreen("drag --mods", "a touch takes no modifier keys") }
         let from = try aim(UITarget(parsing: c.from), app: c.target.app)
         let to = try aim(UITarget(parsing: c.to), app: c.target.app)
-        backend.drag(from: from.point, to: to.point, modifiers: try c.mods.map(Modifier.parseList) ?? [])
+        try backend.drag(from: from.point, to: to.point, modifiers: c.mods.map(Modifier.parseList) ?? [])
         let what = from.node.map(AppSnapshot.line) ?? pixelText(from.point)
         let (onto, node) = outcomeTarget(to)
         return Outcome(text: "dragged \(what) to \(onto)", element: node)
@@ -431,7 +441,7 @@ public struct UIDriver<Backend: UIBackend> {
             guard let frame = attributes(element).frame else { throw UIError.failed("\(AppSnapshot.line(described)) has no frame") }
             point = CGPoint(x: frame.midX, y: frame.midY)
         }
-        backend.scroll(at: point, direction, lines: c.lines)
+        try backend.scroll(at: point, direction, lines: c.lines)
         return Outcome(text: "scrolled \(direction.rawValue) \(c.lines) at \(node.map(AppSnapshot.line) ?? pixelText(point))", element: node)
     }
 
@@ -464,7 +474,7 @@ public struct UIDriver<Backend: UIBackend> {
             let wheel = CGPoint(x: obstruction.visible.midX, y: obstruction.visible.midY)
             let vertical = obstruction.direction == .up || obstruction.direction == .down
             let distance = vertical ? abs(centre.y - wheel.y) : abs(centre.x - wheel.x)
-            backend.scroll(at: wheel, obstruction.direction, distance: max(distance, 1))
+            try backend.scroll(at: wheel, obstruction.direction, distance: max(distance, 1))
         }
         throw UIError.failed("couldn't scroll \(AppSnapshot.line(node)) into view")
     }
@@ -503,14 +513,14 @@ public struct UIDriver<Backend: UIBackend> {
         var node: SnapshotNode?
         if let into = c.into, let ref = RefMap.parse(into) {
             let aim = try aim(.ref(ref), app: c.target.app)
-            backend.click(at: aim.point, right: false, count: 1, modifiers: [])
+            try backend.click(at: aim.point, right: false, count: 1, modifiers: [])
             backend.pause(0.1)
             node = aim.node
         }
         if c.replace {
-            backend.key(selectAll)
+            try backend.key(selectAll)
             // Typing over the selection replaces it; with nothing to type, delete it.
-            if c.text.isEmpty { backend.key(KeySpec(modifiers: [], key: "delete")) }
+            if c.text.isEmpty { try backend.key(KeySpec(modifiers: [], key: "delete")) }
         }
         // Text with a character the keyboard has no keys for goes whole by the pasteboard: an iOS
         // text field puts a space either side of a paste in the middle of a word ("Caf é").
@@ -535,7 +545,7 @@ public struct UIDriver<Backend: UIBackend> {
         if spec.modifiers.contains(.function) { try refuseOnTouchScreen("fn", "a keyboard keeps fn to itself") }
         // Read before the key, which may move the focus or close what had it.
         let focused = focusedElement()
-        backend.key(spec)
+        try backend.key(spec)
         let focusNote = focused.map { " with the focus on " + $0.text } ?? ""
         return Outcome(text: "pressed \(c.key)" + focusNote, element: focused?.node)
     }
@@ -669,21 +679,21 @@ public struct UIDriver<Backend: UIBackend> {
         }
         try backend.bringForward(panel, of: app.running)
         func goTo() -> Element? { descendant(of: panel, identifiedBy: ["GoToWindow"]) }
-        if goTo() == nil { backend.key(try KeySpec.parse("cmd+shift+g")) }
+        if goTo() == nil { try backend.key(KeySpec.parse("cmd+shift+g")) }
         guard let field = poll(3, { goTo().flatMap { descendant(of: $0, identifiedBy: ["PathTextField"]) } }) else {
             throw UIError.failed("the panel's Go to Folder sheet didn't open")
         }
         guard waitUntil(2, { backend.current(field)?.focused == true }) else {
             throw UIError.failed("the Go to Folder sheet's path field didn't take focus")
         }
-        backend.key(selectAll)
+        try backend.key(selectAll)
         try backend.type(c.path)
         guard waitUntil(2, { backend.current(field)?.value == c.path }) else {
             throw UIError.failed("the Go to Folder sheet has \(AppSnapshot.quoted(backend.current(field)?.value ?? "")), not the path typed")
         }
         // The sheet looks the path up as it's typed; Return before it has goes nowhere.
         backend.pause(0.3)
-        backend.key(KeySpec(modifiers: [], key: "return"))
+        try backend.key(KeySpec(modifiers: [], key: "return"))
         guard waitUntil(3, { goTo() == nil }) else {
             throw UIError.failed("the panel wouldn't go to \(c.path), and its Go to Folder sheet is still open: is the path there in the guest?")
         }
@@ -695,7 +705,7 @@ public struct UIDriver<Backend: UIBackend> {
         guard let point = try? hitPoint(button, node: describe(button, ref: 0)) else {
             throw UIError.failed("the panel went to \(c.path), but something covers its \(title) button; take a snapshot to see what")
         }
-        backend.click(at: point, right: false, count: 1, modifiers: [])
+        try backend.click(at: point, right: false, count: 1, modifiers: [])
         guard waitUntil(3, { descendant(of: app.root, identifiedBy: panels) == nil }) else {
             throw UIError.failed("clicked \(title) with \(c.path), but the panel is still open; take a snapshot to see why")
         }
@@ -725,16 +735,16 @@ public struct UIDriver<Backend: UIBackend> {
             guard let point = try? hitPoint(box, node: describe(box, ref: 0)) else {
                 throw UIError.failed("something covers the file dialog's File name box; take a snapshot to see what")
             }
-            backend.click(at: point, right: false, count: 1, modifiers: [])
+            try backend.click(at: point, right: false, count: 1, modifiers: [])
             field = box
         }
-        backend.key(selectAll)
+        try backend.key(selectAll)
         try backend.type(typed)
         guard waitUntil(2, { backend.current(field)?.value == typed }) else {
             throw UIError.failed("the file dialog's field has \(AppSnapshot.quoted(backend.current(field)?.value ?? "")), not the path typed")
         }
         backend.pause(0.3)
-        backend.key(KeySpec(modifiers: [], key: "return"))
+        try backend.key(KeySpec(modifiers: [], key: "return"))
         guard waitUntil(3, { fileDialog(c.target.app) == nil }) else {
             throw UIError.failed("pressed Return with \(c.path), but the file dialog is still open: is the path there in the guest? Take a snapshot to see why")
         }
@@ -747,7 +757,7 @@ public struct UIDriver<Backend: UIBackend> {
         // As strings: a guest path, perhaps from ~, that the host's file system knows nothing of.
         let folder = (path as NSString).deletingLastPathComponent + "/"
         try typeInLocationBar(folder, spec: spec)
-        backend.key(KeySpec(modifiers: [], key: "return"))
+        try backend.key(KeySpec(modifiers: [], key: "return"))
         guard waitUntil(3, { fileDialog(spec).flatMap(focusedTextbox) == nil }) else {
             throw UIError.failed("the file dialog's location field didn't go to \(folder): is it a folder in the guest?")
         }
@@ -763,7 +773,7 @@ public struct UIDriver<Backend: UIBackend> {
                 guard let point = try? hitPoint(button, node: describe(button, ref: 0)) else {
                     throw UIError.failed("something covers the file dialog's File Name button; take a snapshot to see what")
                 }
-                backend.click(at: point, right: false, count: 1, modifiers: [])
+                try backend.click(at: point, right: false, count: 1, modifiers: [])
             }
             if let entry = poll(1, { fileDialog(spec).flatMap(focusedTextbox) }) { return entry }
         }
@@ -774,16 +784,16 @@ public struct UIDriver<Backend: UIBackend> {
     /// when there is some.
     @discardableResult
     func typeInLocationBar(_ text: String?, spec: String?) throws -> Element {
-        backend.key(KeySpec(modifiers: [.control], key: "l"))
+        try backend.key(KeySpec(modifiers: [.control], key: "l"))
         guard let entry = poll(3, { fileDialog(spec).flatMap(focusedTextbox) }) else {
             throw UIError.failed("the file dialog's location field didn't open")
         }
         guard let text else { return entry }
-        backend.key(selectAll)
+        try backend.key(selectAll)
         try backend.type(text)
         // GTK completes a path inline, selecting what it adds; Delete drops that.
         if waitUntil(1, { (backend.current(entry)?.value).map { $0 != text && $0.hasPrefix(text) } == true }) {
-            backend.key(KeySpec(modifiers: [], key: "delete"))
+            try backend.key(KeySpec(modifiers: [], key: "delete"))
         }
         guard waitUntil(2, { backend.current(entry)?.value == text }) else {
             throw UIError.failed("the file dialog's location field has \(AppSnapshot.quoted(backend.current(entry)?.value ?? "")), not \(AppSnapshot.quoted(text))")
