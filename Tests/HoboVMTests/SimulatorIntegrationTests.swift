@@ -298,7 +298,9 @@ struct SimulatorIntegrationTests {
         #expect(try session.run(["delete", "copy", "--yes"]).status != 0, "running")
         #expect(try session.run(["delete", "copy", "--force"]).text.contains("Deleted copy"))
         #expect(try session.run(["delete", "phone", "--yes"]).status == 0)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: vms.path).filter { $0.hasSuffix(".hobovm") }.isEmpty)
+        let left = try FileManager.default.contentsOfDirectory(atPath: vms.path).filter { $0.hasSuffix(".hobovm") }
+        let listed = try session.run(["list"]).text
+        #expect(left.isEmpty, "left behind: \(left), \(listed)")
         #expect(try simulatorAppIsRunning() == openBefore, "Simulator.app was opened")
     }
 }
