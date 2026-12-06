@@ -121,8 +121,9 @@ public struct UIDriver<Backend: UIBackend> {
             }
             throw UIError.failed("no \(kind) in \(place) \(how) \(AppSnapshot.quoted(text)); take a snapshot to see what's there\(hint)")
         }
-        let found = text.map { "\(nodes.count) \(kind)\(nodes.count == 1 ? "" : "s") in \(place) \(nodes.count == 1 ? "shows" : "show") \(AppSnapshot.quoted($0))" }
-            ?? "\(nodes.count) \(kind)\(nodes.count == 1 ? "" : "s") in \(place)"
+        let one = nodes.count == 1
+        let counted = "\(nodes.count) \(kind)\(one ? "" : "s") in \(place)"
+        let found = text.map { "\(counted) \(one ? "shows" : "show") \(AppSnapshot.quoted($0))" } ?? counted
         if let index {
             guard index <= nodes.count, let ref = RefMap.parse(nodes[index - 1].ref) else {
                 throw UIError.failed("--index \(index), but only \(found)")
