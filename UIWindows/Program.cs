@@ -330,8 +330,10 @@ namespace Hobo
 
         static string ProcessName(int pid)
         {
+            // Pid 0 is what no foreground window gives, and a process too: Idle.
+            if (pid == 0) return "no window";
             try { return Process.GetProcessById(pid).ProcessName + " (pid " + pid + ")"; }
-            catch (ArgumentException) { return pid == 0 ? "no window" : "pid " + pid; }
+            catch (Exception) { return "pid " + pid; }
         }
 
         object Windows(List<double> area)
