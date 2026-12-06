@@ -64,14 +64,17 @@ public protocol UIBackend {
     func menuItems(of element: Element) -> [Element]
     func menuItem(_ element: Element) -> MenuItemInfo
 
-    func click(at point: CGPoint, right: Bool, count: Int, modifiers: [Modifier])
+    // The input methods throw when the system refused the input, where the backend can tell: a
+    // guest's backend says so when input is blocked or its keyboard has no such key.
+
+    func click(at point: CGPoint, right: Bool, count: Int, modifiers: [Modifier]) throws
     /// Moves the pointer to `point` and leaves it there, with no button down.
-    func movePointer(to point: CGPoint)
-    func drag(from start: CGPoint, to end: CGPoint, modifiers: [Modifier])
-    func scroll(at point: CGPoint, _ direction: HoboUI.ScrollDirection, lines: Int)
+    func movePointer(to point: CGPoint) throws
+    func drag(from start: CGPoint, to end: CGPoint, modifiers: [Modifier]) throws
+    func scroll(at point: CGPoint, _ direction: HoboUI.ScrollDirection, lines: Int) throws
     /// One scroll of `distance` units, as a trackpad scrolls; by lines where there is no such thing.
-    func scroll(at point: CGPoint, _ direction: HoboUI.ScrollDirection, distance: Double)
-    func key(_ spec: KeySpec)
+    func scroll(at point: CGPoint, _ direction: HoboUI.ScrollDirection, distance: Double) throws
+    func key(_ spec: KeySpec) throws
     /// Throws when the system didn't take all of the text, where the backend can tell.
     func type(_ text: String) throws
     func pause(_ seconds: Double)
@@ -80,7 +83,7 @@ public protocol UIBackend {
     // backends take the defaults below.
 
     /// A touch at `point` held for `seconds`: a long press.
-    func touch(at point: CGPoint, hold seconds: Double)
+    func touch(at point: CGPoint, hold seconds: Double) throws
     func rotate(to orientation: HoboUI.Orientation) throws
     /// Shows the on-screen keyboard while a text field has focus, or hides it.
     func showKeyboard(_ shown: Bool) throws
@@ -93,7 +96,7 @@ public protocol UIBackend {
 }
 
 extension UIBackend {
-    public func touch(at point: CGPoint, hold seconds: Double) { click(at: point, right: false, count: 1, modifiers: []) }
+    public func touch(at point: CGPoint, hold seconds: Double) throws { try click(at: point, right: false, count: 1, modifiers: []) }
     public func rotate(to orientation: HoboUI.Orientation) throws { throw UIError.failed("only an iOS simulator turns") }
     public func showKeyboard(_ shown: Bool) throws { throw UIError.failed("only an iOS simulator has an on-screen keyboard") }
     public func press(_ button: HoboUI.Button.Which, hold seconds: Double, count: Int) throws {

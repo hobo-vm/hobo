@@ -14,6 +14,7 @@ says how the file is kept).
 
 - `hobo ui type`, and a click or other action aimed at an element, on a Windows guest fail saying why when Windows blocks the input or keeps another app in front, where before some or all of what was typed could be lost without a word (#74)
 - `hobo cp` from a guest no longer fails now and then with "Broken pipe" after it has copied everything (#75)
+- `hobo ui key`, `click`, `drag`, `scroll` and `hover` on a Linux or Windows guest fail saying why when the guest refuses the input, such as Windows blocking it or a key the guest's keyboard doesn't have, where before they said they had done it (#76)
 
 ## 0.8.0 - 2026-12-05
 

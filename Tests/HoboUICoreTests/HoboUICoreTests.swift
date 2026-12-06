@@ -880,6 +880,30 @@ final class TreeGuest: UITransport {
         } throws: { String(describing: $0).contains("input is blocked") }
     }
 
+    /// A key, click, drag, scroll or hover the guest refused fails saying why, rather than saying
+    /// it was done (#76).
+    @Test func inputTheGuestRefusedFailsSayingWhy() throws {
+        let blocked = "Windows took 0 of 2 input events (error 5): input is blocked"
+        for (op, arguments) in [
+            ("key", ["key", "ctrl+s"]),
+            ("click", ["click", "10,10"]),
+            ("drag", ["drag", "10,10", "20,20"]),
+            ("scroll", ["scroll", "10,10", "down"]),
+            ("move", ["hover", "10,10"]),
+        ] {
+            let guest = FakeGuest()
+            guest.errors[op] = blocked
+            #expect {
+                try driver(guest).run(try HoboUI.parseAsRoot(arguments))
+            } throws: { String(describing: $0).contains("input is blocked") }
+        }
+        let guest = FakeGuest()
+        guest.errors["key"] = "this guest's keyboard has no key f12"
+        #expect {
+            try driver(guest).run(try HoboUI.parseAsRoot(["key", "f12"]))
+        } throws: { String(describing: $0).contains("has no key f12") }
+    }
+
     /// A hover moves the pointer and presses nothing: to an element's centre, with its app brought
     /// forward, or to a point as given, in screenshot pixels.
     @Test func hoverMovesThePointerWithoutClicking() throws {
