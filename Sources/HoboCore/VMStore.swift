@@ -462,9 +462,9 @@ public struct VMStore: Sendable {
         return !(started > markerWritten)
     }
 
-    /// Bytes `directory` occupies on the host, leaving out any top-level entry named `excluded`.
-    static func allocatedBytes(of directory: URL, excluding excluded: String? = nil) -> UInt64 {
-        files(in: directory, excluding: excluded).reduce(0) { $0 + allocatedBytes(ofFile: $1) }
+    /// Bytes `directory` occupies on the host.
+    static func allocatedBytes(of directory: URL) -> UInt64 {
+        files(in: directory).reduce(0) { $0 + allocatedBytes(ofFile: $1) }
     }
 
     static func allocatedBytes(ofFile file: URL) -> UInt64 {
