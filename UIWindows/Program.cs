@@ -310,6 +310,9 @@ namespace Hobo
             var window = TopLevel(element);
             var handle = new IntPtr(window.Current.NativeWindowHandle);
             if (handle == IntPtr.Zero || Native.GetForegroundWindow() == handle) return;
+            // A window that never activates (a notification, a flyout) takes clicks from behind
+            // whatever is foreground, and could never pass the check below.
+            if (Native.NeverActivates(handle)) return;
             if (window.TryGetCurrentPattern(WindowPattern.Pattern, out var pattern)
                 && ((WindowPattern)pattern).Current.WindowVisualState == WindowVisualState.Minimized)
                 ((WindowPattern)pattern).SetWindowVisualState(WindowVisualState.Normal);
@@ -720,6 +723,7 @@ namespace Hobo
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window, int index);
         [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc callback, IntPtr data);
@@ -730,6 +734,9 @@ namespace Hobo
         delegate bool EnumWindowsProc(IntPtr window, IntPtr data);
 
         const int DWMWA_EXTENDED_FRAME_BOUNDS = 9, DWMWA_CLOAKED = 14;
+        const int GWL_EXSTYLE = -20, WS_EX_NOACTIVATE = 0x08000000;
+
+        public static bool NeverActivates(IntPtr window) => (GetWindowLong(window, GWL_EXSTYLE) & WS_EX_NOACTIVATE) != 0;
 
         public static Rect VirtualScreen() =>
             new Rect(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79));
