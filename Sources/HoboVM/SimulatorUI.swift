@@ -32,7 +32,7 @@ enum SimulatorUI {
         return await withCheckedContinuation { (continuation: CheckedContinuation<Int32, Never>) in
             Thread.detachNewThread {
                 let status = device.exclusively {
-                    GuestUI.drive(command, json: json, refs: refs, onOutput: onOutput) { try SimulatorBackend(device: device) }
+                    GuestUI.drive(command, json: json, refs: refs, onOutput: onOutput) { SimulatorBackend(device: device) }
                 }
                 continuation.resume(returning: status)
             }
@@ -352,18 +352,18 @@ final class SimulatorUIDevice: @unchecked Sendable {
 
     /// The simulator's pasteboard as text, through `simctl`; nil when it holds none.
     func pasteboardText() -> String? {
-        let data = simctl(["pbpaste", udid], deviceSet: deviceSet, input: nil)
+        let data = simctl(["pbpaste", udid], input: nil)
         return data.map { String(decoding: $0, as: UTF8.self) }
     }
 
     func setPasteboard(_ text: String) throws(SimulatorUIError) {
-        guard simctl(["pbcopy", udid], deviceSet: deviceSet, input: Data(text.utf8)) != nil else {
+        guard simctl(["pbcopy", udid], input: Data(text.utf8)) != nil else {
             throw .failed("simctl couldn't put the text on the simulator's pasteboard")
         }
     }
 
     /// Runs `simctl` with `input` on its stdin, giving its stdout, or nil if it failed.
-    private func simctl(_ command: [String], deviceSet: URL, input: Data?) -> Data? {
+    private func simctl(_ command: [String], input: Data?) -> Data? {
         let process = Process()
         process.executableURL = URL(filePath: Simctl.xcrun)
         process.arguments = Simctl.arguments(set: deviceSet, command)
@@ -457,7 +457,7 @@ final class SimulatorBackend: UIBackend {
     /// The app roots this command has walked, which keep their elements' parents alive.
     private var walked: [SimulatorElement] = []
 
-    init(device: SimulatorUIDevice) throws {
+    init(device: SimulatorUIDevice) {
         self.device = device
         scale = PixelScale(device.scale)
         screen = CGRect(origin: .zero, size: Self.interfaceSize(of: device))
