@@ -80,6 +80,8 @@ struct SimulatorIntegrationTests {
 
         #expect(try session.run(["app", "launch", "sim", "com.apple.Preferences"]).status == 0)
         _ = try ui("wait", "--app", "com.apple.Preferences")
+        // In front is not yet drawn: on a busy Mac the list comes after the app's window.
+        _ = try ui("wait", "--text", "General", "--role", "button")
         let snapshot = try ui("snapshot")
         #expect(snapshot.hasPrefix("app Settings (com.apple.Preferences) pid") && snapshot.contains("scale 3"), "\(snapshot)")
         #expect(snapshot.contains(/button "General" \[e\d+\] #com.apple.settings.general/), "\(snapshot)")
@@ -90,15 +92,21 @@ struct SimulatorIntegrationTests {
         _ = try ui("click", "--role", "button", "--text", "Settings")
         _ = try ui("wait", "--text", "General", "--role", "button")
 
-        // Typing: keys, accents as Option's dead keys, and what has no keys pasted whole.
+        // Typing: keys, accents as Option's dead keys, and what has no keys pasted whole. Each step
+        // waits for the field: going back shows the list before it, and on a new simulator the first
+        // search takes the field out of the tree for a moment (#71). Its placeholder is its value.
+        _ = try ui("wait", "--text", "Search", "--role", "searchbox")
         let field = String(try #require(try ui("snapshot", "--role", "searchbox").firstMatch(of: /\[(e\d+)\]/)?.1))
         let typed = try ui("type", "--into", field, "Café Zürich")
         #expect(typed.hasPrefix("typed 11 characters into searchbox") && !typed.contains("pasting"), "\(typed)")
+        _ = try ui("wait", "--text", "Café Zürich", "--role", "searchbox")
         #expect(try ui("snapshot", "--role", "searchbox").contains("= \"Café Zürich\""))
         #expect(try ui("type", "--replace", "東京 Tokyo").contains("by pasting it, as \"東\", \"京\" have no keys"))
+        _ = try ui("wait", "--text", "東京 Tokyo", "--role", "searchbox")
         #expect(try ui("snapshot", "--role", "searchbox").contains("= \"東京 Tokyo\""))
         #expect(try ui("key", "cmd+a").contains("with the focus on searchbox"))
         _ = try ui("key", "delete")
+        _ = try ui("wait", "--gone", "--text", "Tokyo", "--role", "searchbox")
         #expect(!(try ui("snapshot", "--role", "searchbox").contains("Tokyo")))
         #expect(try ui("keyboard", "show").contains("now shows"))
         #expect(try ui("keyboard", "hide").contains("hidden"))
@@ -109,7 +117,8 @@ struct SimulatorIntegrationTests {
         _ = try ui("wait", "--text", "General", "--role", "button")
         let before = try generalY()
         _ = try ui("scroll", "600,2000", "down", "4")
-        Thread.sleep(forTimeInterval: 1)
+        let scrolled = ContinuousClock.now + .seconds(10)
+        while try generalY() >= before - 200, ContinuousClock.now < scrolled { Thread.sleep(forTimeInterval: 0.2) }
         #expect(try generalY() < before - 200, "the list moved up")
 
         // Screenshots of the app, and of one element by its ref.

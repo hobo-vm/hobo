@@ -4,3 +4,4 @@
 #47  the changelog itself, which is for whoever cuts a release
 #49  instructions for the sessions that work on hobo
 #48  a duplicate of #49
+#71  the simulator integration test waits for Settings' search field
