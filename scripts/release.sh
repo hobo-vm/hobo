@@ -41,7 +41,7 @@ die() { echo "release: $*" >&2; exit 1; }
 # to take that back; no answer leaves it and stops.
 take_back_leftover() {
     [ -z "$(git branch --show-current)" ] || return 0
-    local head subject version="" tag="" what
+    local head subject version="" tag="" what on_origin=0
     head=$(git rev-parse HEAD)
     subject=$(git log -1 --format=%s HEAD)
     if [ "$head" = "$(git rev-parse main)" ]; then
@@ -53,7 +53,6 @@ take_back_leftover() {
         if [ "$(git rev-parse -q --verify "refs/tags/v${version}^{commit}" || true)" = "$head" ]; then
             tag="v${version}"
             # 2 is "no such ref"; any other failure (offline) says nothing about origin.
-            local on_origin=0
             git ls-remote --exit-code origin "refs/tags/${tag}" > /dev/null || on_origin=$?
             case "$on_origin" in
                 0) die "${tag} is on origin, so ${version} was published in part: finish it by hand" ;;
@@ -175,8 +174,9 @@ undo_release() {
     trap '' INT HUP TERM
     set +e
     stop_step
-    if [ "$(git rev-parse -q --verify "refs/tags/${TAG}^{commit}")" = "$(git rev-parse HEAD)" ] \
-        && [ "$(git rev-parse HEAD)" != "$BASE" ]; then
+    local head
+    head=$(git rev-parse HEAD)
+    if [ "$(git rev-parse -q --verify "refs/tags/${TAG}^{commit}")" = "$head" ] && [ "$head" != "$BASE" ]; then
         git tag -d "$TAG" > /dev/null
     fi
     rm -f ChangeLog.md.new
