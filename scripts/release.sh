@@ -52,8 +52,14 @@ take_back_leftover() {
         what="this checkout is detached at an unpublished commit 'Release ${version}'"
         if [ "$(git rev-parse -q --verify "refs/tags/v${version}^{commit}" || true)" = "$head" ]; then
             tag="v${version}"
-            ! git ls-remote --exit-code origin "refs/tags/${tag}" > /dev/null \
-                || die "${tag} is on origin, so ${version} was published in part: finish it by hand"
+            # 2 is "no such ref"; any other failure (offline) says nothing about origin.
+            local on_origin=0
+            git ls-remote --exit-code origin "refs/tags/${tag}" > /dev/null || on_origin=$?
+            case "$on_origin" in
+                0) die "${tag} is on origin, so ${version} was published in part: finish it by hand" ;;
+                2) ;;
+                *) die "couldn't ask origin whether it has ${tag}" ;;
+            esac
             what+=", tagged ${tag} on this machine only"
         fi
     else
