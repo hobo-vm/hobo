@@ -571,7 +571,12 @@ public struct UIDriver<Backend: UIBackend> {
         try backend.press(c.button, hold: c.hold ?? 0.05, count: c.count)
         let name = c.button.rawValue
         if let hold = c.hold { return Outcome(text: "held \(name) for \(hold.formatted()) s") }
-        return Outcome(text: "pressed \(name)" + ["", "", " twice", " three times"][c.count])
+        let times = switch c.count {
+        case 2: " twice"
+        case 3: " three times"
+        default: ""
+        }
+        return Outcome(text: "pressed \(name)\(times)")
     }
 
     // MARK: menu
