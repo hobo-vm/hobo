@@ -8,11 +8,15 @@ says how the file is kept).
 
 ### Added
 
-- `hobo ui <simulator> button home` presses an iOS simulator's Home button, and `--count 2` opens the app switcher; `button lock` locks or wakes the device, and `--hold 2` brings up Siri (#68)
-
 ### Changed
 
 ### Fixed
+
+## 0.8.0 - 2026-12-05
+
+### Added
+
+- `hobo ui <simulator> button home` presses an iOS simulator's Home button, and `--count 2` opens the app switcher; `button lock` locks or wakes the device, and `--hold 2` brings up Siri (#68)
 
 ## 0.7.0 - 2026-12-05
 
