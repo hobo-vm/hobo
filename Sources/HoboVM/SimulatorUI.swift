@@ -422,6 +422,20 @@ final class AccessibilityBridge: NSObject, @unchecked Sendable {
     /// How long one request may take before it's answered empty: a device that's gone or wedged
     /// would otherwise hold the command for good.
     static let requestTimeout: TimeInterval = 5
+    /// The client type requests go as while `askingForTheViewTree` runs, nil for the translator's
+    /// own (0). The device answers type 0 as VoiceOver would, and leaves out some containers'
+    /// elements: a SwiftUI sidebar's rows and a sheet's navigation bar's buttons. 2 is one of the
+    /// types (2 to 6, as seen on iOS 27.2) that get the whole view tree, as XCTest sees it.
+    private var clientType: Int?
+    static let viewTreeClientType = 2
+
+    /// `body`'s requests asked as a client that sees the whole view tree. Only on a command's
+    /// thread, which has the device to itself (`SimulatorUIDevice.exclusively`).
+    func askingForTheViewTree<T>(_ body: () -> T) -> T {
+        clientType = Self.viewTreeClientType
+        defer { clientType = nil }
+        return body()
+    }
 
     @objc(accessibilityTranslationDelegateBridgeCallbackWithToken:)
     func callback(withToken token: NSString) -> AnyObject {
@@ -439,6 +453,10 @@ final class AccessibilityBridge: NSObject, @unchecked Sendable {
 
     private func send(_ request: AnyObject) -> AnyObject? {
         guard let device else { return nil }
+        if let clientType {
+            typealias SetType = @convention(c) (AnyObject, Selector, Int) -> Void
+            objcMethod(request, "setClientType:", as: SetType.self)(request, NSSelectorFromString("setClientType:"), clientType)
+        }
         typealias Send = @convention(c) (AnyObject, Selector, AnyObject, DispatchQueue, @escaping @convention(block) (AnyObject?) -> Void) -> Void
         let answer = Answer()
         let done = DispatchSemaphore(value: 0)
@@ -770,7 +788,13 @@ final class SimulatorElement: AccessibleElement {
 
     func children() -> [SimulatorElement] {
         if let cached { return cached }
-        let objects = (call(object, "accessibilityChildren") as? [NSObject]) ?? []
+        var objects = (call(object, "accessibilityChildren") as? [NSObject]) ?? []
+        // A group VoiceOver's view of the tree leaves empty can still hold elements: a SwiftUI
+        // sidebar's rows, a sheet's navigation bar's buttons (#77). Asked again as a client that
+        // sees the whole view tree, only for these, since a whole tree takes many times as long.
+        if objects.isEmpty, attributes().nativeRole == "AXGroup" {
+            objects = AccessibilityBridge.shared.askingForTheViewTree { (call(object, "accessibilityChildren") as? [NSObject]) ?? [] }
+        }
         let children = objects.map { SimulatorElement($0, parent: self) }
         cached = children
         return children

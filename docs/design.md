@@ -1204,6 +1204,11 @@ global VMs on 2026-11-01.
         emoji) goes whole through the simulator's pasteboard and Cmd-V, the pasteboard put back
         after, and the message says so: a paste in the middle of a word gets iOS's smart spaces
         either side ("Caf é"), so it is never split into runs. No Allow Paste prompt appeared.
+      - The tree is the one VoiceOver gets (the requests' client type 0), which is fast but
+        leaves some groups empty: a SwiftUI sidebar's rows, a sheet's navigation bar's buttons
+        (#77, 2026-12-06). A group that comes back empty is asked again as a client that gets the
+        whole view tree (type 2, as XCTest sees it), and only such a group: the whole tree for
+        every element took 16× as long, with dozens of layout groups and what a sheet covers.
 
 ### Engineering
 
