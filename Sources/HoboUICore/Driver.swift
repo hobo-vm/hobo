@@ -89,8 +89,9 @@ public struct UIDriver<Backend: UIBackend> {
 
     /// The ref of the one element showing `text` (`click --text`), or with no text the one element
     /// of `role` (`click --role`), inside the element `scope` names if given (`--in`), failing with
-    /// the candidates when there are several: picking one would be a guess.
-    func ref(showing text: String?, partial: Bool, role: String?, in scope: Int?, app spec: String?) throws -> Int {
+    /// the candidates when there are several: picking one would be a guess. With `index` (`--index`),
+    /// the nth match instead, counting from 1, in the order the failure would list them.
+    func ref(showing text: String?, partial: Bool, role: String?, in scope: Int?, index: Int? = nil, app spec: String?) throws -> Int {
         let app = try app(spec)
         let container = try scope.map { try element($0, in: app) }
         let matches = elements(showing: text, partial: partial, role: role, under: app.root) { match in
@@ -120,15 +121,23 @@ public struct UIDriver<Backend: UIBackend> {
             }
             throw UIError.failed("no \(kind) in \(place) \(how) \(AppSnapshot.quoted(text)); take a snapshot to see what's there\(hint)")
         }
+        let found = text.map { "\(nodes.count) \(kind)\(nodes.count == 1 ? "" : "s") in \(place) \(nodes.count == 1 ? "shows" : "show") \(AppSnapshot.quoted($0))" }
+            ?? "\(nodes.count) \(kind)\(nodes.count == 1 ? "" : "s") in \(place)"
+        if let index {
+            guard index <= nodes.count, let ref = RefMap.parse(nodes[index - 1].ref) else {
+                throw UIError.failed("--index \(index), but only \(found)")
+            }
+            return ref
+        }
         guard nodes.count == 1 else {
             let listed = 10
-            let lines = nodes.prefix(listed).map { "\n  " + AppSnapshot.line($0) }.joined()
+            let lines = nodes.prefix(listed).enumerated().map { "\n  \($0.offset + 1). " + AppSnapshot.line($0.element) }.joined()
             let rest = nodes.count > listed ? "\n  … \(nodes.count - listed) more" : ""
             let narrow = [
                 role == nil ? "--role" : nil, text == nil ? "--text" : nil, scope == nil ? "--in <ref> (inside that element)" : nil,
             ].compactMap { $0 }
-            let advice = "click one by its ref, as in click \(first.ref)" + (narrow.isEmpty ? "" : ", or narrow with \(narrow.joined(separator: " or "))")
-            let found = text.map { "\(nodes.count) \(kind)s in \(place) show \(AppSnapshot.quoted($0))" } ?? "\(nodes.count) \(kind)s in \(place)"
+            let advice = "click one by its ref, as in click \(first.ref), or by its place in this list, as in --index 1"
+                + (narrow.isEmpty ? "" : ", or narrow with \(narrow.joined(separator: " or "))")
             throw UIError.failed("\(found); \(advice):\(lines)\(rest)")
         }
         return ref
@@ -353,7 +362,7 @@ public struct UIDriver<Backend: UIBackend> {
     func click(_ c: HoboUI.Click) throws -> Outcome {
         let target: UITarget
         if c.text != nil || c.role != nil {
-            target = .ref(try ref(showing: c.text, partial: c.contains, role: c.role, in: c.in.flatMap(RefMap.parse), app: c.target.app))
+            target = .ref(try ref(showing: c.text, partial: c.contains, role: c.role, in: c.in.flatMap(RefMap.parse), index: c.index, app: c.target.app))
         } else {
             // Validation leaves --text or --role, or the ref or point.
             target = try UITarget(parsing: c.at ?? "")

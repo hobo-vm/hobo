@@ -521,6 +521,7 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
         #expect(try HoboUI.parseAsRoot(["click", "--text", "IMG_0001", "--contains"]) is HoboUI.Click)
         #expect((try HoboUI.parseAsRoot(["click", "--role", "segment", "--in", "e16"]) as? HoboUI.Click)?.role == "segment")
         #expect((try HoboUI.parseAsRoot(["click", "--text", "IMG_0001.jpg", "--in", "e30"]) as? HoboUI.Click)?.in == "e30")
+        #expect((try HoboUI.parseAsRoot(["click", "--text", "Aizy", "--index", "2"]) as? HoboUI.Click)?.index == 2)
         #expect(try HoboUI.parseAsRoot(["hover", "e12", "--app", "Photos"]) is HoboUI.Hover)
         #expect((try HoboUI.parseAsRoot(["hover", "840,412"]) as? HoboUI.Hover)?.at == "840,412")
         #expect(try HoboUI.parseAsRoot(["scroll", "e5", "down", "10"]) is HoboUI.Scroll)
@@ -537,7 +538,7 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
 
     @Test(arguments: [
         ["click", "nowhere"], ["hover"], ["hover", "nowhere"], ["hover", "e1", "e2"], ["click", "1,2", "--press"], ["at", "e12"], ["at"], ["click"], ["click", "e1", "--text", "OK"], ["click", "e1", "--role", "button"], ["click", "e1", "--contains"], ["click", "e1", "--in", "e2"], ["click", "--text", "OK", "--in", "list"],
-        ["click", "--text", ""], ["click", "--role", ""], ["click", "--role", "button", "--contains"], ["click", "--role", "button", "--in", "list"], ["wait", "--text", ""], ["scroll", "e5"], ["wait"], ["wait", "--ref", "e1", "--text", "x"],
+        ["click", "--text", ""], ["click", "--role", ""], ["click", "--role", "button", "--contains"], ["click", "--role", "button", "--in", "list"], ["click", "e1", "--index", "1"], ["click", "--text", "OK", "--index", "0"], ["click", "--text", "OK", "--index", "x"], ["wait", "--text", ""], ["scroll", "e5"], ["wait"], ["wait", "--ref", "e1", "--text", "x"],
         ["wait", "--app", "X", "--role", "button"], ["wait", "--ref", "e1", "--role", "button"],
         ["key", "cmd+blah"], ["choose", "Pictures/a.png"], ["snapshot", "--depth", "0"], ["snapshot", "--role", "button", "--depth", "2"], ["menu", " > "],
         ["wait", "--app", "X", "--timeout", "0"], ["wait", "--app", "X", "--timeout", "nan"], ["wait", "--app", "X", "--timeout", "inf"],
@@ -1116,11 +1117,24 @@ final class TreeGuest: UITransport {
         #expect {
             try driver.run(try HoboUI.parseAsRoot(["click", "--text", "Save", "--press"]))
         } throws: { error in
-            String(describing: error).contains("click one by its ref, as in click e2, or narrow with --role or --in <ref>")
+            String(describing: error).contains("click one by its ref, as in click e2, or by its place in this list, as in --index 1, or narrow with --role or --in <ref> (inside that element):\n  1. button \"Save\" [e2]")
+        }
+        // --index picks one of them, in the order listed.
+        let second = try driver.run(try HoboUI.parseAsRoot(["click", "--text", "Save", "--index", "2", "--press"]))
+        #expect(second.text.hasPrefix(#"pressed button "Save" [e4]"#))
+        #expect {
+            try driver.run(try HoboUI.parseAsRoot(["click", "--text", "Save", "--index", "3", "--press"]))
+        } throws: { error in
+            String(describing: error).contains(#"--index 3, but only 2 elements in Text Editor show "Save""#)
+        }
+        #expect {
+            try driver.run(try HoboUI.parseAsRoot(["click", "--text", "Save", "--in", "e3", "--index", "2", "--press"]))
+        } throws: { error in
+            String(describing: error).contains(#"--index 2, but only 1 element in e3 in Text Editor shows "Save""#)
         }
         let outcome = try driver.run(try HoboUI.parseAsRoot(["click", "--text", "Save", "--in", "e3", "--press"]))
         #expect(outcome.text.hasPrefix(#"pressed button "Save" [e4]"#))
-        #expect(guest.pressed == [5])
+        #expect(guest.pressed == [5, 5])
         #expect {
             try driver.run(try HoboUI.parseAsRoot(["click", "--text", "Open", "--in", "e3", "--press"]))
         } throws: { error in
@@ -1130,8 +1144,10 @@ final class TreeGuest: UITransport {
         #expect {
             try driver.run(try HoboUI.parseAsRoot(["click", "--role", "button", "--press"]))
         } throws: { error in
-            String(describing: error).contains("2 button elements in Text Editor; click one by its ref, as in click e2, or narrow with --text or --in <ref>")
+            String(describing: error).contains("2 button elements in Text Editor; click one by its ref, as in click e2, or by its place in this list, as in --index 1, or narrow with --text or --in <ref>")
         }
+        let firstByRole = try driver.run(try HoboUI.parseAsRoot(["click", "--role", "button", "--index", "1", "--press"]))
+        #expect(firstByRole.text.hasPrefix(#"pressed button "Save" [e2]"#))
         let byRole = try driver.run(try HoboUI.parseAsRoot(["click", "--role", "button", "--in", "e3", "--press"]))
         #expect(byRole.text.hasPrefix(#"pressed button "Save" [e4]"#))
         #expect {
