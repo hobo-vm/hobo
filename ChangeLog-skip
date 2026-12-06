@@ -5,3 +5,4 @@
 #49  instructions for the sessions that work on hobo
 #48  a duplicate of #49
 #71  the simulator integration test waits for Settings' search field
+#73  the Windows guest test says what hobo ssh returned when it fails

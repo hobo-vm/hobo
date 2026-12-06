@@ -203,7 +203,8 @@ struct WindowsGuestTests {
         #expect(png[16..<24] == Data([0, 0, 0x04, 0x00, 0, 0, 0x03, 0x00]), "1024×768")
 
         // SSH is still there for people.
-        #expect(try session.run(["ssh", "vm", "--", "whoami"]).text.lowercased().contains("hobo"))
+        let whoami = try session.run(["ssh", "vm", "--", "whoami"])
+        #expect(whoami.status == 0 && whoami.text.lowercased().contains("hobo"), "\(whoami)")
 
         // Copies, both ways, to a Windows path.
         let copy = work.appending(path: "copy.txt")
@@ -283,10 +284,15 @@ struct WindowsGuestTests {
 
 /// Runs the signed hobo against a store of the test's own.
 struct WindowsSession {
-    struct Result {
+    struct Result: CustomStringConvertible {
         var status: Int32
         var data: Data
+        /// What hobo wrote to stderr, for a failed expectation to show.
+        var error: Data
         var text: String { String(decoding: data, as: UTF8.self) }
+        var description: String {
+            "status \(status), stdout \(text.debugDescription), stderr \(String(decoding: error, as: UTF8.self).debugDescription)"
+        }
     }
 
     var hobo: String
@@ -314,9 +320,19 @@ struct WindowsSession {
         process.standardInput = FileHandle.nullDevice
         let pipe = Pipe()
         process.standardOutput = pipe
+        // stderr goes to a file, so it can't fill a pipe while stdout is read.
+        let errorFile = FileManager.default.temporaryDirectory.appending(path: "hobo-stderr-\(UUID().uuidString)")
+        FileManager.default.createFile(atPath: errorFile.path, contents: nil)
+        defer { try? FileManager.default.removeItem(at: errorFile) }
+        let errorHandle = try FileHandle(forWritingTo: errorFile)
+        defer { try? errorHandle.close() }
+        process.standardError = errorHandle
         try process.run()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        return Result(status: process.terminationStatus, data: data)
+        let error = (try? Data(contentsOf: errorFile)) ?? Data()
+        // Still in the test's log, as when hobo wrote there itself.
+        FileHandle.standardError.write(error)
+        return Result(status: process.terminationStatus, data: data, error: error)
     }
 }
