@@ -407,7 +407,7 @@ public struct UIDriver<Backend: UIBackend> {
         if c.mods != nil { try refuseOnTouchScreen("drag --mods", "a touch takes no modifier keys") }
         let from = try aim(UITarget(parsing: c.from), app: c.target.app)
         let to = try aim(UITarget(parsing: c.to), app: c.target.app)
-        try backend.drag(from: from.point, to: to.point, modifiers: try c.mods.map(Modifier.parseList) ?? [])
+        try backend.drag(from: from.point, to: to.point, modifiers: c.mods.map(Modifier.parseList) ?? [])
         let what = from.node.map(AppSnapshot.line) ?? pixelText(from.point)
         let (onto, node) = outcomeTarget(to)
         return Outcome(text: "dragged \(what) to \(onto)", element: node)
@@ -669,7 +669,7 @@ public struct UIDriver<Backend: UIBackend> {
         }
         try backend.bringForward(panel, of: app.running)
         func goTo() -> Element? { descendant(of: panel, identifiedBy: ["GoToWindow"]) }
-        if goTo() == nil { try backend.key(try KeySpec.parse("cmd+shift+g")) }
+        if goTo() == nil { try backend.key(KeySpec.parse("cmd+shift+g")) }
         guard let field = poll(3, { goTo().flatMap { descendant(of: $0, identifiedBy: ["PathTextField"]) } }) else {
             throw UIError.failed("the panel's Go to Folder sheet didn't open")
         }
