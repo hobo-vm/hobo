@@ -194,6 +194,8 @@ struct SimulatorIntegrationTests {
 
         // A sheet's navigation bar shows its buttons, which VoiceOver's view of the tree leaves out (#77).
         #expect(try session.run(["app", "launch", "sim", "app.hobo.probe", "--", "--ui"]).status == 0)
+        // In front before SwiftUI has drawn its button.
+        _ = try ui("wait", "--text", "Open sheet", "--role", "button")
         _ = try ui("click", "--text", "Open sheet")
         _ = try ui("wait", "--text", "Done", "--role", "button")
         let sheet = try ui("snapshot")
