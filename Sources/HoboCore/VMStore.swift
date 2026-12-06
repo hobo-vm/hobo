@@ -232,7 +232,7 @@ public struct VMStore: Sendable {
     /// Shuts down a stopped simulator's device that is still booted, as one is after its process
     /// was killed, with nothing left to shut it down. Does nothing for a VM.
     public func shutDownOrphanedDevice(of vm: VM) {
-        if let set = vm.simulatorDevices { simctl.retire(deviceSet: set, keepingLogs: true) }
+        if let set = vm.simulatorSet { simctl.retire(deviceSet: set, keepingLogs: true) }
     }
 
     /// Throws if `vm` is being built, running (unless `allowRunning`), or holding saved state
@@ -472,7 +472,7 @@ public struct VMStore: Sendable {
     /// A VM's own files: its bundle without its snapshots, and a simulator's device set, which lies
     /// outside it.
     static func ownFiles(of vm: VM) -> [URL] {
-        files(in: vm.bundle, excluding: Snapshot.directoryName) + (vm.simulatorDevices.map { files(in: $0) } ?? [])
+        files(in: vm.bundle, excluding: Snapshot.directoryName) + (vm.simulatorSet.map { files(in: $0) } ?? [])
     }
 
     /// Everything under `directory`, leaving out any top-level entry named `excluded`.

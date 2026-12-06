@@ -195,7 +195,7 @@ extension VMStore.VM {
 
     /// A simulator's device set, beside the bundles in its store; nil for a VM, and for a bundle
     /// with no readable config.
-    public var simulatorDevices: URL? {
+    public var simulatorSet: URL? {
         config?.simulator.map { VMStore.simulatorSet($0.set, in: bundle.deletingLastPathComponent()) }
     }
 }

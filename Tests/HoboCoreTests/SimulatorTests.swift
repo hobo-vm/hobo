@@ -395,7 +395,7 @@ let runtimesJSON = Data("""
         let vm = try made("iphone")
         let set = try #require(vm.config?.simulator?.set)
         #expect(set.wholeMatch(of: /[0-9a-f]{8}/) != nil)
-        #expect(vm.simulatorDevices?.path == store.directory.appending(path: ".simulators/\(set)").path)
+        #expect(vm.simulatorSet?.path == store.directory.appending(path: ".simulators/\(set)").path)
         #expect(store.list().map(\.name) == ["iphone"])
         #expect(throws: GuestKindError.notForSimulator(.suspend, name: "iphone")) { try vm.requireVM(for: .suspend) }
     }
@@ -411,7 +411,7 @@ let runtimesJSON = Data("""
         defer { cleanUp() }
         let vm = try made("iphone")
         let empty = vm.allocatedBytes
-        try Data(count: 1 << 20).write(to: try #require(vm.simulatorDevices).appending(path: "\(udid)/disk"))
+        try Data(count: 1 << 20).write(to: try #require(vm.simulatorSet).appending(path: "\(udid)/disk"))
         #expect(try store.find("iphone").allocatedBytes >= empty + (1 << 20))
     }
 
@@ -421,8 +421,8 @@ let runtimesJSON = Data("""
         let vm = try made("iphone")
         try store.rename("iphone", to: "phone")
         let renamed = try store.find("phone")
-        #expect(renamed.simulatorDevices == vm.simulatorDevices)
-        #expect(exists(try #require(renamed.simulatorDevices).appending(path: udid)))
+        #expect(renamed.simulatorSet == vm.simulatorSet)
+        #expect(exists(try #require(renamed.simulatorSet).appending(path: udid)))
         #expect(fake.commands.isEmpty)
     }
 
@@ -435,7 +435,7 @@ let runtimesJSON = Data("""
             made.set = try deviceSet()
             config.simulator = made
         }
-        #expect(clone.config?.simulator == made && clone.simulatorDevices != source.simulatorDevices)
+        #expect(clone.config?.simulator == made && clone.simulatorSet != source.simulatorSet)
         #expect(clone.config?.macAddress == "" && clone.config?.ephemeral == true)
         #expect(try store.find("iphone").config?.simulator == source.config?.simulator)
         #expect(fake.commands.isEmpty, "the source's device is left alone")
@@ -455,7 +455,7 @@ let runtimesJSON = Data("""
     @Test func deletingASimulatorShutsDownAndDeletesItsDeviceSet() throws {
         defer { cleanUp() }
         let vm = try made("iphone")
-        let set = try #require(vm.simulatorDevices)
+        let set = try #require(vm.simulatorSet)
         try store.delete("iphone")
         #expect(fake.calls.withLock { $0 } == [["--set", set.path, "shutdown", "all"]])
         #expect(!exists(vm.bundle) && !exists(set))
@@ -465,7 +465,7 @@ let runtimesJSON = Data("""
     @Test func anEphemeralSimulatorWithoutAProcessIsShutDownAndDeleted() throws {
         defer { cleanUp() }
         let vm = try made("run", ephemeral: true)
-        let set = try #require(vm.simulatorDevices)
+        let set = try #require(vm.simulatorSet)
         try Data().write(to: vm.bundle.appending(path: VMStore.startedMarker))
         #expect(throws: VMStoreError.notFound("run")) { try store.find("run") }
         #expect(fake.commands == [["shutdown", "all"]])
@@ -488,7 +488,7 @@ let runtimesJSON = Data("""
         let orphan = try deviceSet()
         store.sweepSimulatorSets()
         #expect(!exists(store.simulatorSet(orphan)))
-        #expect(exists(try #require(kept.simulatorDevices)))
+        #expect(exists(try #require(kept.simulatorSet)))
         #expect(fake.calls.withLock { $0 } == [["--set", store.simulatorSet(orphan).path, "shutdown", "all"]])
     }
 
@@ -496,7 +496,7 @@ let runtimesJSON = Data("""
     @Test func theSweepDeletesNothingWhileABundlesConfigIsUnreadable() throws {
         defer { cleanUp() }
         let vm = try made("iphone")
-        let set = try #require(vm.simulatorDevices)
+        let set = try #require(vm.simulatorSet)
         let orphan = try deviceSet()
         try Data("{".utf8).write(to: vm.bundle.appending(path: VMStore.configFile))
         store.sweepSimulatorSets()

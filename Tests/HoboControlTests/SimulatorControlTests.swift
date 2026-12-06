@@ -133,7 +133,7 @@ import Testing
     @Test func stoppingASimulatorWithNoProcessShutsItsDeviceDown() async throws {
         defer { cleanUp() }
         #expect(try await lifecycle.stop("iphone", force: false) == .wasNotRunning)
-        #expect(simctl.value.withLock { $0 } == [["--set", try #require(store.find("iphone").simulatorDevices).path, "shutdown", "all"]])
+        #expect(simctl.value.withLock { $0 } == [["--set", try #require(store.find("iphone").simulatorSet).path, "shutdown", "all"]])
         simctl.value.withLock { $0 = [] }
         #expect(try await lifecycle.stop("dev", force: false) == .wasNotRunning)
         #expect(simctl.value.withLock { $0 }.isEmpty, "a VM has no device to shut down")
@@ -146,7 +146,7 @@ import Testing
         defer { server.close() }
         #expect(try await lifecycle.stop("iphone", force: true) == .stopped)
         #expect(launchctl.called("kill"))
-        #expect(simctl.value.withLock { $0 } == [["--set", try #require(store.find("iphone").simulatorDevices).path, "shutdown", "all"]])
+        #expect(simctl.value.withLock { $0 } == [["--set", try #require(store.find("iphone").simulatorSet).path, "shutdown", "all"]])
     }
 
     @Test func stopAsksTheSimulatorsProcessAsItWouldAVMs() async throws {
