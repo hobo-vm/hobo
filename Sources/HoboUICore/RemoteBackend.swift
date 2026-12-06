@@ -143,8 +143,8 @@ public final class RemoteBackend: UIBackend {
 
     public func coversWhileLoggingIn(_ element: RemoteElement) -> Bool { false }
 
-    public func bringForward(_ element: RemoteElement, of app: RunningApp) {
-        _ = try? call("raise", ["id": element.id, "pid": Int(app.identity.pid)])
+    public func bringForward(_ element: RemoteElement, of app: RunningApp) throws {
+        _ = try call("raise", ["id": element.id, "pid": Int(app.identity.pid)])
     }
 
     public func windows(over area: CGRect) -> [WindowState] {
@@ -219,8 +219,8 @@ public final class RemoteBackend: UIBackend {
         _ = try? call("key", ["key": spec.key, "mods": modifiers(spec.modifiers)])
     }
 
-    public func type(_ text: String) {
-        _ = try? call("type", ["text": text])
+    public func type(_ text: String) throws {
+        _ = try call("type", ["text": text])
     }
 
     public func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }

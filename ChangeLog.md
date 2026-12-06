@@ -12,6 +12,8 @@ says how the file is kept).
 
 ### Fixed
 
+- `hobo ui type`, and a click or other action aimed at an element, on a Windows guest fail saying why when Windows blocks the input or keeps another app in front, where before some or all of what was typed could be lost without a word (#74)
+
 ## 0.7.0 - 2026-12-05
 
 ### Added

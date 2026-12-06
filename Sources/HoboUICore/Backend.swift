@@ -44,7 +44,7 @@ public protocol UIBackend {
     func coversWhileLoggingIn(_ element: Element) -> Bool
 
     /// Brings the element's app forward and raises its window, waiting a moment for it to take.
-    func bringForward(_ element: Element, of app: RunningApp)
+    func bringForward(_ element: Element, of app: RunningApp) throws
     /// The on-screen windows over `area`, as stacked now; `UIDriver` waits for them to stop
     /// changing before it clicks.
     func windows(over area: CGRect) -> [WindowState]
@@ -71,7 +71,7 @@ public protocol UIBackend {
     /// One scroll of `distance` units, as a trackpad scrolls; by lines where there is no such thing.
     func scroll(at point: CGPoint, _ direction: HoboUI.ScrollDirection, distance: Double)
     func key(_ spec: KeySpec)
-    func type(_ text: String)
+    func type(_ text: String) throws
     func pause(_ seconds: Double)
 
     // For a touch screen (an iOS simulator's): `UIDriver` calls these only there, and the other

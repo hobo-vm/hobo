@@ -639,14 +639,19 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         let text = try #require(find(try snapshot("notepad")) { $0.role == "document" })
         let typed = "Hello, café ✓"
         #expect(try ui(["type", typed, "--into", text.ref, "--app", "notepad"]) == 0)
-        #expect(try ui(["wait", "--text", typed, "--app", "notepad", "--timeout", "5"]) == 0)
+        // On a failure, what Notepad got instead: lost keys and keys sent elsewhere look alike (#74).
+        if try ui(["wait", "--text", typed, "--app", "notepad", "--timeout", "5"]) != 0 {
+            let holds = find(try snapshot("notepad")) { $0.role == "document" }?.value
+            Issue.record("Notepad's document holds \(holds.map { "\"\($0)\"" } ?? "nothing readable"), not \"\(typed)\"")
+        }
         #expect(try output(hobo, ["ui", vm, "menu", "File", "--app", "notepad"], environment: [:]).contains(#""Save as" ctrl+shift+s"#))
         #expect(try ui(["key", "escape", "--app", "notepad"]) == 0)
         #expect(try ui(["scroll", text.ref, "down", "3", "--app", "notepad"]) == 0)
         #expect(try ui(["hover", text.ref, "--app", "notepad"]) == 0)
         #expect(try ui(["menu", "File > Save as", "--app", "notepad"]) == 0)
         #expect(try ui(["choose", #"C:\Users\hobo\Documents\hello.txt"#, "--app", "notepad"]) == 0)
-        #expect(try powershell(#"Get-Content -Encoding UTF8 C:\Users\hobo\Documents\hello.txt"#) == typed + "\r\n")
+        let saved = try powershell(#"Get-Content -Encoding UTF8 C:\Users\hobo\Documents\hello.txt"#)
+        #expect(saved == typed + "\r\n", "the saved file holds \"\(saved)\"")
         #expect(try ui(["click", "--text", "Settings", "--role", "button", "--press", "--app", "notepad"]) == 0)
 
         // File Explorer, whose folder window is a process of its own beside the shell's: drag a file

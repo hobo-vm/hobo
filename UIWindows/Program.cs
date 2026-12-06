@@ -320,6 +320,18 @@ namespace Hobo
             var deadline = DateTime.Now.AddSeconds(2);
             while (Native.GetForegroundWindow() != handle && DateTime.Now < deadline) Thread.Sleep(50);
             Thread.Sleep(100);
+            // A popup menu never becomes the foreground window, its app's window stays it, so only
+            // another process in front means keys and clicks would go astray (#74).
+            var foreground = Native.GetForegroundWindow();
+            Native.GetWindowThreadProcessId(foreground, out var holder);
+            if (foreground != handle && holder != window.Current.ProcessId)
+                throw new Failure("Windows kept \"" + window.Current.Name + "\" behind " + ProcessName((int)holder) + ", which stayed in front");
+        }
+
+        static string ProcessName(int pid)
+        {
+            try { return Process.GetProcessById(pid).ProcessName + " (pid " + pid + ")"; }
+            catch (ArgumentException) { return pid == 0 ? "no window" : "pid " + pid; }
         }
 
         object Windows(List<double> area)
@@ -552,7 +564,14 @@ namespace Hobo
             "command" => VK_LWIN, "control" => VK_CONTROL, "option" => VK_MENU, "shift" => VK_SHIFT, _ => (ushort)0,
         };
 
-        static void Send(params Native.INPUT[] inputs) => Native.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Native.INPUT)));
+        /// Fails when Windows takes fewer events than were sent, as it does when input is blocked
+        /// (a window of higher integrity in front, the secure desktop): what wasn't taken is lost (#74).
+        static void Send(params Native.INPUT[] inputs)
+        {
+            var taken = Native.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Native.INPUT)));
+            if (taken != inputs.Length)
+                throw new Failure("Windows took " + taken + " of " + inputs.Length + " input events (error " + Marshal.GetLastWin32Error() + "): input is blocked");
+        }
 
         static Native.INPUT KeyInput(ushort vk, bool up, bool unicode = false, ushort scan = 0)
         {

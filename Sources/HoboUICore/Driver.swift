@@ -235,7 +235,7 @@ public struct UIDriver<Backend: UIBackend> {
             let app = try app(spec)
             let element = try element(ref, in: app)
             let node = describe(element, ref: ref)
-            backend.bringForward(element, of: app.running)
+            try backend.bringForward(element, of: app.running)
             return Aim(point: try hitPoint(element, node: node), node: node, element: element, ref: ref)
         }
     }
@@ -426,7 +426,7 @@ public struct UIDriver<Backend: UIBackend> {
             let element = try element(ref, in: app)
             let described = describe(element, ref: ref)
             node = described
-            backend.bringForward(element, of: app.running)
+            try backend.bringForward(element, of: app.running)
             guard let frame = attributes(element).frame else { throw UIError.failed("\(AppSnapshot.line(described)) has no frame") }
             point = CGPoint(x: frame.midX, y: frame.midY)
         }
@@ -440,7 +440,7 @@ public struct UIDriver<Backend: UIBackend> {
         let app = try app(spec)
         let element = try element(ref, in: app)
         var node = describe(element, ref: ref)
-        backend.bringForward(element, of: app.running)
+        try backend.bringForward(element, of: app.running)
         // It can leave the element short of view in an area around the one it scrolled.
         let scrolledItself = backend.scrollToVisible(element)
         if scrolledItself { backend.pause(0.2) }
@@ -514,7 +514,7 @@ public struct UIDriver<Backend: UIBackend> {
         // Text with a character the keyboard has no keys for goes whole by the pasteboard: an iOS
         // text field puts a space either side of a paste in the middle of a word ("Caf é").
         let keyless = c.text.filter { !backend.canType($0) }
-        if keyless.isEmpty { backend.type(c.text) } else { try backend.paste(c.text) }
+        if keyless.isEmpty { try backend.type(c.text) } else { try backend.paste(c.text) }
         let count = c.text.count
         let typed = "typed \(count) character\(count == 1 ? "" : "s")\(c.replace ? " over what was there" : "")"
         return Outcome(text: typed + (node.map { " into " + AppSnapshot.line($0) } ?? "") + Self.pastedNote(keyless), element: node)
@@ -653,7 +653,7 @@ public struct UIDriver<Backend: UIBackend> {
         guard let panel = poll(panelWait, { descendant(of: app.root, identifiedBy: panels) }) else {
             throw UIError.failed("\(app.identity.name) has no open or save panel showing, and none came in \(panelWait.formatted()) seconds")
         }
-        backend.bringForward(panel, of: app.running)
+        try backend.bringForward(panel, of: app.running)
         func goTo() -> Element? { descendant(of: panel, identifiedBy: ["GoToWindow"]) }
         if goTo() == nil { backend.key(try KeySpec.parse("cmd+shift+g")) }
         guard let field = poll(3, { goTo().flatMap { descendant(of: $0, identifiedBy: ["PathTextField"]) } }) else {
@@ -663,7 +663,7 @@ public struct UIDriver<Backend: UIBackend> {
             throw UIError.failed("the Go to Folder sheet's path field didn't take focus")
         }
         backend.key(selectAll)
-        backend.type(c.path)
+        try backend.type(c.path)
         guard waitUntil(2, { backend.current(field)?.value == c.path }) else {
             throw UIError.failed("the Go to Folder sheet has \(AppSnapshot.quoted(backend.current(field)?.value ?? "")), not the path typed")
         }
@@ -697,7 +697,7 @@ public struct UIDriver<Backend: UIBackend> {
         guard let found = poll(panelWait, { fileDialog(c.target.app) }) else {
             throw UIError.failed("\(app.identity.name) has no file dialog showing, and none came in \(panelWait.formatted()) seconds")
         }
-        backend.bringForward(found, of: app.running)
+        try backend.bringForward(found, of: app.running)
         let field: Element
         var typed = c.path
         if linux, descendant(of: found, identifiedBy: ["filename_widget"]) != nil {
@@ -707,7 +707,7 @@ public struct UIDriver<Backend: UIBackend> {
             field = try typeInLocationBar(nil, spec: c.target.app)
         } else {
             guard let box = fileNameBox(in: found) else { throw UIError.failed("the file dialog has no File name box") }
-            backend.bringForward(box, of: app.running)
+            try backend.bringForward(box, of: app.running)
             guard let point = try? hitPoint(box, node: describe(box, ref: 0)) else {
                 throw UIError.failed("something covers the file dialog's File name box; take a snapshot to see what")
             }
@@ -715,7 +715,7 @@ public struct UIDriver<Backend: UIBackend> {
             field = box
         }
         backend.key(selectAll)
-        backend.type(typed)
+        try backend.type(typed)
         guard waitUntil(2, { backend.current(field)?.value == typed }) else {
             throw UIError.failed("the file dialog's field has \(AppSnapshot.quoted(backend.current(field)?.value ?? "")), not the path typed")
         }
@@ -766,7 +766,7 @@ public struct UIDriver<Backend: UIBackend> {
         }
         guard let text else { return entry }
         backend.key(selectAll)
-        backend.type(text)
+        try backend.type(text)
         // GTK completes a path inline, selecting what it adds; Delete drops that.
         if waitUntil(1, { (backend.current(entry)?.value).map { $0 != text && $0.hasPrefix(text) } == true }) {
             backend.key(KeySpec(modifiers: [], key: "delete"))
