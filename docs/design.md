@@ -963,6 +963,34 @@ global VMs on 2026-11-01.
       desktop session (`--gui`) or out of it. A command's argv travels as base64 of JSON, which
       needs no PowerShell quoting. The ISO is the user's, and virtio-win, OpenSSH and WinFsp are
       pinned downloads through the image index.
+    - **PowerShell's part of .NET Framework is precompiled during setup** (2026-12-12, #85; 11 Pro
+      build 26200, 6 vCPUs). Windows PowerShell 5.1 runs on .NET Framework, whose native images
+      Windows makes in its idle-time maintenance. Windows' image queues PowerShell's assemblies at
+      priority 3, which only the non-critical NGEN tasks compile, and a VM that skipped Setup and
+      runs in short bursts never got to them: they had never run, and `System.Management.Automation`
+      had no native image, so every PowerShell compiled its engine as it started. `-Command exit`
+      took 480 ms where it now takes 130.
+      `precompile.ps1` loads what a PowerShell running `exec.ps1` loads, and what `screenshot.ps1`
+      and `hobo ui`'s backend do, and `ngen install`s each of those assemblies with their
+      dependencies: 77 native images, in 40–50 s. `setup.ps1` starts it in the background, so it
+      runs alongside OOBE, which restarts the machine a minute or more later whatever the guest is
+      doing; it finished 47 s before that restart. Create runs it again as its first step in the
+      guest, an 8 s check that finishes whatever the restart cut short. Created one after the
+      other with nothing else on the host, a VM took 456 s with it and 450 and 457 s without, and
+      11.6 GB either way. A PowerShell command through `hobo exec` went from 3.0–3.3 s to about
+      0.5 s, and `cmd /c exit` from 1.6 s to 0.5 s.
+      - Rejected: starting it in `finish-setup.ps1` and waiting for it there. OOBE's last stage
+        can be quicker than the compiling, which then added 45–60 s to create.
+      - Rejected: `ngen executeQueuedItems`, everything Windows has queued for Arm64 (136 native
+        images). After setup it added about 3.5 minutes to create, and 1.5 GB, and gained nothing:
+        draining the rest of the queue on a VM with the targeted set left PowerShell's start
+        (128 ms) and exec's times as they were.
+      - Arm64's only. x64's queue (102 assemblies, 34 s under emulation) and x86's (49) serve only
+        emulated .NET Framework programs, and hobo runs none.
+      - A failure in setup only costs create time. One in create's step is a warning with ngen's
+        own words, and create goes on: the VM works, and its PowerShells are only slower to start.
+        When Windows Update services .NET Framework it queues the images again for maintenance;
+        running `precompile.ps1` does it at once.
     - **Display: 1024×768 unless the recipe opts in to a patched driver.** virtio-win's `viogpudo`
       can't leave its 1024×768 startup mode under VZ, so by default the VM's display is 1024×768,
       the driver doesn't follow the window, and the window scales it. `[windows] resizable_display

@@ -159,7 +159,7 @@ public enum WindowsInstallMedia {
         try Payloads.windowsBoot("framebuffer.efi").write(to: hobo.appending(path: "framebuffer.efi"))
         for name in [
             "setup.ps1", "finish-setup.ps1", "network-watchdog.ps1", "common.ps1", "exec.ps1", "screenshot.ps1",
-            "display-follower.ps1",
+            "display-follower.ps1", "precompile.ps1",
         ] {
             try writeScript(name, to: guest.appending(path: name))
         }

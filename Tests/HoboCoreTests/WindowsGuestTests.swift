@@ -14,6 +14,10 @@ import Testing
         #expect(try JSONDecoder().decode([String].self, from: data) == command)
     }
 
+    @Test func precompilingRunsTheInstalledScript() {
+        #expect(WindowsGuest.precompileCommand == #"& 'C:\ProgramData\Hobo\precompile.ps1'; exit $LASTEXITCODE"#)
+    }
+
     @Test func aUTF8ScriptGetsOneByteOrderMark() {
         #expect(WindowsGuest.powerShellScript(Data("é".utf8)) == "\u{FEFF}é")
         #expect(WindowsGuest.powerShellScript(Data([0xEF, 0xBB, 0xBF] + Array("é".utf8))) == "\u{FEFF}é")
