@@ -991,6 +991,32 @@ global VMs on 2026-11-01.
         own words, and create goes on: the VM works, and its PowerShells are only slower to start.
         When Windows Update services .NET Framework it queues the images again for maintenance;
         running `precompile.ps1` does it at once.
+    - **A PowerShell command runs in `exec.ps1`'s own PowerShell** (2026-12-12, #85). A command
+      that isn't a program (a cmdlet, alias, function or script) went to a second
+      `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command`, and starting
+      that was most of its time. `exec.ps1` now runs the same command line itself, set up to behave
+      as the second PowerShell would (`Enter-CommandScope` in `common.ps1`):
+      - in a dynamic module, whose scope's parent is the global scope where that PowerShell would
+        run it, so nothing of `exec.ps1`'s is in sight (nor the agent's `$hoboLine`);
+      - piped to `Out-Default`, as the console host pipes a command line, which ends its output
+        the same way;
+      - with the process scope's execution policy `Bypass`, `$ProgressPreference` silent, and
+        `$LASTEXITCODE` and `$Error` empty;
+      - and non-interactive. -NonInteractive changes one thing in the host, compared field by
+        field: the console host UI's private `throwOnReadAndPrompt`, so a command that reads or
+        prompts fails rather than waits. `exec.ps1` sets it by reflection. Windows PowerShell 5.1
+        no longer changes, and if the field isn't there the command gets a second PowerShell, as
+        before.
+      A second PowerShell also runs the command wherever a profile exists, since this PowerShell
+      ran it and that one wouldn't, and for `Write-Error` called directly, which reports its
+      caller's position, here `exec.ps1`'s. Over 40 cases (exit statuses, errors, quoting,
+      prompts, scripts that exit or throw, every stream, non-ASCII output, `--gui`), stdout,
+      stderr and the status were byte for byte the old ones. What is left to tell them apart is
+      introspection: a script sees the module as its session state's
+      (`$ExecutionContext.SessionState.Module`), a module it imports goes into that module rather
+      than the global scope (seen only by that script either way), and `Get-PSCallStack` shows
+      `exec.ps1`. It saves about 140 ms on a precompiled guest (0.48–0.49 s to 0.34–0.39 s end to
+      end) and about 0.9 s on one that isn't.
     - **Display: 1024×768 unless the recipe opts in to a patched driver.** virtio-win's `viogpudo`
       can't leave its 1024×768 startup mode under VZ, so by default the VM's display is 1024×768,
       the driver doesn't follow the window, and the window scales it. `[windows] resizable_display

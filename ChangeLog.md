@@ -10,6 +10,8 @@ says how the file is kept).
 
 ### Changed
 
+- `hobo exec` on a Windows guest created from now on comes back in about half a second where it took one and a half to three: create precompiles the parts of .NET Framework that PowerShell uses, so each PowerShell starts in about 150 ms rather than half a second, and a PowerShell command such as `Get-Date` runs in the PowerShell that `exec` starts rather than a second one (#85)
+
 ### Fixed
 
 ## 0.9.0 - 2026-12-06
