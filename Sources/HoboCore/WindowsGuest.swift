@@ -28,6 +28,11 @@ public enum WindowsGuest {
         Optimize-Volume -DriveLetter C -ReTrim
         """
 
+    /// `precompile.ps1`, which create runs before the recipe's steps: the .NET Framework assemblies
+    /// PowerShell and Hobo's scripts load, compiled to native code, so a PowerShell starts in about
+    /// 150 ms rather than 500. It fails, saying why, if any of them couldn't be compiled.
+    public static let precompileCommand = script("precompile.ps1")
+
     /// `hobo exec` of `command`, through `exec.ps1`, in the desktop session or not as the agent
     /// starts it.
     public static func execCommand(_ command: [String]) -> String {
@@ -86,7 +91,7 @@ public enum WindowsGuest {
 
     /// `exit`, since `powershell -c` otherwise turns the script's exit status into 0 or 1.
     private static func script(_ name: String, _ arguments: String...) -> String {
-        "& '\(scriptsDirectory)\\\(name)' " + arguments.map { "'\($0)'" }.joined(separator: " ") + "; exit $LASTEXITCODE"
+        (["& '\(scriptsDirectory)\\\(name)'"] + arguments.map { "'\($0)'" }).joined(separator: " ") + "; exit $LASTEXITCODE"
     }
 
     /// .NET ticks: 100 ns since 0001-01-01 UTC, which is 62135596800 seconds before the Unix epoch.

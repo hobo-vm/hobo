@@ -159,6 +159,7 @@ public struct VMCreator {
 
         log("Waiting for Windows to finish setting up, and for the guest conventions")
         let version = try await withVM(bundle, machine: machine) { vm, guest in
+            try await precompileWindows(guest)
             if resizable { try await followWindowsDisplay(guest) }
             let version = try await guest.output(WindowsGuest.versionCommand, what: "reading the Windows version")
             try await Provisioning.run(recipe, shell: guest, log: log)
@@ -173,6 +174,18 @@ public struct VMCreator {
             macAddress: machine.macAddress.string, guestOSVersion: version,
             created: .now, recipeSHA256: recipeSHA256, sourceSHA256: sourceSHA256, resizableDisplay: resizable
         )
+    }
+
+    /// First, so that the PowerShells the recipe's steps start are quick too. `setup.ps1` has
+    /// normally done it alongside OOBE, which leaves this a few seconds' check; it finishes
+    /// whatever setup didn't. A VM without it works, its PowerShells only slower to start, so a
+    /// failure is a warning.
+    private func precompileWindows(_ guest: GuestAgent) async throws {
+        log("Precompiling .NET Framework, for PowerShell")
+        let status = try await guest.run(WindowsGuest.precompileCommand)
+        if status != 0 {
+            log("warning: precompiling .NET Framework failed (\(status)), so each PowerShell takes about 350 ms longer to start in this VM")
+        }
     }
 
     /// Windows starts at 1024×768 whatever the display offers, and remembers the size it's set to. From
