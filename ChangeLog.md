@@ -10,6 +10,8 @@ says how the file is kept).
 
 ### Changed
 
+- `hobo exec` on a Windows guest created from now on runs a PowerShell command, such as `Get-Date` or a script, in about half a second where it took about three, and a `powershell.exe` command in about a quarter of a second where it took one: create precompiles the parts of .NET Framework that PowerShell uses, so each PowerShell starts in about 150 ms rather than half a second, and a PowerShell command runs in the PowerShell that `exec` starts rather than a second one (#85)
+
 ### Fixed
 
 - Stopping or deleting an Android emulator no longer now and then leaves its emulator or adb server running, which happened when macOS briefly couldn't read the process's command line (#94)
