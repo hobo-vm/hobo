@@ -479,10 +479,19 @@ global VMs on 2026-11-01.
       `--gui` is a `desktop` flag on the request: the console user's token (`WTSQueryUserToken`,
       once Explorer runs in that session, up to 60 s, then 125), elevated, through
       `CreateProcessAsUser` on `winsta0\default`, since `CreateProcessWithTokenW` puts a process in
-      session 0 whatever its token's session. Either way the command is `exec.ps1` in PowerShell, as
-      sshd ran it, starts suspended in a job object of its own, which a cancel terminates, and has
-      no console window. This replaced a scheduled task per `--gui` command with its output tailed
-      from files.
+      session 0 whatever its token's session. Either way what starts is `hobo-agent exec`, as the
+      user, which starts suspended in a job object of its own, which a cancel terminates, and has
+      no console window. It starts the command itself when Get-Command would certainly find a
+      program Windows starts as it is: a path, or a name on PATH that is an .exe or .com, with no
+      alias, function or cmdlet of Windows PowerShell's of that name, no hyphen, and no script of
+      it ahead on PATH (`Agent/execresolve.go`). Anything else it hands to `exec.ps1` in
+      PowerShell, as sshd ran it. PowerShell takes about a second to start, so this took
+      `exec -- cmd /c exit 0` from 1.5–2 s to 75 ms, and a `powershell.exe` command from 2.5–3 s
+      to the one PowerShell it starts (2026-12-11, 11 build 26200). A program started directly
+      sees Windows' own PATHEXT and PSModulePath, as one started from Explorer does, rather than
+      those Windows PowerShell rewrites for its children. The request carries the argv beside
+      the PowerShell line, which an agent from before ignores. This replaced a scheduled task per
+      `--gui` command with its output tailed from files.
     - `cp` is a tar stream: the host's `tar` (no AppleDouble files or extended attributes) makes
       or extracts it, and the agent runs itself as `hobo` to extract or make the guest's side,
       so files belong to `hobo` and relative paths are from its home. Both sides give scp's

@@ -10,6 +10,8 @@ says how the file is kept).
 
 ### Changed
 
+- `hobo exec` on a Windows guest starts a program itself rather than through PowerShell, so a command such as `cmd /c` or `git` comes back in under a tenth of a second where it took one and a half to two, and a `powershell.exe` command one and a half to two seconds sooner. PowerShell's own commands, aliases and scripts run through PowerShell as before (#85)
+
 ### Fixed
 
 ## 0.9.0 - 2026-12-06

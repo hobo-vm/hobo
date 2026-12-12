@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -118,6 +119,16 @@ func start(spec commandSpec) (process, error) {
 			words = append(words, syscall.EscapeArg(arg))
 		}
 		commandLine = strings.Join(words, " ")
+	} else if spec.argv != nil {
+		// This binary's exec, which starts the command itself where it can (exec_windows.go).
+		job, err := json.Marshal(execJob{Argv: spec.argv, Line: spec.line})
+		if err != nil {
+			return nil, err
+		}
+		if lineFile, err = writeTempFile(home+`\AppData\Local\Temp`, "hobo-exec-*.json", string(job)); err != nil {
+			return nil, err
+		}
+		commandLine = syscall.EscapeArg(selfPath()) + " exec " + syscall.EscapeArg(lineFile)
 	} else {
 		// The line itself goes in a file, since CreateProcessWithTokenW takes a command line of at
 		// most 1024 characters and an environment of little more than 32767.
@@ -246,11 +257,17 @@ func powerShellRunningFile(path string) string {
 // writeLineFile puts line in a new file in the Temp directory of the user's profile, which only
 // they, SYSTEM and administrators can read, as their own files are.
 func writeLineFile(home, line string) (string, error) {
-	file, err := os.CreateTemp(home+`\AppData\Local\Temp`, "hobo-command-*.ps1")
+	return writeTempFile(home+`\AppData\Local\Temp`, "hobo-command-*.ps1", line)
+}
+
+// writeTempFile puts content in a new file in directory, named after pattern as os.CreateTemp
+// names it.
+func writeTempFile(directory, pattern, content string) (string, error) {
+	file, err := os.CreateTemp(directory, pattern)
 	if err != nil {
 		return "", fmt.Errorf("writing the command to a file: %w", err)
 	}
-	_, err = file.WriteString(line)
+	_, err = file.WriteString(content)
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}
