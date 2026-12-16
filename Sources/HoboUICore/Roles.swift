@@ -45,7 +45,8 @@ public enum UIRole {
             let name = native.split(separator: ".").last.map(String.init) ?? native
             let role = androidRoles[name]
             // Any view can be a heading or scroll, and one that says nothing better of itself is that.
-            if let subrole, role == nil || layout.contains(role!) || role == "text", let role = androidSubroles[subrole] { return role }
+            let saysLittle = role.map { layout.contains($0) || $0 == "text" } ?? true
+            if saysLittle, let subrole, let subroleRole = androidSubroles[subrole] { return subroleRole }
             return role ?? (name.hasSuffix("Layout") ? "group" : fallback(name))
         }
     }
