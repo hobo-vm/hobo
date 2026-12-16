@@ -200,11 +200,13 @@ final class AndroidEmulator: HostedDevice {
                 }
                 try? input.close()
                 tar.finish()
-                guard let arrived = try FileManager.default.contentsOfDirectory(atPath: arrival.path).first else { continue }
+                // Before what arrived is looked at: a tar that gave up at once leaves nothing, and
+                // the copy mustn't then pass for one that worked.
                 if let problem = tar.problem {
                     onOutput(.stderr, Data("\(source): tar: \(problem)\n".utf8))
                     return nil
                 }
+                guard let arrived = try FileManager.default.contentsOfDirectory(atPath: arrival.path).first else { continue }
                 let landed = staging.appending(path: AndroidFiles.sourceName(source))
                 // Two sources of one name: the later wins, as it does in one archive.
                 try? FileManager.default.removeItem(at: landed)
