@@ -478,8 +478,7 @@ public final class Main {
     private void drag(double fromX, double fromY, double toX, double toY) throws Failure {
         double density = context.getResources().getDisplayMetrics().density;
         double distance = Math.hypot(toX - fromX, toY - fromY) / density;
-        long duration = (long) Math.min(Math.max(distance / 400, 0.3), 1) * 1000;
-        if (duration == 0) duration = 300;
+        long duration = (long) (Math.min(Math.max(distance / 400, 0.3), 1) * 1000);
         long down = SystemClock.uptimeMillis();
         finger(down, MotionEvent.ACTION_DOWN, fromX, fromY);
         for (long now = 0; now < duration; now = SystemClock.uptimeMillis() - down) {
