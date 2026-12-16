@@ -271,6 +271,8 @@ final class SimulatorUIDevice: @unchecked Sendable {
         let source: UInt32 = switch button {
         case .home: 0
         case .lock: 1
+        // `UIDriver` refuses them for a simulator.
+        case .back, .recents: preconditionFailure("an iOS device has no \(button.rawValue) button")
         }
         guard let message = frameworks.buttonMessage(source, down ? 1 : 2, 0x33) else { return }
         send(message)

@@ -8,6 +8,8 @@ says how the file is kept).
 
 ### Added
 
+- hobo runs Android emulators with the Android SDK on your Mac, headless and with the commands a VM has: `hobo init --os android` and `hobo create` make one, `hobo start --ephemeral` boots a throwaway copy with its apps and settings, and `exec`, `cp`, `rm`, `app`, `screenshot` and `hobo ui` work in it (#60)
+
 ### Changed
 
 ### Fixed

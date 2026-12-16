@@ -3,7 +3,7 @@ import HoboControl
 import HoboCore
 
 /// An ephemeral run's lease (decision 18) as its process keeps it, a VM's (`VMRunner`) or a
-/// simulator's (`SimulatorRunner`): the countdowns to its idle timeout and maximum life, and
+/// simulator's or an emulator's (`DeviceRunner`): the countdowns to its idle timeout and maximum life, and
 /// `config.json` read again wherever they matter, since `hobo set --keep` ends the lease by
 /// changing only that file. A run that isn't ephemeral, or has both limits off, has no lease, and
 /// everything here does nothing for it.

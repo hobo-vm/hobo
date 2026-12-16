@@ -10,7 +10,8 @@ extension VMStore {
     /// fresh aux storage never boots. A simulator's clone is a new device of the source's type and
     /// runtime, with none of its apps or settings (decision 28): a device made from another's files
     /// writes into that one's on every boot. A kept one is booted once, as `create` does; an
-    /// ephemeral one pays its first boot's setup as it starts, which comes next.
+    /// ephemeral one pays its first boot's setup as it starts, which comes next. An Android
+    /// emulator's clone is a copy of its files, with everything in them, as a VM's is.
     public func cloneVM(
         _ source: String, from sourceStore: VMStore? = nil, to destination: String, ephemeral: Bool = false, log: (String) -> Void
     ) throws -> VM {
@@ -21,6 +22,11 @@ extension VMStore {
                 config.simulator = try makeSimulatorDevice(
                     deviceType: simulator.deviceType, name: simulator.device, runtime: simulator.runtime, bootOnce: !ephemeral, log: log
                 )
+                return
+            }
+            if config.os == .android {
+                guard let avd = AndroidAVD(in: from) else { throw RunnerError.noDevice(source) }
+                try avd.copy(to: to)
                 return
             }
             try vmBundle(at: from, config: config).copyPlatformFiles(to: to)

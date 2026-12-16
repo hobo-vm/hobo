@@ -38,8 +38,8 @@ global VMs on 2026-11-01.
    `create` prints (decided 2026-11-01: Apple publishes no SHA-256, so pinning there would mean a
    20 GB download); `hobo init <build>` pins a build from `hobo images` (decision 8).
    `[source]` holds exactly one of `ipsw` (a macOS guest), `image` (a Linux cloud image,
-   decision 21), `iso` (Windows, decision 20) or `simulator` (an iOS simulator, decision 28), so
-   the key is the guest OS; an `image` is always pinned, since there is no
+   decision 21), `iso` (Windows, decision 20), `simulator` (an iOS simulator, decision 28) or
+   `android` (an Android emulator, decision 29), so the key is the guest OS; an `image` is always pinned, since there is no
    "latest" to resolve. Defaults follow the OS: 4 CPUs, 8 GB and 80 GB for macOS, 4 CPUs, 4 GB
    and 32 GB for Linux (enough for a desktop added by a step).
 4. **Commands.** VM-centric verbs:
@@ -51,7 +51,7 @@ global VMs on 2026-11-01.
    `clone <src> <dst> [--ephemeral]`, `delete <name> [--yes] [--force]`, `rename <old> <new>`,
    `set <name> --cpus/--memory/--disk/--share/--unshare/--keep`, `snapshot save|restore [--force]|list|delete <name> <tag>`,
    `provision <name> [recipe]` (re-run steps on an existing VM),
-   `app install|launch|terminate|uninstall <name> …` (an iOS simulator's apps, decision 28), `usage`,
+   `app install|launch|terminate|uninstall <name> …` (an iOS simulator's or Android emulator's apps, decisions 28 and 29), `usage`,
    `claude install|uninstall [--project] [--force]`. A recipe argument defaults
    to `./Hobo.toml`; there is no `--from` and no `--ipsw` override (decided 2026-11-01: the recipe
    names its source). Every command supports `--json` (decided 2026-11-01): a command that finishes
@@ -127,7 +127,8 @@ global VMs on 2026-11-01.
    it out.
    `--os windows` has no catalog: Microsoft offers no download Hobo could pin, so `init` takes the
    path of an ISO the user downloaded, and hashes and checks it. `--os ios` lists the iOS simulator
-   runtimes Xcode has installed, and the device types of one (decision 28).
+   runtimes Xcode has installed, and the device types of one (decision 28). `--os android` lists the
+   Android SDK's system images (decision 29).
 9. **Runtime config.** The recipe supplies defaults; `create` copies them into the bundle's
    `config.json`, which is the truth thereafter: `os`, `cpus`, `memory` and `disk` (bytes),
    `macAddress` (fixed at create, so the DHCP lease and `hobo ip` are stable), `guestOSVersion`,
@@ -1100,7 +1101,7 @@ global VMs on 2026-11-01.
     thing would need its own `list`, `clone`, `delete` and lease, where Windows and Linux joined by
     going behind the verbs there were. It is not a VM (it runs on the host's kernel, under
     CoreSimulator, driven by Xcode's `simctl`), so each verb either works on it or refuses it with
-    one error, `GuestKindError.notForSimulator`, that names the feature and gives a hint where
+    one error, `GuestKindError.unavailable`, that names the feature and gives a hint where
     there is one.
     - **Recipe.** `[source] simulator = "iOS 27.2"` with `device = "iPhone 17"`, the names
       `simctl list` shows; the `simulator` key is the guest OS, as `ipsw`, `image` and `iso` are.
@@ -1156,7 +1157,7 @@ global VMs on 2026-11-01.
       simulator works.
     - **Process.** One hobo process per running simulator, as for a VM (decision 14): `start`
       registers the same launchd job, and `hobo _vm-run` hands a simulator's bundle to
-      `SimulatorRunner`, which boots the device (`simctl bootstatus -b`), serves the control socket
+      `DeviceRunner`, which boots the device (`simctl bootstatus -b`), serves the control socket
       and holds an ephemeral clone's lease (`RunLease`, shared with `VMRunner`). CoreSimulator would
       run the device with no hobo process at all, but then nothing would hold the lease, and
       `list`, `stop` and the lease would each need a second path. The process shuts the device down
@@ -1202,7 +1203,7 @@ global VMs on 2026-11-01.
       returns the app's pid and the two files its stdout and stderr go to, in the device's own
       filesystem inside the bundle. `launch --wait` follows those files until the pid is gone.
       It exits 0 however the app ended: `simctl launch --console` reports no exit status either.
-      `hobo app` refuses a VM; the Android Emulator's APKs (#60) would fit here.
+      `hobo app` refuses a VM; an Android emulator's APKs fit here too (decision 29).
     - **Screenshots.** The simulator's process takes one itself (`simctl io screenshot`, a control
       request of its own), where a VM's is a command run in the guest. `--crop` works on the PNG
       as for any guest.
@@ -1240,6 +1241,49 @@ global VMs on 2026-11-01.
         (#77, 2026-12-06). A group that comes back empty is asked again as a client that gets the
         whole view tree (type 2, as XCTest sees it), and only such a group: the whole tree for
         every element took 16× as long, with dozens of layout groups and what a sheet covers.
+29. **Android emulators.** (Decided 2026-12-15, #60.) The Android Emulator is a fifth guest OS,
+    `--os android`, behind the same verbs as the rest (decision 28 says why not a family of its
+    own). It isn't a VM of the Virtualization framework's, so what differs between the kinds of
+    guest is one table, `GuestFeature.isAvailable(on:)`, that every verb checks.
+    - **The SDK is the user's.** Hobo finds it (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, Android Studio's
+      place, Homebrew's), downloads nothing and accepts no licence: a missing package fails with the
+      `sdkmanager` command that installs it. Hobo writes the virtual device's two `.ini` files
+      itself rather than run `avdmanager`, so it needs no Java. The launchd job is told where the
+      SDK is, since it doesn't have the shell's environment.
+    - **Recipe.** `[source] android = "36"` (the API level, as the SDK names its packages), `variant`
+      and `device`, with `cpus`, `memory` and `disk` as a VM has. The device types are a table of
+      hobo's own (`AndroidDeviceType`), a screen's size and density each, as the SDK's are inside
+      a Java library. `[[provision]]` is refused: unlike a simulator, an emulator can be prepared
+      once by hand and cloned, so steps would add little.
+    - **Storage and clones.** The bundle holds the device in `avd/`, under an ID of its own
+      (`hobo-<16 hex digits>`), which is how its processes are told from any other's. The `.ini` with
+      its absolute path is written again at each start, so a rename or a move needs nothing. A clone
+      is an APFS copy of the disks under a new ID, so it keeps apps and settings, and its source has
+      to be stopped. Emulator snapshots are off: they are tied to the emulator's build and to the
+      hardware, and a cold boot takes 15 seconds.
+    - **Process.** One hobo process per running emulator, `DeviceRunner`, which simulators share, with
+      the emulator and an adb server as its children. The emulator runs headless, with its metrics off
+      and no gRPC endpoint, which would listen on every interface with no authentication.
+      Killed outright, hobo's process leaves the two running; `stop`, `start`, `delete`, `rename` and
+      `clone` find them by the device's ID in their arguments and end them.
+    - **adb.** Each emulator has an adb server of its own, which sees that emulator alone, on ports
+      from 5700 up. The user's own adb looks for emulators at 5554 to 5585, so it doesn't see hobo's,
+      and a Gradle task that installs to every device can't reach one. `start` and `list --json` give
+      the address to `adb connect` to. A listening socket claims each group of ports. hobo names the
+      server by address (`-H 127.0.0.1`), since adb given only a port starts a background server when
+      none answers, which was left running by a boot that was cut short.
+    - **Shutting down** is `sync; svc power shutdown`. `reboot -p` lost settings just written, and
+      `svc power shutdown` alone left files written in the last few seconds empty (seen 2026-12-15).
+    - **exec, cp, rm** go over adb, as Android's `shell` user. `cp` is a tar stream each way and a
+      script that places it as `scp` would, since `adb push` gives up on a symlink. `exec` runs its
+      command so that a hangup ends all of its process group, which adb alone leaves running.
+    - **`hobo ui`** runs `UIDriver` in hobo's process over a helper in the guest, `UIAndroid`: a jar
+      that `app_process` runs as `shell` with the same `UiAutomation` that `uiautomator` uses. Nothing
+      is installed, and the app under test needs nothing added. `uiautomator dump` was too slow
+      and fails while anything on the screen moves. Turning sets the emulator's accelerometer, as a
+      hand would.
+    - **Refused:** `ssh`, `ip`, `suspend`, `snapshot`, `provision`, shares, `set --disk`,
+      `exec --gui`, `app launch --env`, and `view` and `start --gui` until it has a window (#89).
 
 ### Engineering
 

@@ -97,6 +97,33 @@ Stopped and deleted iphone-ae2b, which was ephemeral
 
 Full guide → [hobo.gsquared.app/simulators](https://hobo.gsquared.app/simulators/)
 
+### Android emulators
+
+Hobo also runs Android emulators, with the Android SDK on your Mac and the commands it has for VMs:
+an emulator is made from a recipe, kept in `~/Hobo`, and cloned for a run that deletes itself. It
+runs headless, so a test or an agent can install an app, drive it and look at the screen without a
+window opening on your Mac. Prepare one emulator with the apps and settings you want, then give
+each run its own copy.
+
+```console
+$ hobo init --os android && hobo create droid
+Wrote Hobo.toml for a Pixel 9 emulator on Android 16 (API 36), google_apis
+Making a Pixel 9 emulator on Android 16 (API 36), google_apis
+Created droid: Android 16 (API 36), Pixel 9, 4 CPUs, 4GB memory
+
+$ hobo start droid --ephemeral
+Cloned droid to droid-caff
+droid-caff is running (adb connect 127.0.0.1:5705); deleted after 30m idle or 3h running
+
+$ hobo app install droid-caff app-debug.apk
+$ hobo app launch droid-caff com.example.myapp
+$ hobo screenshot droid-caff -o home.png
+$ hobo stop droid-caff
+Stopped and deleted droid-caff, which was ephemeral
+```
+
+Full guide → [hobo.gsquared.app/android](https://hobo.gsquared.app/android/)
+
 ### Running VMs
 
 VMs have names, and `hobo list` shows them all with their state and disk use. `hobo start` boots

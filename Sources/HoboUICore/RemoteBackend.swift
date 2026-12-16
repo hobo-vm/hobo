@@ -7,9 +7,16 @@ public protocol UITransport: AnyObject {
     func send(_ line: Data) throws -> Data
 }
 
-/// A Linux or Windows guest's backend, a process in its desktop session spoken to in JSON lines
+/// What of a touch screen's device is turned and set from the host rather than by its backend.
+public protocol UIDeviceControls {
+    func rotate(to orientation: HoboUI.Orientation) throws
+    func showKeyboard(_ shown: Bool) throws
+}
+
+/// A Linux, Windows or Android guest's backend, a process in the guest spoken to in JSON lines
 /// (designs/hobo-ui-linux-windows.md): `hobo-ui-linux.py` over AT-SPI, uinput and hobo's GNOME
-/// Shell extension, or `hobo-ui-windows.exe` over UI Automation and SendInput. Each request is
+/// Shell extension, `hobo-ui-windows.exe` over UI Automation and SendInput, or `hobo-ui-android.jar`
+/// over Android's UiAutomation. Each request is
 /// `{"op": …, …}`; each answer `{"ok": …}` or `{"error": "…"}`. Elements are numbers the backend
 /// gives out, the same number for the same element all session; frames are `[x, y, w, h]` in
 /// screen coordinates, which `scale` turns into screenshot pixels.
@@ -21,10 +28,15 @@ public final class RemoteBackend: UIBackend {
     public let scale: PixelScale
     public let screen: CGRect
     let access: String?
+    let device: (any UIDeviceControls)?
+    /// Which characters the guest's keyboard has keys for, as far as it has been asked.
+    private var typeable: [Character: Bool] = [:]
 
-    /// Says hello, learning the guest's platform, scale and screen.
-    public init(transport: UITransport) throws {
+    /// Says hello, learning the guest's platform, scale and screen. `device` is what turns a touch
+    /// screen's guest and shows its keyboard.
+    public init(transport: UITransport, device: (any UIDeviceControls)? = nil) throws {
         self.transport = transport
+        self.device = device
         let hello = try Self.call(transport, "hello") as? [String: Any] ?? [:]
         guard let name = hello["platform"] as? String, let platform = UIPlatform(rawValue: name) else {
             throw UIError.failed("the guest's hobo ui backend didn't say which platform it drives")
@@ -223,10 +235,45 @@ public final class RemoteBackend: UIBackend {
         _ = try call("type", ["text": text])
     }
 
+    // MARK: A touch screen's
+
+    public func touch(at point: CGPoint, hold seconds: Double) throws {
+        var arguments = self.point(point)
+        arguments["seconds"] = seconds
+        _ = try call("touch", arguments)
+    }
+
+    public func rotate(to orientation: HoboUI.Orientation) throws {
+        guard let device else { throw UIError.failed("this guest can't be turned") }
+        try device.rotate(to: orientation)
+    }
+
+    public func showKeyboard(_ shown: Bool) throws {
+        guard let device else { throw UIError.failed("this guest has no on-screen keyboard to show") }
+        try device.showKeyboard(shown)
+    }
+
+    public func press(_ button: HoboUI.Button.Which, hold seconds: Double, count: Int) throws {
+        _ = try call("button", ["button": button.rawValue, "seconds": seconds, "count": count])
+    }
+
+    /// A Linux or Windows guest's backend types any character, so only Android's is asked.
+    public func canType(_ character: Character) -> Bool {
+        guard platform == .android else { return true }
+        if let known = typeable[character] { return known }
+        let answer = (try? call("can_type", ["text": String(character)])) as? Bool ?? false
+        typeable[character] = answer
+        return answer
+    }
+
+    public func paste(_ text: String) throws {
+        _ = try call("paste", ["text": text])
+    }
+
     public func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
 }
 
-/// An element of a Linux or Windows guest's app, as its backend sent it. Its attributes are as
+/// An element of a Linux, Windows or Android guest's app, as its backend sent it. Its attributes are as
 /// they were then; `RemoteBackend.current` asks again. Children come with a tree, or are asked
 /// for the first time they're wanted.
 public final class RemoteElement: AccessibleElement {

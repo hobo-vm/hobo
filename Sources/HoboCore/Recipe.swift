@@ -5,7 +5,8 @@ import TOMLKit
 /// to build a VM from. It holds no host-specific state, so it can be handed to someone else.
 /// `[source] ipsw` builds a macOS guest, `[source] image` a Linux one (a cloud image),
 /// `[source] iso` a Windows one (an installer ISO), and `[source] simulator` an iOS simulator,
-/// which has only its source: no hardware, and no steps (decision 28).
+/// which has only its source: no hardware, and no steps (decision 28). `[source] android` makes an
+/// Android emulator, which has hardware but no steps (decision 29).
 public struct Recipe: Equatable, Sendable {
     /// The file `hobo init` writes and `hobo validate` reads by default.
     public static let fileName = "Hobo.toml"
@@ -15,24 +16,26 @@ public struct Recipe: Equatable, Sendable {
     public static func defaultMemory(for os: VMConfig.OS) -> ByteSize {
         switch os {
         case .macOS, .windows: ByteSize(bytes: 8 << 30)
-        case .linux: ByteSize(bytes: 4 << 30)
+        case .linux, .android: ByteSize(bytes: 4 << 30)
         case .iOS: ByteSize(bytes: 0)
         }
     }
 
     /// Disk when the recipe gives none. macOS updates can fail under about 50 GB, and Windows 11's
-    /// own minimum is 64 GB.
+    /// own minimum is 64 GB. An emulator's is for the apps and files put in it: its system is the
+    /// SDK's, shared by every emulator on it.
     public static func defaultDisk(for os: VMConfig.OS) -> ByteSize {
         switch os {
         case .macOS: ByteSize(bytes: 80 << 30)
         case .linux: ByteSize(bytes: 32 << 30)
         case .windows: ByteSize(bytes: 64 << 30)
+        case .android: ByteSize(bytes: 8 << 30)
         case .iOS: ByteSize(bytes: 0)
         }
     }
 
     /// `.macOS` for `[source] ipsw`, `.linux` for `[source] image`, `.windows` for `[source] iso`,
-    /// `.iOS` for `[source] simulator`.
+    /// `.iOS` for `[source] simulator`, `.android` for `[source] android`.
     public var os: VMConfig.OS
     /// 0 for a simulator, which has no hardware of its own, as `memory` and `disk` are.
     public var cpus: Int
@@ -50,7 +53,7 @@ public struct Recipe: Equatable, Sendable {
     public var directory: URL
 
     /// Where the install image (an IPSW, a Linux cloud image, or a Windows ISO) comes from, or
-    /// which simulator to make.
+    /// which simulator or emulator to make.
     public enum Source: Equatable, Sendable {
         /// The newest IPSW this host supports. Unpinned, so builds warn. macOS only.
         case latest
@@ -59,6 +62,9 @@ public struct Recipe: Equatable, Sendable {
         /// An iOS runtime Xcode has installed, by name (`iOS 27.2`), and a device type's name
         /// (`iPhone 17`). Pinned as far as it can be: Xcode updates a runtime's build in place.
         case simulator(runtime: String, device: String)
+        /// A system image the Android SDK has installed, and one of hobo's device types. Pinned as a
+        /// simulator's is: the SDK updates an image's revision in place.
+        case android(AndroidDevice)
 
         public var isPinned: Bool { self != .latest }
     }
@@ -111,6 +117,8 @@ public struct Recipe: Equatable, Sendable {
             }
             if raw.provision?.isEmpty == false { throw RecipeError.notForSimulator("[[provision]]") }
         }
+        // Prepared with hobo app and hobo exec, which its clones keep.
+        if os == .android, raw.provision?.isEmpty == false { throw RecipeError.notForEmulator("[[provision]]") }
         let recipe = Recipe(
             os: os,
             cpus: raw.cpus ?? (os == .iOS ? 0 : defaultCPUs),
@@ -166,18 +174,25 @@ public struct Recipe: Equatable, Sendable {
     }
 
     private static func source(from raw: RawRecipe.RawSource, directory: URL) throws -> (VMConfig.OS, Source) {
-        let (os, location): (VMConfig.OS, String) = switch (raw.ipsw, raw.image, raw.iso, raw.simulator) {
-        case (let ipsw?, nil, nil, nil): (.macOS, ipsw)
-        case (nil, let image?, nil, nil): (.linux, image)
-        case (nil, nil, let iso?, nil): (.windows, iso)
-        case (nil, nil, nil, let simulator?): (.iOS, simulator)
-        default: throw RecipeError.sourceKind
-        }
+        let given: [(VMConfig.OS, String?)] = [
+            (.macOS, raw.ipsw), (.linux, raw.image), (.windows, raw.iso), (.iOS, raw.simulator), (.android, raw.android),
+        ]
+        let sources = given.compactMap { os, location in location.map { (os, $0) } }
+        guard sources.count == 1, let (os, location) = sources.first else { throw RecipeError.sourceKind }
+        if raw.variant != nil, os != .android { throw RecipeError.variantNeedsAndroid }
         if os == .iOS {
             guard SimulatorCatalog.version(of: location) != nil else { throw RecipeError.invalidSimulator(location) }
             guard let device = raw.device, !device.isEmpty else { throw RecipeError.missingDevice }
             if raw.sha256 != nil { throw RecipeError.notForSimulator("sha256") }
             return (os, .simulator(runtime: location, device: device))
+        }
+        if os == .android {
+            let variant = raw.variant ?? AndroidDevice.defaultVariant
+            guard AndroidDevice.isAPILevel(location) else { throw RecipeError.invalidAndroid(location) }
+            guard AndroidDevice.isVariant(variant) else { throw RecipeError.invalidVariant(variant) }
+            guard let device = raw.device, !device.isEmpty else { throw RecipeError.missingAndroidDevice }
+            if raw.sha256 != nil { throw RecipeError.notForEmulator("sha256") }
+            return (os, .android(AndroidDevice(apiLevel: location, variant: variant, device: try AndroidDeviceType.named(device).name)))
         }
         if raw.device != nil { throw RecipeError.deviceNeedsSimulator }
         // Only Apple's API resolves a "latest"; there is none for Linux images or Windows ISOs.
@@ -210,6 +225,12 @@ public enum RecipeError: Error, Equatable, CustomStringConvertible {
     case invalidSimulator(String)
     case missingDevice
     case deviceNeedsSimulator
+    /// A key or table an Android emulator's recipe can't have.
+    case notForEmulator(String)
+    case invalidAndroid(String)
+    case invalidVariant(String)
+    case missingAndroidDevice
+    case variantNeedsAndroid
 
     public var description: String {
         switch self {
@@ -217,7 +238,7 @@ public enum RecipeError: Error, Equatable, CustomStringConvertible {
             "no recipe at \(path)" + (path == Recipe.fileName ? " (run hobo init, or pass a recipe path)" : "")
         case .invalidSize(let value): "invalid size \"\(value)\" (expected e.g. \"512MB\" or \"8GB\")"
         case .sourceKind:
-            "[source] needs exactly one of ipsw (a macOS guest), image (a Linux cloud image), iso (a Windows installer) or simulator (an iOS simulator)"
+            "[source] needs exactly one of ipsw (a macOS guest), image (a Linux cloud image), iso (a Windows installer), simulator (an iOS simulator) or android (an Android emulator)"
         case .macOSOnly(let table): "\(table) is for macOS guests only; this recipe's [source] isn't an IPSW"
         case .windowsOnly(let table): "\(table) is for Windows guests only; this recipe's [source] isn't an ISO"
         case .missingSHA256(let source): "source \"\(source)\" needs a sha256 (only ipsw = \"latest\" may omit it)"
@@ -233,7 +254,15 @@ public enum RecipeError: Error, Equatable, CustomStringConvertible {
                 + (key == "[[provision]]" ? " (set up each run instead: hobo start <name> --ephemeral, then hobo app install and hobo exec in it)" : "")
         case .invalidSimulator(let name): "[source] simulator = \"\(name)\": expected an iOS runtime such as \"iOS 27.2\" (hobo images --os ios lists them)"
         case .missingDevice: "[source] simulator needs a device, e.g. device = \"iPhone 17\" (hobo images --os ios lists them)"
-        case .deviceNeedsSimulator: "[source] device goes with simulator, for an iOS simulator"
+        case .deviceNeedsSimulator: "[source] device goes with simulator or android, for an iOS simulator or an Android emulator"
+        case .notForEmulator(let key):
+            "\(key) isn't available for an Android emulator"
+                + (key == "[[provision]]" ? " (prepare it once instead: hobo start, hobo app install and hobo exec, hobo stop; its clones keep what they did)" : "")
+        case .invalidAndroid(let level): "[source] android = \"\(level)\": expected an API level such as \"36\" (hobo images --os android lists them)"
+        case .invalidVariant(let variant):
+            "[source] variant = \"\(variant)\": expected a system image's kind: google_apis, google_apis_playstore or default"
+        case .missingAndroidDevice: "[source] android needs a device, e.g. device = \"\(AndroidDeviceType.all[0].name)\" (hobo images --os android lists them)"
+        case .variantNeedsAndroid: "[source] variant goes with android, for an Android emulator"
         }
     }
 }
@@ -246,6 +275,8 @@ private struct RawRecipe: Decodable {
         var sha256: String?
         var simulator: String?
         var device: String?
+        var android: String?
+        var variant: String?
     }
 
     struct GUITesting: Decodable {

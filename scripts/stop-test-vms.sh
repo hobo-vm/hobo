@@ -47,6 +47,12 @@ for plist in "$home"/launchd/*.plist; do
     pid=$(launchctl print "gui/${uid}/${label}" 2> /dev/null | awk '$1 == "pid" { print $3; exit }')
     launchctl bootout "gui/${uid}/${label}" 2> /dev/null
     [ -z "$pid" ] || echo "stop-test-vms: stopped ${key} (pid ${pid}), a test's VM in ${work}"
+    # An Android emulator whose hobo process was killed outright outlives it, with its adb server:
+    # both have the ID its bundle gives the device in their arguments.
+    for ini in "$work"/vms/*.hobovm/avd/hobo-*.ini; do
+        id=$(basename "$ini" .ini)
+        pkill -9 -f -- "(-avd|--one-device) $id( |\$)" && echo "stop-test-vms: stopped the emulator of ${key}, left in ${work}"
+    done
     rm -f "$plist" "$home/$key.sock" "$home/$key.log" "$home/$key.ui"
     rm -rf "$work"
 done

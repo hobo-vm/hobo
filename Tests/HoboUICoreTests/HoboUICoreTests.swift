@@ -717,6 +717,20 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
         #expect(UIRole.aria(.macOS, role: "AXButton", subrole: "AXCloseButton") == "button")
     }
 
+    /// An Android view says its class, and whose it is doesn't matter; what it adds (that it scrolls,
+    /// or is a heading) counts only where the class says nothing better.
+    @Test func androidsClassesMapByTheirLastName() {
+        #expect(UIRole.aria(.android, role: "android.widget.Button") == "button")
+        #expect(UIRole.aria(.android, role: "com.google.android.material.button.MaterialButton") == "button")
+        #expect(UIRole.aria(.android, role: "android.widget.EditText", subrole: "password") == "textbox")
+        #expect(UIRole.aria(.android, role: "android.view.View", subrole: "heading") == "heading")
+        #expect(UIRole.aria(.android, role: "android.widget.TextView", subrole: "heading") == "heading")
+        #expect(UIRole.aria(.android, role: "android.widget.FrameLayout", subrole: "scrollable") == "scrollarea")
+        #expect(UIRole.aria(.android, role: "androidx.recyclerview.widget.RecyclerView", subrole: "scrollable") == "list")
+        #expect(UIRole.aria(.android, role: "androidx.constraintlayout.widget.ConstraintLayout") == "group")
+        #expect(UIRole.aria(.android, role: "com.example.MapView") == "mapview")
+    }
+
     @Test func anUnmappedRoleShowsAsItself() {
         #expect(UIRole.aria(.macOS, role: "AXDateField") == "datefield")
         #expect(UIRole.aria(.linux, role: "desktop frame") == "desktopframe")
@@ -1344,10 +1358,10 @@ final class PhoneGuest: UITransport {
         let linux = FakeGuest()
         let driver = try driver(linux)
         for (arguments, message) in [
-            (["rotate", "landscape-left"], "rotate is for iOS simulators"),
-            (["keyboard", "show"], "keyboard is for iOS simulators"),
-            (["button", "home"], "button is for iOS simulators"),
-            (["click", "10,10", "--hold", "1"], "click --hold is for iOS simulators"),
+            (["rotate", "landscape-left"], "rotate is for iOS simulators and Android emulators"),
+            (["keyboard", "show"], "keyboard is for iOS simulators and Android emulators"),
+            (["button", "home"], "button is for iOS simulators and Android emulators"),
+            (["click", "10,10", "--hold", "1"], "click --hold is for iOS simulators and Android emulators"),
         ] {
             #expect { try driver.run(try HoboUI.parseAsRoot(arguments)) } throws: { String(describing: $0) == message }
         }
@@ -1371,6 +1385,106 @@ final class PhoneGuest: UITransport {
         }
         let pressed = try #require(try HoboUI.parseAsRoot(["button", "home", "--count", "2"]) as? HoboUI.Button)
         #expect(pressed.button == .home && pressed.count == 2 && pressed.hold == nil)
+    }
+}
+
+/// An Android emulator's helper as the driver sees it, whose keyboard has keys for ASCII alone.
+final class AndroidGuest: UITransport, UIDeviceControls {
+    var calls: [[String: Any]] = []
+    var turned: [HoboUI.Orientation] = []
+    var keyboard: [Bool] = []
+    let tree: [String: Any] = [
+        "id": 1, "role": "application", "label": "Settings", "frame": [0, 0, 1080, 2424], "children": [
+            ["id": 2, "role": "window", "label": "Settings", "frame": [0, 0, 1080, 2424], "children": [
+                ["id": 3, "role": "android.widget.EditText", "label": "Search", "identifier": "search", "frame": [40, 200, 1000, 100], "children": []],
+            ]],
+        ],
+    ]
+
+    func send(_ line: Data) throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: line) as! [String: Any]
+        calls.append(request)
+        let window = (tree["children"] as! [[String: Any]])[0]
+        let field = (window["children"] as! [[String: Any]])[0]
+        let ok: Any = switch request["op"] as! String {
+        case "hello": ["platform": "android", "scale": 1.0, "screen": [0, 0, 1080, 2424]]
+        case "apps": ["apps": [["name": "Settings", "id": "com.android.settings", "pid": 7]], "focused": 7]
+        case "tree": tree
+        case "node", "at": field
+        case "can_type": (request["text"] as! String).allSatisfy(\.isASCII)
+        default: NSNull()
+        }
+        return try JSONSerialization.data(withJSONObject: ["ok": ok])
+    }
+
+    func rotate(to orientation: HoboUI.Orientation) { turned.append(orientation) }
+    func showKeyboard(_ shown: Bool) { keyboard.append(shown) }
+    func calls(_ op: String) -> [[String: Any]] { calls.filter { $0["op"] as? String == op } }
+}
+
+@Suite struct AndroidTouchTests {
+    @discardableResult
+    func run(_ arguments: [String], _ guest: AndroidGuest = AndroidGuest()) throws -> String {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "hobo-ui-tests-\(UUID().uuidString)")
+        let driver = UIDriver(backend: try RemoteBackend(transport: guest, device: guest), store: RefStore(directory: directory))
+        return try driver.run(try HoboUI.parseAsRoot(arguments)).text
+    }
+
+    func failure(_ arguments: [String]) -> String {
+        do {
+            return "succeeded: " + (try run(arguments))
+        } catch {
+            return String(describing: error)
+        }
+    }
+
+    @Test func itIsTouchedTurnedAndPressed() throws {
+        let guest = AndroidGuest()
+        #expect(try run(["click", "300,600"], guest) == "tapped 300,600")
+        #expect(try run(["click", "300,600", "--hold", "1.5"], guest) == "long-pressed 300,600 for 1.5 s")
+        #expect(guest.calls("touch").first?["seconds"] as? Double == 1.5)
+        #expect(try run(["rotate", "landscape-left"], guest) == "turned to landscape-left" && guest.turned == [.landscapeLeft])
+        try run(["keyboard", "hide"], guest)
+        #expect(guest.keyboard == [false])
+        #expect(try run(["button", "back", "--count", "2"], guest) == "pressed back twice")
+        let press = try #require(guest.calls("button").first)
+        #expect(press["button"] as? String == "back" && press["count"] as? Int == 2)
+    }
+
+    /// Text goes as keys where every character has one, and whole through the clipboard if not.
+    @Test func whatHasNoKeysIsPasted() throws {
+        let keys = AndroidGuest()
+        try run(["type", "wifi"], keys)
+        #expect(keys.calls("paste").isEmpty && !keys.calls("type").isEmpty)
+        // Each character is asked about once.
+        #expect(keys.calls("can_type").count == 3)
+        let pasted = AndroidGuest()
+        #expect(try run(["type", "a 東京"], pasted).contains("by pasting it"))
+        #expect(pasted.calls("paste").first?["text"] as? String == "a 東京" && pasted.calls("type").isEmpty)
+    }
+
+    /// Select All is Ctrl-A on Android, where a simulator's is Cmd-A.
+    @Test func typeReplaceSelectsAllWithControl() throws {
+        let guest = AndroidGuest()
+        try run(["type", "--replace", "x"], guest)
+        #expect(guest.calls("key").first?["mods"] as? [String] == [Modifier.control.rawValue])
+    }
+
+    @Test func errorsNameAnEmulatorAndNotASimulator() {
+        #expect(failure(["hover", "10,10"]) == "hover isn't available on an Android emulator: a touch screen has no pointer")
+        #expect(failure(["menu", "File"]).hasPrefix("menu isn't available on an Android emulator"))
+        #expect(failure(["choose", "/tmp/a"]).hasPrefix("choose isn't available on an Android emulator"))
+        #expect(failure(["snapshot", "--app", "Clock"]).contains("can be driven on an Android emulator; hobo app launch brings it forward"))
+    }
+
+    @Test func aSimulatorHasNoBackButton() throws {
+        let backend = try RemoteBackend(transport: PhoneGuest())
+        let driver = UIDriver(backend: backend, store: RefStore(directory: URL(filePath: "/tmp/unused")))
+        for button in ["back", "recents"] {
+            #expect { try driver.run(try HoboUI.parseAsRoot(["button", button])) } throws: {
+                String(describing: $0) == "button \(button) is for Android emulators: an iOS device has no such button"
+            }
+        }
     }
 }
 

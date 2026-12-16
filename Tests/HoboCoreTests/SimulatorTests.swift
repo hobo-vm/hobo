@@ -90,10 +90,10 @@ let runtimesJSON = Data("""
             "simulator = \"watchOS 13.2\"\ndevice = \"Apple Watch\"\n",
             "[source] simulator = \"watchOS 13.2\": expected an iOS runtime such as \"iOS 27.2\" (hobo images --os ios lists them)"
         ),
-        ("ipsw = \"latest\"\ndevice = \"iPhone 17\"\n", "[source] device goes with simulator, for an iOS simulator"),
+        ("ipsw = \"latest\"\ndevice = \"iPhone 17\"\n", "[source] device goes with simulator or android, for an iOS simulator or an Android emulator"),
         (
             "ipsw = \"latest\"\nsimulator = \"iOS 27.2\"\ndevice = \"iPhone 17\"\n",
-            "[source] needs exactly one of ipsw (a macOS guest), image (a Linux cloud image), iso (a Windows installer) or simulator (an iOS simulator)"
+            "[source] needs exactly one of ipsw (a macOS guest), image (a Linux cloud image), iso (a Windows installer), simulator (an iOS simulator) or android (an Android emulator)"
         ),
     ])
     func aBadSimulatorSourceIsRefused(source: String, message: String) {
@@ -291,17 +291,17 @@ let runtimesJSON = Data("""
 
 @Suite struct SimulatorAppTests {
     @Test(arguments: ["com.example.MyApp", "app.hobo-probe.x1"])
-    func acceptsABundleID(id: String) throws { try SimulatorApp.validate(bundleID: id) }
+    func acceptsABundleID(id: String) throws { try GuestApp.validate(bundleID: id, for: .iOS) }
 
     @Test(arguments: ["", "../escape", "com example", ".hidden", "com/example"])
     func refusesWhatIsntABundleID(id: String) {
-        #expect { try SimulatorApp.validate(bundleID: id) } throws: { $0 as? SimulatorAppError == .invalidBundleID(id) }
+        #expect { try GuestApp.validate(bundleID: id, for: .iOS) } throws: { $0 as? GuestAppError == .invalidBundleID(id) }
     }
 
     @Test func parsesEnvironmentAssignments() throws {
-        #expect(try SimulatorApp.environment(parsing: ["A=1", "URL=http://127.0.0.1:8080/?a=b", "EMPTY="]) == ["A": "1", "URL": "http://127.0.0.1:8080/?a=b", "EMPTY": ""])
+        #expect(try GuestApp.environment(parsing: ["A=1", "URL=http://127.0.0.1:8080/?a=b", "EMPTY="]) == ["A": "1", "URL": "http://127.0.0.1:8080/?a=b", "EMPTY": ""])
         for bad in ["NOVALUE", "=value"] {
-            #expect { try SimulatorApp.environment(parsing: [bad]) } throws: { "\($0)" == "--env takes KEY=value, not \"\(bad)\"" }
+            #expect { try GuestApp.environment(parsing: [bad]) } throws: { "\($0)" == "--env takes KEY=value, not \"\(bad)\"" }
         }
     }
 
@@ -311,15 +311,15 @@ let runtimesJSON = Data("""
         try FileManager.default.createDirectory(at: work.appending(path: "Build/My.app"), withIntermediateDirectories: true)
         try Data().write(to: work.appending(path: "Build/My.app/Info.plist"))
         try FileManager.default.createDirectory(at: work.appending(path: "Empty.app"), withIntermediateDirectories: true)
-        #expect(try SimulatorApp.install("Build/My.app", currentDirectory: work) == .install(path: work.appending(path: "Build/My.app").path))
+        #expect(try GuestApp.install("Build/My.app", for: .iOS, currentDirectory: work) == .install(path: work.appending(path: "Build/My.app").path))
         for bad in ["Empty.app", "Build", "Missing.app"] {
-            #expect { try SimulatorApp.install(bad, currentDirectory: work) } throws: { $0 as? SimulatorAppError == .notAnApp(bad) }
+            #expect { try GuestApp.install(bad, for: .iOS, currentDirectory: work) } throws: { $0 as? GuestAppError == .notAnApp(bad) }
         }
     }
 
     @Test func aLaunchsOutputIsInTheDevicesOwnFilesystem() {
         let device = SimulatorDevice(udid: "UDID", set: "0000abcd", device: "iPhone 17", deviceType: "t", runtime: "r")
-        let output = SimulatorApp.Output(bundleID: "com.example.App", device: device, deviceSet: URL(filePath: "/vms/a.hobovm/devices"))
+        let output = GuestApp.Output(bundleID: "com.example.App", device: device, deviceSet: URL(filePath: "/vms/a.hobovm/devices"))
         #expect(output.stdoutInDevice == "/tmp/hobo-app/com.example.App.stdout")
         #expect(output.stderr.path == "/vms/a.hobovm/devices/UDID/data/tmp/hobo-app/com.example.App.stderr")
     }
@@ -336,19 +336,19 @@ let runtimesJSON = Data("""
     )
 
     @Test func aVMOnlyCommandRefusesASimulatorWithOneError() throws {
-        try vm.requireVM(for: .suspend, name: "dev")
-        #expect { try simulator.requireVM(for: .snapshots, name: "iphone") } throws: {
+        try vm.require(.suspend, name: "dev")
+        #expect { try simulator.require(.snapshots, name: "iphone") } throws: {
             "\($0)" == "hobo snapshot isn't available for an iOS simulator, which iphone is"
         }
-        #expect { try simulator.requireVM(for: .ip, name: "iphone") } throws: {
+        #expect { try simulator.require(.ip, name: "iphone") } throws: {
             "\($0)" == "hobo ip isn't available for an iOS simulator, which iphone is (it shares this Mac's network, so it reaches a server on 127.0.0.1 as it is)"
         }
     }
 
     @Test func aSimulatorOnlyCommandRefusesAVM() throws {
-        #expect(try simulator.requireSimulator(for: "hobo app", name: "iphone").udid == "U")
-        #expect { try vm.requireSimulator(for: "hobo app", name: "dev") } throws: {
-            "\($0)" == "hobo app is for iOS simulators, and dev is a linux VM (hobo cp and hobo exec install and run apps there)"
+        try simulator.require(.apps, name: "iphone")
+        #expect { try vm.require(.apps, name: "dev") } throws: {
+            "\($0)" == "hobo app is for iOS simulators and Android emulators, and dev is a linux VM (hobo cp and hobo exec install and run apps there)"
         }
     }
 
@@ -416,7 +416,7 @@ let runtimesJSON = Data("""
         #expect(set.wholeMatch(of: /[0-9a-f]{8}/) != nil)
         #expect(vm.simulatorSet?.path == store.directory.appending(path: ".simulators/\(set)").path)
         #expect(store.list().map(\.name) == ["iphone"])
-        #expect(throws: GuestKindError.notForSimulator(.suspend, name: "iphone")) { try vm.requireVM(for: .suspend) }
+        #expect(throws: GuestKindError.unavailable(.suspend, name: "iphone", os: .iOS)) { try vm.require(.suspend) }
     }
 
     @Test func eachDeviceSetGetsItsOwnDirectory() throws {

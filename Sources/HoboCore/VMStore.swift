@@ -224,17 +224,20 @@ public struct VMStore: Sendable {
     }
 
     /// Deletes a bundle, and a simulator's device set with it (`removeSimulatorSet`). A bundle with
-    /// no config yet (an abandoned build) names no set, so the sweep finds the one it made.
+    /// no config yet (an abandoned build) names no set, so the sweep finds the one it made. An
+    /// Android emulator still running from it, its process having been killed, is ended first.
     private func removeBundle(_ bundle: URL) throws {
+        AndroidAVD(in: bundle)?.end(gently: false)
         let set = (try? VMConfig.load(from: bundle.appending(path: Self.configFile)))?.simulator?.set
         if let set { removeSimulatorSet(set) }
         try FileManager.default.removeItem(at: bundle)
         sweepSimulatorSets()
     }
 
-    /// Shuts down a stopped simulator's device that is still booted, as one is after its process
-    /// was killed, with nothing left to shut it down. Does nothing for a VM.
+    /// Shuts down a stopped simulator's device or Android emulator that is still booted, as one is
+    /// after its process was killed, with nothing left to shut it down. Does nothing for a VM.
     public func shutDownOrphanedDevice(of vm: VM) {
+        AndroidAVD(in: vm.bundle)?.end(gently: true)
         if let set = vm.simulatorSet { simctl.retire(deviceSet: set, keepingLogs: true) }
     }
 
@@ -292,7 +295,9 @@ public struct VMStore: Sendable {
         try checkStopped(
             vm, allowSuspended: true, runningAlternative: "hobo suspend \(vm.name) keeps what it is doing through a rename"
         )
-        // A simulator's device set stays where it is: only the bundle moves.
+        // An emulator with no process of hobo's left would go on writing to files that have moved. A
+        // simulator's device set stays where it is, so one still booted can be left alone.
+        AndroidAVD(in: vm.bundle)?.end(gently: true)
         try FileManager.default.moveItem(at: vm.bundle, to: bundle(for: new))
         forgetJob(of: vm.name)
     }
@@ -303,7 +308,8 @@ public struct VMStore: Sendable {
     /// own machine identifier, changing the clone's config where that is recorded; it is HoboVM's,
     /// which knows each guest OS's files. A simulator's `copy` copies nothing: it makes a new device
     /// of the source's type and runtime, recording its UDID and set, so its source may be running
-    /// (decision 28). The new bundle is marked as being built until it is complete, and deleted if
+    /// (decision 28). An Android emulator's copies its device's files, as a VM's does its disk
+    /// (decision 29). The new bundle is marked as being built until it is complete, and deleted if
     /// anything fails. `source` is found in `sourceStore`, this store by default: the integration
     /// tests clone a kept VM from the real store into their own.
     public func clone(
@@ -329,13 +335,15 @@ public struct VMStore: Sendable {
         let recipe = try Data(contentsOf: vm.bundle.appending(path: Self.recipeFile))
         let bundle = try beginCreate(destination)
         do {
+            // Its disks would change while they were copied, with no process of hobo's to say it runs.
+            if config.os == .android { (sourceStore ?? self).shutDownOrphanedDevice(of: vm) }
             if config.os != .iOS, !Self.sameVolume(vm.bundle, directory) {
                 log("warning: \(vm.name)'s bundle is on another volume, so cloning it is a full copy of its disk")
             }
             var cloned = config
             try copy(vm.bundle, bundle, &cloned)
-            // A simulator has no network card of its own.
-            if cloned.os != .iOS { cloned.macAddress = macAddress }
+            // A simulator has no network card of its own, and an emulator's is the emulator's affair.
+            if cloned.os.isVM { cloned.macAddress = macAddress }
             cloned.created = .now
             cloned.ephemeral = ephemeral
             try finishCreate(destination, config: cloned, recipe: recipe)

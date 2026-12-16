@@ -79,7 +79,7 @@ public protocol UIBackend {
     func type(_ text: String) throws
     func pause(_ seconds: Double)
 
-    // For a touch screen (an iOS simulator's): `UIDriver` calls these only there, and the other
+    // For a touch screen (an iOS simulator's or an Android emulator's): `UIDriver` calls these only there, and the other
     // backends take the defaults below.
 
     /// A touch at `point` held for `seconds`: a long press.
@@ -97,10 +97,10 @@ public protocol UIBackend {
 
 extension UIBackend {
     public func touch(at point: CGPoint, hold seconds: Double) throws { try click(at: point, right: false, count: 1, modifiers: []) }
-    public func rotate(to orientation: HoboUI.Orientation) throws { throw UIError.failed("only an iOS simulator turns") }
-    public func showKeyboard(_ shown: Bool) throws { throw UIError.failed("only an iOS simulator has an on-screen keyboard") }
+    public func rotate(to orientation: HoboUI.Orientation) throws { throw UIError.failed("only an iOS simulator or an Android emulator turns") }
+    public func showKeyboard(_ shown: Bool) throws { throw UIError.failed("only an iOS simulator or an Android emulator has an on-screen keyboard") }
     public func press(_ button: HoboUI.Button.Which, hold seconds: Double, count: Int) throws {
-        throw UIError.failed("only an iOS simulator has buttons hobo ui presses")
+        throw UIError.failed("only an iOS simulator or an Android emulator has buttons hobo ui presses")
     }
     public func canType(_ character: Character) -> Bool { true }
     public func paste(_ text: String) throws { throw UIError.failed("type sends any text as key events here") }

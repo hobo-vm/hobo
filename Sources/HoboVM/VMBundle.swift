@@ -104,11 +104,12 @@ func clockAgreesCommand(_ date: Date) -> String {
     return "d=\(difference); [ \"$d\" -ge -2 ] && [ \"$d\" -le 2 ]"
 }
 
-/// The bundle a VM's `config.json` says it has. An iOS simulator has none: it isn't a VM of the
-/// Virtualization framework's, and what would ask for its bundle refuses it first.
+/// The bundle a VM's `config.json` says it has. An iOS simulator and an Android emulator have
+/// none: they aren't VMs of the Virtualization framework's, and what would ask for their bundle
+/// refuses them first.
 public func vmBundle(at directory: URL, config: VMConfig) throws -> any VMBundle {
     switch config.os {
-    case .iOS: throw GuestKindError.notForSimulator(.hardware, name: directory.deletingPathExtension().lastPathComponent)
+    case .iOS, .android: throw GuestKindError.unavailable(.diskSize, name: directory.deletingPathExtension().lastPathComponent, os: config.os)
     case .macOS: MacVMBundle(directory: directory)
     case .linux: LinuxVMBundle(directory: directory)
     case .windows: WindowsVMBundle(directory: directory, resizableDisplay: config.resizableDisplay)

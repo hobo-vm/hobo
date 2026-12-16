@@ -20,7 +20,7 @@ public struct GuestChannel: Sendable {
     /// about to use the guest, so this renews its idle timeout; SSH itself never reaches the socket.
     public func address(_ name: String) throws -> GuestAddress {
         let (vm, job) = try runningJob(name)
-        try vm.requireVM(for: .ip)
+        try vm.require(.ip)
         let status = try ControlClient.renew(at: job.socket)
         guard let ip = status.ipAddress else { throw GuestChannelError.noIPAddress(vm.name, status.detail) }
         return GuestAddress(name: vm.name, ipAddress: ip)
@@ -33,7 +33,7 @@ public struct GuestChannel: Sendable {
         _ name: String, command: [String], gui: Bool = false, timeout: WholeDuration? = nil,
         onOutput: (GuestStream, Data) throws -> Void
     ) throws -> Int32 {
-        if gui { try store.find(name).requireVM(for: .guiExec) }
+        if gui { try store.find(name).require(.guiExec) }
         let request = ControlRequest.exec(command: command, gui: gui)
         guard let timeout else { return try stream(request, name: name, onOutput: onOutput) }
         do {
@@ -76,7 +76,7 @@ public struct GuestChannel: Sendable {
     }
 
     /// Captures the guest's screen from inside its desktop session (decision 17), or a simulator's
-    /// from the host, by its process.
+    /// or an emulator's from the host, by its process.
     public func screenshot(_ name: String) throws -> GuestScreenshot {
         // Says that a VM is being built or stopped, before its config.json is read.
         let (vm, _) = try runningJob(name)
@@ -122,33 +122,44 @@ public struct GuestChannel: Sendable {
 
     /// Copies and returns its exit status; the copy's messages arrive as output.
     public func copy(_ name: String, _ copy: GuestCopy, onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
-        try store.find(name).requireVM(for: .copy)
+        try store.find(name).require(.copy)
         return try stream(.copy(copy), name: name, onOutput: onOutput)
     }
 
     /// Removes guest paths and returns the exit status; what couldn't be removed arrives as output.
     public func remove(_ name: String, _ remove: GuestRemove, onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
-        try store.find(name).requireVM(for: .remove)
+        try store.find(name).require(.remove)
         return try stream(.remove(remove), name: name, onOutput: onOutput)
     }
 
     /// Runs the `[[provision]]` steps of the recipe at `recipeFile` in the guest; progress and the
     /// steps' output arrive as output.
     public func provision(_ name: String, recipeFile: URL, onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
-        try store.find(name).requireVM(for: .provision)
+        try store.find(name).require(.provision)
         return try stream(.provision(recipeFile: recipeFile.path), name: name, onOutput: onOutput)
     }
 
+    /// What `name` runs, for a `hobo app` command to check its app and the app's ID by; throws
+    /// for a guest that has no `hobo app`.
+    public func appOS(_ name: String) throws -> VMConfig.OS {
+        let vm = try store.find(name)
+        try vm.require(.apps)
+        // One with no readable config can't be running, which the command then says.
+        return vm.config?.os ?? .iOS
+    }
+
     /// `hobo app install`, `terminate`, `uninstall`, and `launch --wait`: does `app` in the running
-    /// simulator `name` and returns its exit status, 0 unless `simctl` failed. `simctl`'s messages,
-    /// and with `launch --wait` what the app prints, arrive as output.
-    public func app(_ name: String, _ app: SimulatorApp, onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
-        _ = try store.find(name).config?.requireSimulator(for: "hobo app", name: name)
+    /// simulator or emulator `name` and returns its exit status, 0 unless it failed. `simctl`'s or
+    /// `adb`'s messages, and with `launch --wait` what the app prints or logs, arrive as output.
+    public func app(_ name: String, _ app: GuestApp, onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
+        let vm = try store.find(name)
+        try vm.require(.apps)
+        if case .launch(_, _, let environment, _) = app, !environment.isEmpty { try vm.require(.appEnvironment) }
         return try stream(.app(app), name: name, onOutput: onOutput)
     }
 
     /// `hobo app launch` without `--wait`: launches the app and returns its process and where its
-    /// output goes. What `simctl` says of a launch that failed arrives as output, and this throws.
+    /// output goes. What the tool says of a launch that failed arrives as output, and this throws.
     public func launch(
         _ name: String, bundleID: String, arguments: [String] = [], environment: [String: String] = [:],
         onOutput: (GuestStream, Data) throws -> Void
@@ -217,7 +228,7 @@ public enum GuestChannelError: Error, Equatable, CustomStringConvertible {
     case uiNeedsNewerGuest(String, String)
     /// `exec --timeout` ended the command.
     case timedOut(String, WholeDuration)
-    /// A `hobo app` step failed in the simulator; `simctl`'s own message went to stderr.
+    /// A `hobo app` step failed in the simulator or emulator; its tool's own message went to stderr.
     case appFailed(String, String, Int32)
 
     public var description: String {

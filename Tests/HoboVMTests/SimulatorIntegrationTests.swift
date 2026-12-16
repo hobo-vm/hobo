@@ -273,7 +273,8 @@ struct SimulatorIntegrationTests {
         let launched = try session.run(["app", "launch", "sim", "app.hobo.probe", "--env", "GREETING=hi there", "--json", "--", "--stay", "x y"])
         let launch = try JSONDecoder().decode(AppLaunch.self, from: launched.data)
         #expect(launch.bundleID == "app.hobo.probe" && launch.pid > 0)
-        #expect(launch.stdout.hasPrefix(deviceSet.appending(path: "\(device.udid)/data/").path))
+        let stdout = try #require(launch.stdout), stderr = try #require(launch.stderr)
+        #expect(stdout.hasPrefix(deviceSet.appending(path: "\(device.udid)/data/").path))
         func eventually(_ what: String, _ condition: () throws -> Bool) throws {
             let deadline = ContinuousClock.now + .seconds(30)
             while try !condition() {
@@ -282,8 +283,8 @@ struct SimulatorIntegrationTests {
             }
         }
         try eventually("the app's output reaches its files") {
-            (try? String(contentsOfFile: launch.stdout, encoding: .utf8)) == "probe: GREETING=hi there args=[\"--stay\", \"x y\"]\n"
-                && (try? String(contentsOfFile: launch.stderr, encoding: .utf8)) == "probe on stderr\n"
+            (try? String(contentsOfFile: stdout, encoding: .utf8)) == "probe: GREETING=hi there args=[\"--stay\", \"x y\"]\n"
+                && (try? String(contentsOfFile: stderr, encoding: .utf8)) == "probe on stderr\n"
         }
         #expect(kill(launch.pid, 0) == 0, "--stay keeps it running")
         #expect(try session.run(["app", "terminate", "sim", "app.hobo.probe"]).status == 0)

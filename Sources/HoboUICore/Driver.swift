@@ -19,17 +19,22 @@ public struct UIDriver<Backend: UIBackend> {
 
     var scale: PixelScale { backend.scale }
 
-    /// Whether the guest is an iOS simulator: a touch screen, with no pointer and no menu bar.
-    var touchScreen: Bool { backend.platform == .iOS }
+    /// Whether the guest is an iOS simulator or an Android emulator: a touch screen, with no pointer
+    /// and no menu bar.
+    var touchScreen: Bool { backend.platform.touchScreenName != nil }
 
     /// Fails for what a touch screen has no counterpart for.
     func refuseOnTouchScreen(_ what: String, _ why: String) throws {
-        if touchScreen { throw UIError.failed("\(what) isn't available on an iOS simulator: \(why)") }
+        if touchScreen { throw unavailable(what, why) }
+    }
+
+    private func unavailable(_ what: String, _ why: String) -> UIError {
+        .failed("\(what) isn't available on \(backend.platform.touchScreenName ?? "this guest"): \(why)")
     }
 
     /// Fails for what only a touch screen has.
     func requireTouchScreen(_ what: String) throws {
-        if !touchScreen { throw UIError.failed("\(what) is for iOS simulators") }
+        if !touchScreen { throw UIError.failed("\(what) is for iOS simulators and Android emulators") }
     }
 
     public func run(_ command: any ParsableCommand) throws -> Outcome {
@@ -65,9 +70,10 @@ public struct UIDriver<Backend: UIBackend> {
         let running: RunningApp
         do {
             running = try RunningApp.find(spec, in: backend.apps(), frontmost: backend.frontmostApp())
-        } catch UIError.noApp(let spec) where touchScreen {
+        } catch UIError.noApp(let spec) {
+            guard let device = backend.platform.touchScreenName else { throw UIError.noApp(spec) }
             // An app behind the one in front draws nothing, so accessibility has nothing of it.
-            throw UIError.failed("\(spec) isn't the app in front, and only that one can be driven on an iOS simulator; hobo app launch brings it forward")
+            throw UIError.failed("\(spec) isn't the app in front, and only that one can be driven on \(device); hobo app launch brings it forward")
         }
         return App(running: running, root: try backend.root(of: running))
     }
@@ -578,6 +584,9 @@ public struct UIDriver<Backend: UIBackend> {
 
     func button(_ c: HoboUI.Button) throws -> Outcome {
         try requireTouchScreen("button")
+        if backend.platform == .iOS, c.button.isAndroidOnly {
+            throw UIError.failed("button \(c.button.rawValue) is for Android emulators: an iOS device has no such button")
+        }
         try backend.press(c.button, hold: c.hold ?? 0.05, count: c.count)
         let name = c.button.rawValue
         if let hold = c.hold { return Outcome(text: "held \(name) for \(hold.formatted()) s") }
@@ -592,7 +601,7 @@ public struct UIDriver<Backend: UIBackend> {
     // MARK: menu
 
     func menu(_ c: HoboUI.Menu) throws -> Outcome {
-        try refuseOnTouchScreen("menu", "iOS apps have no menu bar; a menu a button opens is clicked into like the rest of the app")
+        try refuseOnTouchScreen("menu", "its apps have no menu bar; a menu a button opens is clicked into like the rest of the app")
         let app = try app(c.target.app)
         guard let bar = backend.menuBar(of: app.root) else {
             if backend.platform == .macOS { throw UIError.failed("\(app.identity.name) has no menu bar") }
@@ -664,7 +673,7 @@ public struct UIDriver<Backend: UIBackend> {
         switch backend.platform {
         case .macOS: try chooseInPanel(c)
         case .linux, .windows: try chooseInDialog(c)
-        case .iOS: throw UIError.failed("choose isn't available on an iOS simulator: an iOS file picker is an app's own view, clicked into like the rest of it")
+        case .iOS, .android: throw unavailable("choose", "its file picker is a view like any other, clicked into like the rest of it")
         }
     }
 
@@ -879,7 +888,8 @@ public struct UIDriver<Backend: UIBackend> {
             }
             return Found(present: false)
         }
-        // An iOS app has no windows in its tree: in front and showing something, it's ready.
+        // An iOS app has no windows in its tree, and an Android app in front always has one: in front
+        // and showing something, it's ready.
         if touchScreen { return Found(present: !app.root.children().isEmpty) }
         let windows = app.root.children().filter { UIRole.windows.contains($0.attributes().role) }
         return Found(present: !windows.isEmpty)

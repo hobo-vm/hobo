@@ -7,7 +7,7 @@ BIN := $(STAGE)/bin/hobo
 PREFIX ?= /usr/local
 
 .DEFAULT_GOAL := help
-.PHONY: help build sign install release release-test test integration-test test-vms readme readme-check windows-ui windows-ui-check site site-preview site-deploy site-test clean
+.PHONY: help build sign install release release-test test integration-test test-vms readme readme-check windows-ui windows-ui-check android-ui android-ui-check site site-preview site-deploy site-test clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -43,7 +43,7 @@ release: ## Cut a release: tests, tarball, tag, GitHub release and Homebrew tap 
 release-test: sign ## Package .build/dist (tarball, formula) and brew install the formula from the local tarball
 	scripts/package.sh --test
 
-test: readme-check windows-ui-check site-test ## README and Windows backend checks, the docs site's checks, the release scripts' tests, then unit tests
+test: readme-check windows-ui-check android-ui-check site-test ## README and hobo ui backend checks, the docs site's checks, the release scripts' tests, then unit tests
 	Tests/release/changelog-test.sh
 	Tests/release/stop-test-vms-test.sh
 	Tests/release/release-test.sh
@@ -63,6 +63,13 @@ windows-ui: ## Rebuild hobo ui's Windows backend in a Windows build VM
 
 windows-ui-check: ## Fail if hobo ui's Windows backend is out of date with UIWindows/
 	scripts/windows-ui.sh check
+
+# hobo ui's Android helper is built with a JDK and the Android SDK and committed (scripts/android-ui.sh).
+android-ui: ## Rebuild hobo ui's Android helper, which needs a JDK and the Android SDK
+	scripts/android-ui.sh build
+
+android-ui-check: ## Fail if hobo ui's Android helper is out of date with UIAndroid/
+	scripts/android-ui.sh check
 
 site: ## Build the hobo.gsquared.app docs site from docs/ into site/dist
 	scripts/site.sh build
@@ -89,9 +96,11 @@ HOBO_WINDOWS_VM ?= windows11
 KEPT_VMS = HOBO_MACOS_VM=$(HOBO_MACOS_VM) HOBO_LINUX_VM=$(HOBO_LINUX_VM) HOBO_WINDOWS_VM=$(HOBO_WINDOWS_VM)
 # The iOS simulator test makes its own simulator, from a runtime Xcode has. Set it empty to leave it out.
 HOBO_IOS_SIMULATOR ?= 1
+# The Android emulator test makes its own too, from a system image the Android SDK here has.
+HOBO_ANDROID_EMULATOR ?= 1
 integration-test: sign ## Tests that drive the signed binary
 	@mkdir -p $(dir $(INTEGRATION_LOCK))
-	$(KEPT_VMS) HOBO_IOS_SIMULATOR=$(HOBO_IOS_SIMULATOR) HOBO_INTEGRATION=1 HOBO_BIN=$(abspath $(BIN)) lockf $(INTEGRATION_LOCK) scripts/integration-test.sh
+	$(KEPT_VMS) HOBO_IOS_SIMULATOR=$(HOBO_IOS_SIMULATOR) HOBO_ANDROID_EMULATOR=$(HOBO_ANDROID_EMULATOR) HOBO_INTEGRATION=1 HOBO_BIN=$(abspath $(BIN)) lockf $(INTEGRATION_LOCK) scripts/integration-test.sh
 
 test-vms: sign ## Build the kept VMs the guest tests clone, any that are missing (Windows needs HOBO_WINDOWS_ISO)
 	$(KEPT_VMS) HOBO_BIN=$(abspath $(BIN)) scripts/test-vms.sh

@@ -13,6 +13,8 @@ import Virtualization
 /// - Windows: ISO → install media, with hobo-agent → a boot that installs from it → a boot that
 ///   runs Windows' own setup and the guest conventions → recipe steps, through the agent →
 ///   cleanup → clean shutdown.
+/// - iOS: a new simulator device, booted once.
+/// - Android: a new emulator on a system image the Android SDK has, booted once.
 @MainActor
 public struct VMCreator {
     public struct Options: Sendable {
@@ -71,6 +73,8 @@ public struct VMCreator {
             try store.finishCreate(options.name, config: config, recipe: recipeData)
             return config
         } catch {
+            // What an interrupt ended isn't a failure of its own to report.
+            await interrupts.exitIfBegun()
             do {
                 try store.abandonCreate(options.name)
                 log("Deleted \(bundle.path)")
@@ -87,7 +91,33 @@ public struct VMCreator {
         case .linux: try await buildLinux(recipe, recipeSHA256: recipeSHA256, in: directory)
         case .windows: try await buildWindows(recipe, recipeSHA256: recipeSHA256, in: directory)
         case .iOS: try await buildSimulator(recipe, recipeSHA256: recipeSHA256, in: directory)
+        case .android: try await buildEmulator(recipe, recipeSHA256: recipeSHA256, in: directory)
         }
+    }
+
+    /// An Android emulator's system is an image the SDK has, so there is nothing to install either.
+    /// It is booted once, which makes its disks and sets Android up on them, so that every start
+    /// and every clone after it is quicker.
+    private func buildEmulator(_ recipe: Recipe, recipeSHA256: String, in directory: URL) async throws -> VMConfig {
+        guard case .android(let android) = recipe.source else { preconditionFailure("an Android recipe's source is an Android device") }
+        let image = try AndroidSDK.find().requirePackages(for: android)
+        log("Making a \(android.device) emulator on Android \(image.versionAndLevel), \(android.variant)")
+        _ = try AndroidAVD.make(in: directory)
+        let config = VMConfig(
+            os: .android, cpus: recipe.cpus, memory: recipe.memory.bytes, disk: recipe.disk.bytes, macAddress: "",
+            // Nothing is downloaded or hashed: the image is the SDK's.
+            guestOSVersion: image.versionAndLevel, created: .now, recipeSHA256: recipeSHA256, sourceSHA256: "", android: android
+        )
+        let emulator = try AndroidEmulator(bundle: directory, config: config, name: options.name)
+        log("Booting it for the first time")
+        do {
+            try await emulator.boot()
+        } catch {
+            try? await emulator.shutDown(force: true)
+            throw error
+        }
+        try await emulator.shutDown(force: false)
+        return config
     }
 
     /// An iOS simulator has nothing to install: `simctl` makes its device from a runtime Xcode has.
@@ -290,6 +320,8 @@ public struct VMCreator {
             return (url, sha)
         case .simulator:
             preconditionFailure("a simulator has no image to fetch (buildSimulator)")
+        case .android:
+            preconditionFailure("an emulator has no image to fetch (buildEmulator)")
         }
     }
 
@@ -454,15 +486,23 @@ extension GuestVM {
 /// While a create runs, ^C or SIGTERM deletes the half-built bundle and exits. The VM runs in this
 /// process, so it goes with it. Handled off the main queue, which a long hash can block.
 private final class InterruptCleanup: Sendable {
+    private final class Begun: Sendable { let value = Mutex(false) }
+
     private let sources: [any DispatchSourceSignal]
+    private let begun: Begun
 
     init(bundle: URL, store: VMStore, interrupted: @escaping @Sendable (String) -> Void) {
+        let begun = Begun()
+        self.begun = begun
         sources = [SIGINT, SIGTERM].map { signo in
             signal(signo, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: signo, queue: .global())
             source.setEventHandler {
+                begun.value.withLock { $0 = true }
                 interrupted("deleting \(bundle.path)")
                 WindowsInstallMedia.ejectAttached()
+                // An emulator being made would run on with its files gone.
+                AndroidAVD(in: bundle)?.end(gently: false)
                 try? FileManager.default.removeItem(at: bundle)
                 // A simulator being made has a device set no config names yet, and its device may
                 // be booted, which would run on with its files gone: the sweep shuts it down.
@@ -472,6 +512,11 @@ private final class InterruptCleanup: Sendable {
             source.resume()
             return source
         }
+    }
+
+    /// Waits for the exit that ends an interrupt, if one has begun, rather than return.
+    func exitIfBegun() async {
+        while begun.value.withLock({ $0 }) { try? await Task.sleep(for: .seconds(1)) }
     }
 
     func cancel() {

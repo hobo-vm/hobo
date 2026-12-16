@@ -39,8 +39,9 @@ public struct VMLifecycle: Sendable {
     ) async throws -> StartResult {
         let vm = try store.find(name)
         let job = store.job(for: vm.name)
-        if cold { try vm.requireVM(for: .coldStart) }
-        if !shares.isEmpty { try vm.requireVM(for: .shares) }
+        if cold { try vm.require(.coldStart) }
+        if !shares.isEmpty { try vm.require(.shares) }
+        if gui { try vm.require(.window) }
         let config: VMConfig
         var resuming = false
         switch vm.status {
@@ -75,8 +76,8 @@ public struct VMLifecycle: Sendable {
         }
         if !leaseLimits.isStandard, !config.ephemeral { throw LifecycleError.leaseNeedsEphemeral(vm.name) }
         try checkMacSlot(for: config)
-        // A simulator isn't a VM of this process's, so it needs no entitlement.
-        guard config.os == .iOS || Entitlements.has(Entitlements.virtualization) else { throw LifecycleError.unsigned(executable.path) }
+        // A simulator or an emulator isn't a VM of this process's, so it needs no entitlement.
+        guard !config.os.isVM || Entitlements.has(Entitlements.virtualization) else { throw LifecycleError.unsigned(executable.path) }
         try ControlSocket.checkPath(job.socket.path)
         if !resuming {
             // Run-only shares were just typed, so a bad one fails here; a persistent share whose
@@ -96,7 +97,7 @@ public struct VMLifecycle: Sendable {
                 executable: executable, name: vm.name, gui: gui, activate: activate, shares: shares, leaseLimits: leaseLimits,
                 startedBy: startedBy
             ),
-            environment: ["HOBO_VMS": store.directory.path, "HOBO_HOME": store.home.root.path],
+            environment: AndroidSDK.passedOn().merging(["HOBO_VMS": store.directory.path, "HOBO_HOME": store.home.root.path]) { _, hobo in hobo },
             log: job.log
         )
         try plist.write(to: job.plist, options: .atomic)
@@ -194,6 +195,7 @@ public struct VMLifecycle: Sendable {
     /// Shows the window of a running (or booting) VM and brings it to the front.
     public func view(_ name: String, activate: Bool = true) async throws {
         let vm = try store.find(name)
+        try vm.require(.window)
         guard vm.job?.pid != nil else { throw LifecycleError.notRunning(vm.name) }
         let response: ControlResponse
         do {
@@ -225,7 +227,7 @@ public struct VMLifecycle: Sendable {
         guard vm.job?.pid != nil else {
             // Clears a crashed run's exit status, so the VM shows as stopped.
             store.launchd.bootout(job.label)
-            // A simulator outlives a process of its own that was killed, so it is shut down here.
+            // A simulator or an emulator outlives a process of its own that was killed, so it is shut down here.
             store.shutDownOrphanedDevice(of: vm)
             return .wasNotRunning
         }
@@ -252,7 +254,7 @@ public struct VMLifecycle: Sendable {
         // run looks stopped rather than crashed.
         if killed {
             store.removeIfEphemeral(vm.name, keepLog: true)
-            // A kept simulator's device is still booted, with no process left to shut it down.
+            // A kept simulator or emulator is still booted, with no process left to shut it down.
             store.shutDownOrphanedDevice(of: vm)
         }
         // An ephemeral VM is gone by now, deleted by its process as it exited or by the line above.
@@ -283,7 +285,7 @@ public struct VMLifecycle: Sendable {
     /// VM keeps running and the VM process's error is thrown.
     public func suspend(_ name: String, timeout: Duration = .seconds(5 * 60)) async throws -> SuspendResult {
         let vm = try store.find(name)
-        try vm.requireVM(for: .suspend)
+        try vm.require(.suspend)
         let job = store.job(for: vm.name)
         if case .suspended(_, let saved) = vm.status { return .alreadySuspended(savedStateBytes: saved.bytes) }
         guard vm.job?.pid != nil else { return .wasNotRunning }
@@ -317,7 +319,7 @@ public struct VMLifecycle: Sendable {
     /// if it is ephemeral.
     public func discard(_ name: String) throws -> DiscardResult {
         let vm = try store.find(name)
-        try vm.requireVM(for: .discard)
+        try vm.require(.discard)
         guard try store.discard(vm.name) else { return .notSuspended }
         // A resume that failed leaves its job's exit status, which would show the VM as crashed.
         store.launchd.bootout(store.job(for: vm.name).label)
@@ -354,6 +356,7 @@ public struct VMLifecycle: Sendable {
         for index in listing.vms.indices where listing.vms[index].state == .running {
             guard let status = await runStatus(listing.vms[index].name) else { continue }
             listing.vms[index].ipAddress = status.ipAddress
+            listing.vms[index].adbAddress = status.adbAddress
             listing.vms[index].windowShown = status.windowShown
             listing.vms[index].idleTimeoutSeconds = status.idleTimeoutSeconds
             listing.vms[index].idleSecondsRemaining = status.idleSecondsRemaining

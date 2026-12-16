@@ -8,7 +8,7 @@ extension VMLifecycle {
     /// VM's disk alone. Neither of those two touches the VM.
     public func saveSnapshot(_ name: String, tag: String, timeout: Duration = .seconds(5 * 60)) async throws -> Snapshot {
         let vm = try store.find(name)
-        try vm.requireVM(for: .snapshots)
+        try vm.require(.snapshots)
         try Snapshot.validate(tag)
         let config: VMConfig
         switch vm.status {
@@ -81,7 +81,7 @@ extension VMLifecycle {
         _ name: String, tag: String, force: Bool, startedBy: VMStarter?, timeout: Duration = .seconds(10 * 60)
     ) async throws -> RestoreResult {
         let vm = try store.find(name)
-        try vm.requireVM(for: .snapshots)
+        try vm.require(.snapshots)
         let snapshot = try Snapshot.find(tag, in: vm.bundle)
         var windowWasShown = false
         switch vm.status {

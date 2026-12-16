@@ -42,6 +42,8 @@ make integration-test
   that is missing fails its tests rather than skipping them.
 - The iOS simulator test makes its own simulator, so it needs Xcode with an iOS runtime
   (`xcodebuild -downloadPlatform iOS`). `HOBO_IOS_SIMULATOR=` set empty leaves it out.
+- The Android emulator test makes its own emulator, so it needs the Android SDK's `emulator`,
+  `platform-tools` and an `arm64-v8a` system image. `HOBO_ANDROID_EMULATOR=` set empty leaves it out.
 - A Mac runs at most two macOS guests at once, so `make integration-test` takes a host-wide lock,
   and runs from different checkouts queue. Inside it, before the tests and after them, it stops the
   VMs a killed run of this checkout left running (`scripts/stop-test-vms.sh`): a test that is
@@ -54,6 +56,12 @@ make integration-test
 `make test` fails while it is older than its sources. After changing `UIWindows/`, rebuild it
 with `make windows-ui`. That runs the build in a Windows VM called `windows-build`;
 `scripts/windows-ui.sh` says how to make one.
+
+### hobo ui's Android helper
+
+`Sources/HoboVM/Resources/UI/hobo-ui-android.jar` is built from `UIAndroid/` and committed in the
+same way. After changing `UIAndroid/`, rebuild it with `make android-ui`, which needs Java and the
+Android SDK's `platforms;android-36` and `build-tools;36.0.0`.
 
 ## Releasing
 

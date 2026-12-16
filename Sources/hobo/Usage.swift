@@ -62,9 +62,10 @@ struct Usage: ParsableCommand {
               VMs         Each VM is a bundle, ~/Hobo/<name>.hobovm (HOBO_VMS overrides the directory).
                           `hobo list` shows every VM, its state and its disk use.
               Recipes     `create` builds from a \(Recipe.fileName) recipe, ./\(Recipe.fileName) by default.
-                          `hobo init` writes a starter (macOS, Ubuntu with --os linux, or Windows with
-                          --os windows <iso>) and `hobo validate` checks one. [source] ipsw makes a macOS
-                          guest, image Linux, iso Windows, simulator an iOS simulator.
+                          `hobo init` writes a starter (macOS, or with --os linux, windows <iso>, ios
+                          or android) and `hobo validate` checks one. [source] ipsw makes a macOS
+                          guest, image Linux, iso Windows, simulator an iOS simulator, android
+                          an Android emulator.
               Guest user  `exec`, `cp`, `rm` and `ssh` act as the \(Conventions.username) user
                           (password \(Conventions.password), passwordless sudo; on Windows an elevated
                           administrator, with PowerShell as the shell).

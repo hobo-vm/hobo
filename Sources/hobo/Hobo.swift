@@ -39,7 +39,7 @@ enum Entry {
 struct HoboCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "hobo",
-        abstract: "Ephemeral VMs on Apple's Virtualization framework, and iOS simulators.",
+        abstract: "Ephemeral VMs on Apple's Virtualization framework, iOS simulators and Android emulators.",
         version: Hobo.version,
         subcommands: [
             Init.self, Validate.self, Images.self, Create.self, List.self, Start.self, Stop.self, Suspend.self, Discard.self, View.self,
@@ -50,21 +50,22 @@ struct HoboCommand: AsyncParsableCommand {
 
 /// The guest OS a catalog command is about.
 enum GuestOSOption: String, ExpressibleByArgument, CaseIterable {
-    case macos, linux, windows, ios
+    case macos, linux, windows, ios, android
 }
 
 struct Init: OutputCommand {
     static let configuration = CommandConfiguration(abstract: "Write a starter recipe: \(Recipe.fileName), or the file -o names.")
 
-    @Option(help: "The guest OS: macos (an IPSW), linux (an Ubuntu cloud image, with a desktop unless --server), windows (an installer ISO you downloaded) or ios (an iOS simulator, on a runtime Xcode has installed).")
+    @Option(help: "The guest OS: macos (an IPSW), linux (an Ubuntu cloud image, with a desktop unless --server), windows (an installer ISO you downloaded), ios (an iOS simulator, on a runtime Xcode has installed) or android (an Android emulator, on a system image the Android SDK has installed).")
     var os: GuestOSOption = .macos
 
     @Argument(help: ArgumentHelp(
         """
         What to pin the source to: a macOS build from `hobo images` (e.g. 26B123), or with --os linux an Ubuntu \
         version from `hobo images --os linux` (e.g. 26.04), or with --os windows the path of a Windows on Arm ISO, \
-        or with --os ios an iOS version from `hobo images --os ios` (e.g. 27.2). \
-        Without one, macOS uses "latest", Linux the newest LTS and iOS the newest installed runtime; Windows needs one.
+        or with --os ios an iOS version from `hobo images --os ios` (e.g. 27.2), or with --os android an API level \
+        from `hobo images --os android` (e.g. 36). \
+        Without one, macOS uses "latest", Linux the newest LTS, and iOS and Android the newest installed; Windows needs one.
         """,
         valueName: "build-version-or-iso"
     ))
@@ -79,8 +80,11 @@ struct Init: OutputCommand {
     ))
     var recipeFile: String = Recipe.fileName
 
-    @Option(help: ArgumentHelp("With --os ios, the device type, from `hobo images --os ios <version>`. Defaults to the newest plain iPhone.", valueName: "device"))
+    @Option(help: ArgumentHelp("With --os ios or android, the device type, from `hobo images --os ios <version>` or `--os android`. Defaults to the newest plain iPhone, or Pixel.", valueName: "device"))
     var device: String?
+
+    @Option(help: ArgumentHelp("With --os android, the kind of system image: google_apis, google_apis_playstore or default. Defaults to one that is installed.", valueName: "variant"))
+    var variant: String?
 
     @Flag(help: "Overwrite an existing recipe file.")
     var force = false
@@ -92,7 +96,8 @@ struct Init: OutputCommand {
 
     func validate() throws {
         if server && os != .linux { throw ValidationError("--server is for --os linux") }
-        if device != nil && os != .ios { throw ValidationError("--device is for --os ios") }
+        if device != nil && os != .ios && os != .android { throw ValidationError("--device is for --os ios and --os android") }
+        if variant != nil && os != .android { throw ValidationError("--variant is for --os android") }
         var isDirectory: ObjCBool = false
         let namesADirectory = recipeFile.isEmpty || recipeFile.hasSuffix("/")
             || (FileManager.default.fileExists(atPath: recipeURL.path, isDirectory: &isDirectory) && isDirectory.boolValue)
@@ -138,12 +143,17 @@ struct Init: OutputCommand {
                 throw SimulatorError.unknownDevice("", runtime: runtime.name, known: [])
             }
             image = .ios(SimulatorImage(runtime: runtime.name, version: runtime.version, build: runtime.build, device: type.name))
+        case .android:
+            let type = try device.map { try AndroidDeviceType.named($0) } ?? AndroidDeviceType.all[0]
+            let installed = try AndroidSDK.find().image(apiLevel: pin, variant: variant)
+            image = .android(AndroidImage(image: installed, device: type.name))
         }
         let source: RecipeDraft.Source = switch image {
         case .macOS(let image): .macOS(image)
         case .linux(let image): .linux(image, desktop: !server)
         case .windows(let iso): .windows(iso: iso.path, sha256: iso.sha256)
         case .ios(let simulator): .simulator(runtime: simulator.runtime, device: simulator.device)
+        case .android(let android): .android(AndroidDevice(apiLevel: android.image.apiLevel, variant: android.image.variant, device: android.device))
         case nil: .macOS(nil)
         }
         try RecipeDraft(source: source).text().write(to: url, atomically: true, encoding: .utf8)
@@ -152,6 +162,7 @@ struct Init: OutputCommand {
         case .linux(let image): " pinned to \(image.name), release \(image.serial)\(server ? "" : ", with a desktop")"
         case .windows(let iso): " pinned to \(URL(filePath: iso.path).lastPathComponent)"
         case .ios(let simulator): " for an \(simulator.device) simulator on \(simulator.runtime)"
+        case .android(let android): " for a \(android.device) emulator on Android \(android.image.versionAndLevel), \(android.image.variant)"
         case nil: ""
         }
         return Reply(Result(path: url.path, image: image), text: "Wrote \(recipeFile)\(pinned)")
@@ -172,13 +183,29 @@ struct SimulatorImage: Encodable {
     var device: String
 }
 
+/// The emulator `hobo init --os android` wrote a recipe for.
+struct AndroidImage: Encodable {
+    var image: AndroidSDK.Image
+    var device: String
+
+    private enum CodingKeys: CodingKey { case device }
+
+    /// The image's own record, with the device beside it.
+    func encode(to encoder: Encoder) throws {
+        try image.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(device, forKey: .device)
+    }
+}
+
 /// The image a recipe was pinned to: from a catalog, encoded as the catalog's own record, or an ISO,
-/// or a simulator's runtime and device.
+/// or a simulator's runtime, or an emulator's system image, and device.
 enum CatalogImage: Encodable {
     case macOS(IPSWCatalog.Image)
     case linux(UbuntuCatalog.Image)
     case windows(WindowsISO)
     case ios(SimulatorImage)
+    case android(AndroidImage)
 
     func encode(to encoder: Encoder) throws {
         switch self {
@@ -186,23 +213,25 @@ enum CatalogImage: Encodable {
         case .linux(let image): try image.encode(to: encoder)
         case .windows(let iso): try iso.encode(to: encoder)
         case .ios(let simulator): try simulator.encode(to: encoder)
+        case .android(let android): try android.encode(to: encoder)
         }
     }
 }
 
 struct Images: OutputCommand {
     static let configuration = CommandConfiguration(
-        abstract: "List the images this Mac can build VMs from: macOS IPSWs, Ubuntu cloud images, or installed iOS simulator runtimes.",
+        abstract: "List the images this Mac can build VMs from: macOS IPSWs, Ubuntu cloud images, or the installed iOS simulator runtimes or Android system images.",
         discussion: """
             By default only the newest build of each macOS version, or the newest release of each supported Ubuntu \
             version, is listed. Pass a build or version to `hobo init` to start a recipe pinned to it. macOS IPSWs \
             come from ipsw.me, Ubuntu images from cloud-images.ubuntu.com. With --os ios, the list is the iOS runtimes \
             Xcode has installed, and a version shows the device types it runs; hobo downloads none \
-            (xcodebuild -downloadPlatform iOS does).
+            (xcodebuild -downloadPlatform iOS does). With --os android, it is the system images the Android SDK on this \
+            Mac has installed, by API level, and the device types hobo has (sdkmanager installs more).
             """
     )
 
-    @Option(help: "The guest OS: macos (IPSWs), linux (Ubuntu cloud images) or ios (installed simulator runtimes). With windows, says where to get an ISO, since there is no catalog.")
+    @Option(help: "The guest OS: macos (IPSWs), linux (Ubuntu cloud images), ios (installed simulator runtimes) or android (installed system images). With windows, says where to get an ISO, since there is no catalog.")
     var os: GuestOSOption = .macos
 
     @Argument(help: ArgumentHelp(
@@ -255,7 +284,25 @@ struct Images: OutputCommand {
             let runtimes = catalog.perVersion
             if runtimes.isEmpty { throw SimulatorError.noRuntimes }
             return Reply(runtimes, text: table(runtimes))
+        case .android:
+            let sdk = try AndroidSDK.find()
+            var images = sdk.images()
+            if images.isEmpty { throw AndroidError.noImages(sdk: sdk.root.path) }
+            if let build { images = try sdk.images(apiLevel: build) }
+            return Reply(AndroidListing(images: images, deviceTypes: AndroidDeviceType.all), text: table(images))
         }
+    }
+
+    /// `hobo images --os android --json`.
+    private struct AndroidListing: Encodable {
+        var images: [AndroidSDK.Image]
+        var deviceTypes: [AndroidDeviceType]
+    }
+
+    private func table(_ images: [AndroidSDK.Image]) -> String {
+        let rows = [["API LEVEL", "ANDROID", "VARIANT"]] + images.map { [$0.apiLevel, $0.version ?? "—", $0.variant] }
+        let devices = AndroidDeviceType.all.map { "  \($0.name) (\($0.width)×\($0.height))" }.joined(separator: "\n")
+        return Table.format(rows) + "\n\nDevice types, for a recipe's device:\n" + devices
     }
 
     private func table(_ runtimes: [SimulatorCatalog.Runtime]) -> String {
@@ -335,12 +382,19 @@ struct Validate: OutputCommand {
         case .linux: "Linux"
         case .windows: "Windows"
         case .iOS: "iOS simulator"
+        case .android: "Android emulator"
         }
         var settings: [String]
         if case .simulator(let runtime, let device) = recipe.source {
             // A simulator has only its source. Whether Xcode has the runtime is this Mac's to say,
             // at create, not the recipe's.
             settings = [os, runtime, device]
+        } else if case .android(let android) = recipe.source {
+            // Nor is whether the SDK has the image. An emulator has no provision steps.
+            settings = [
+                os, "API \(android.apiLevel)", android.variant, android.device,
+                "\(recipe.cpus) CPUs", "\(recipe.memory) memory", "\(recipe.disk) disk",
+            ]
         } else {
             settings = [
                 os,
@@ -461,7 +515,7 @@ struct List: OutputCommand {
         let used = fileSize(summary.allocatedBytes)
         let state = stateCell(summary)
         // Building, failed and broken VMs have no config.
-        let address = summary.ipAddress ?? ""
+        let address = summary.ipAddress ?? summary.adbAddress ?? ""
         guard let config = summary.config else { return [summary.name, state, address, "—", "—", "—", "\(used) / —"] }
         return [summary.name, state, address] + columns(config, used: used)
     }
@@ -614,7 +668,7 @@ struct Start: OutputCommand {
     /// What follows the outcome: e.g. ` (192.168.64.5); deleted after 30m idle or 3h running`. The
     /// limits are said up front because a VM that expires leaves nothing behind to say why it is gone.
     static func details(_ status: VMRunStatus?) -> String {
-        let address = status?.ipAddress.map { " (\($0))" } ?? ""
+        let address = status?.ipAddress.map { " (\($0))" } ?? status?.adbAddress.map { " (adb connect \($0))" } ?? ""
         let limits = [
             status?.idleTimeoutSeconds.map { "\(TimeLimit.after(seconds: $0)) idle" },
             status?.maxLifeSeconds.map { "\(TimeLimit.after(seconds: $0)) running" },
@@ -740,7 +794,7 @@ struct SSH: AsyncParsableCommand {
     func run() async throws {
         let store = VMStore.standard()
         let vm = try store.find(name)
-        try vm.requireVM(for: .ssh)
+        try vm.require(.ssh)
         let ssh = GuestSSH(host: try GuestChannel(store: store).ipAddress(vm.name), auth: try .forVM(bundle: vm.bundle, home: store.home))
         if print {
             Swift.print(ssh.commandLine(command))
@@ -1035,9 +1089,9 @@ struct VMRun: ParsableCommand {
                     print("\(Date.now.formatted(.iso8601)) \(line)")
                     fflush(stdout)
                 }
-                // An iOS simulator's process is this one too, with a runner of its own.
-                if SimulatorRunner.owns(name) {
-                    await SimulatorRunner(name: name, gui: gui, activateWindow: activateWindow, leaseLimits: leaseLimits, startedBy: startedBy, log: log).start()
+                // An iOS simulator's or an Android emulator's process is this one too, with a runner of its own.
+                if DeviceRunner.owns(name) {
+                    await DeviceRunner(name: name, gui: gui, activateWindow: activateWindow, leaseLimits: leaseLimits, startedBy: startedBy, log: log).start()
                 } else {
                     await VMRunner(name: name, gui: gui, activateWindow: activateWindow, runShares: runShares, leaseLimits: leaseLimits, startedBy: startedBy, log: log).start()
                 }
@@ -1082,7 +1136,7 @@ struct SetCommand: OutputCommand {
     @Option(help: ArgumentHelp("Memory, e.g. 16GB.", valueName: "size"), transform: { try ByteSize(parsing: $0) })
     var memory: ByteSize?
 
-    @Option(help: ArgumentHelp("Disk size, e.g. 120GB. It can only grow.", valueName: "size"), transform: { try ByteSize(parsing: $0) })
+    @Option(help: ArgumentHelp("Disk size, e.g. 120GB. It can only grow, and an Android emulator's can't change.", valueName: "size"), transform: { try ByteSize(parsing: $0) })
     var disk: ByteSize?
 
     @Option(
@@ -1161,7 +1215,8 @@ struct Clone: OutputCommand {
         abstract: "Copy a stopped VM to a new one, instantly on APFS.",
         discussion: """
             The clone has its own machine identifier and MAC address, so it can run beside the original. \
-            It shares the original's disk blocks until either one changes them. Snapshots aren't copied.
+            It shares the original's disk blocks until either one changes them. Snapshots aren't copied. \
+            An Android emulator is copied with its apps and settings; an iOS simulator's clone is a new device without them.
             """
     )
 
@@ -1289,7 +1344,7 @@ struct SnapshotList: OutputCommand {
     func execute(_ output: Output) async throws -> Reply {
         let store = VMStore.standard()
         let vm = try store.find(name)
-        try vm.requireVM(for: .snapshots)
+        try vm.require(.snapshots)
         let snapshots = store.snapshots(of: vm)
         let rows = [["TAG", "KIND", "CREATED", "SAVED STATE", "UNIQUE"]] + snapshots.map { snapshot in
             [
@@ -1321,7 +1376,7 @@ struct SnapshotDelete: OutputCommand {
 
     func execute(_ output: Output) async throws -> Reply {
         let vm = try VMStore.standard().find(name)
-        try vm.requireVM(for: .snapshots)
+        try vm.require(.snapshots)
         try Snapshot.delete(tag, in: vm.bundle)
         return Reply(Result(deleted: tag), text: "Deleted snapshot \(tag) of \(name)")
     }

@@ -302,7 +302,7 @@ public final class VMRunner {
                 try await Provisioning.provision(URL(filePath: recipeFile), shell: shell, onOutput: onOutput)
             }
         case .screenshot, .app:
-            return .error("that is for an iOS simulator, and \(name) is a VM")
+            return .error("that is for an iOS simulator or an Android emulator, and \(name) is a VM")
         }
     }
 
@@ -562,10 +562,13 @@ enum RunnerError: Error, CustomStringConvertible {
     case notUnderLaunchd(String)
     case badMACAddress(String)
     case notBooted(String)
+    /// A simulator's or an emulator's bundle that doesn't say which device it is.
+    case noDevice(String)
 
     var description: String {
         switch self {
         case .notBooted(let name): "\(name) hasn't booted yet; try again in a moment"
+        case .noDevice(let name): "\(name)'s bundle names no device; delete it and create it again"
         case .notUnderLaunchd(let name): "the VM process for \(name) must be started by launchd (use hobo start \(name))"
         case .badMACAddress(let mac): "config.json has an invalid MAC address \(mac)"
         }

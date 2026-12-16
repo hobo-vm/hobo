@@ -1,25 +1,11 @@
 import Foundation
-import Synchronization
 
 /// Xcode's `simctl`, run through `xcrun`: how hobo makes, boots and drives iOS simulators
 /// (decision 28). Every simulator is the one device of a device set of its own, beside the
 /// bundles (`VMStore.simulatorSet`), so `--set` goes on every call that names a device, and
 /// nothing here touches the simulators Xcode lists.
 public struct Simctl: Sendable {
-    /// What a `simctl` run left: its exit status, its stdout, and its stderr as text.
-    public struct Output: Sendable {
-        public var status: Int32
-        public var stdout: Data
-        public var stderr: String
-
-        public init(status: Int32, stdout: Data = Data(), stderr: String = "") {
-            self.status = status
-            self.stdout = stdout
-            self.stderr = stderr
-        }
-
-        var text: String { String(decoding: stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
-    }
+    public typealias Output = HostTool.Output
 
     /// Runs `xcrun simctl` with these arguments to completion, with `environment` added to this
     /// process's own.
@@ -32,31 +18,11 @@ public struct Simctl: Sendable {
     public init(run: @escaping Runner) { self.run = run }
 
     public static let system = Simctl { arguments, environment in
-        let process = Process()
-        process.executableURL = URL(filePath: xcrun)
-        process.arguments = ["simctl"] + arguments
-        process.environment = ProcessInfo.processInfo.environment.merging(environment) { _, added in added }
-        let out = Pipe(), err = Pipe()
-        process.standardOutput = out
-        process.standardError = err
-        process.standardInput = FileHandle.nullDevice
         do {
-            try process.run()
+            return try HostTool.run(xcrun, ["simctl"] + arguments, environment: environment)
         } catch {
             throw SimulatorError.noSimctl(error.localizedDescription)
         }
-        // stderr on a thread of its own, so a tool that fills one pipe can't block on the other.
-        let errors = Mutex(Data())
-        let collected = DispatchSemaphore(value: 0)
-        Thread.detachNewThread {
-            let data = err.fileHandleForReading.readDataToEndOfFile()
-            errors.withLock { $0 = data }
-            collected.signal()
-        }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        collected.wait()
-        process.waitUntilExit()
-        return Output(status: process.terminationStatus, stdout: data, stderr: String(decoding: errors.withLock { $0 }, as: UTF8.self))
     }
 
     /// A device's state, as `simctl list` names it.
@@ -177,7 +143,7 @@ public struct Simctl: Sendable {
 
     /// Launches the app, ending a copy that is already running so that this launch's arguments and
     /// environment are the ones it has, and returns its process ID. `stdout` and `stderr` are
-    /// paths in the device's own filesystem (`SimulatorApp.Output`), where the app's output goes.
+    /// paths in the device's own filesystem (`GuestApp.Output`), where the app's output goes.
     /// The first launch after an app's first install on a device fails with no process and no
     /// error, and one a second later works, with nothing `simctl` reports telling them apart
     /// beforehand (Xcode 27.2), so that one failure is retried for a while.

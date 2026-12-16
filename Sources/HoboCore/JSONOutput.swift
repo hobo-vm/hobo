@@ -18,6 +18,9 @@ public struct VMSummary: Encodable, Equatable, Sendable {
     public var pid: Int32?
     /// A `running` VM's IP address, once its process knows it. Only from `VMLifecycle.listing()`.
     public var ipAddress: String?
+    /// What `adb connect` takes to reach a `running` Android emulator, `127.0.0.1:<port>`. Only
+    /// from `VMLifecycle.listing()`.
+    public var adbAddress: String?
     /// The VM process's last exit status if `crashed`: negative for a signal.
     public var exitStatus: Int32?
     /// Bytes the saved state occupies, if `suspended`.
@@ -111,7 +114,7 @@ public struct RecipeSummary: Codable, Equatable, Sendable {
     public var memory: UInt64
     public var disk: UInt64
     /// `latest`, or the pinned IPSW's or image's URL or path, or a simulator's runtime and device
-    /// (`iOS 27.2, iPhone 17`).
+    /// (`iOS 27.2, iPhone 17`), or an emulator's image and device (`android-36 google_apis, Pixel 9`).
     public var source: String
     public var pinned: Bool
     public var provisionSteps: Int
@@ -130,6 +133,7 @@ public struct RecipeSummary: Codable, Equatable, Sendable {
         case .remote(let url, _): source = url.absoluteString
         case .local(let url, _): source = url.path
         case .simulator(let runtime, let device): source = "\(runtime), \(device)"
+        case .android(let android): source = "android-\(android.apiLevel) \(android.variant), \(android.device)"
         }
         pinned = recipe.source.isPinned
         provisionSteps = recipe.provisioners.count

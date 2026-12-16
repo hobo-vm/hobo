@@ -76,7 +76,7 @@ import Testing
     /// with the output files where a simulator would put them.
     private func apps(calls: SimulatorTests.Calls, app script: String = "true") -> SimulatorApps {
         let set = work.appending(path: "devices")
-        let output = SimulatorApp.Output(bundleID: "com.example.App", device: device, deviceSet: set)
+        let output = GuestApp.Output(bundleID: "com.example.App", device: device, deviceSet: set)
         let simctl = Simctl { arguments, environment in
             calls.value.withLock { $0.append((arguments, environment)) }
             guard arguments.contains("launch") else { return Simctl.Output(status: 0) }
@@ -100,7 +100,7 @@ import Testing
         defer { cleanUp() }
         let calls = Calls()
         let apps = apps(calls: calls)
-        for step in [SimulatorApp.install(path: "/Build/My.app"), .terminate(bundleID: "com.example.App"), .uninstall(bundleID: "com.example.App")] {
+        for step in [GuestApp.install(path: "/Build/My.app"), .terminate(bundleID: "com.example.App"), .uninstall(bundleID: "com.example.App")] {
             #expect(try await apps.run(step) { _, _ in } == 0)
         }
         #expect(calls.commands == [
@@ -112,7 +112,7 @@ import Testing
         defer { cleanUp() }
         let calls = Calls()
         let collected = Collected()
-        let step = SimulatorApp.launch(bundleID: "com.example.App", arguments: ["--port", "8080"], environment: ["A": "1"], wait: false)
+        let step = GuestApp.launch(bundleID: "com.example.App", arguments: ["--port", "8080"], environment: ["A": "1"], wait: false)
         #expect(try await apps(calls: calls).run(step, onOutput: collected.onOutput) == 0)
         let launch = try JSONDecoder().decode(AppLaunch.self, from: Data(collected.text(.stdout).utf8))
         let data = work.appending(path: "devices/\(device.udid)/data").path
@@ -137,7 +137,7 @@ import Testing
     @Test func cancellingAWaitedLaunchEndsTheApp() async throws {
         defer { cleanUp() }
         let apps = apps(calls: Calls(), app: #"echo $$ > "$OUT"; exec sleep 60"#)
-        let output = SimulatorApp.Output(bundleID: "com.example.App", device: device, deviceSet: work.appending(path: "devices"))
+        let output = GuestApp.Output(bundleID: "com.example.App", device: device, deviceSet: work.appending(path: "devices"))
         let started = ContinuousClock.now
         let task = Task { try await apps.run(.launch(bundleID: "com.example.App", wait: true)) { _, _ in } }
         var pid: Int32?
@@ -157,7 +157,7 @@ import Testing
     @Test func aLaunchStartsItsOutputFilesAfresh() async throws {
         defer { cleanUp() }
         let apps = apps(calls: Calls(), app: #"echo fresh > "$OUT""#)
-        let output = SimulatorApp.Output(bundleID: "com.example.App", device: device, deviceSet: work.appending(path: "devices"))
+        let output = GuestApp.Output(bundleID: "com.example.App", device: device, deviceSet: work.appending(path: "devices"))
         try FileManager.default.createDirectory(at: output.stdout.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("stale\n".utf8).write(to: output.stderr)
         let collected = Collected()
@@ -168,7 +168,7 @@ import Testing
     @Test func aBundleIDThatCouldLeaveTheOutputFolderIsRefused() async {
         defer { cleanUp() }
         let calls = Calls()
-        await #expect(throws: SimulatorAppError.invalidBundleID("../../x")) {
+        await #expect(throws: GuestAppError.invalidBundleID("../../x")) {
             try await apps(calls: calls).run(.launch(bundleID: "../../x")) { _, _ in }
         }
         #expect(calls.commands.isEmpty)
@@ -217,18 +217,18 @@ import Testing
         defer { cleanUp() }
         let store = try simulatorStore(calls: Calls())
         let vm = try store.find("iphone")
-        #expect(throws: GuestKindError.notForSimulator(.hardware, name: "iphone")) { try vmBundle(at: vm.bundle, config: try #require(vm.config)) }
-        #expect(throws: GuestKindError.notForSimulator(.hardware, name: "iphone")) { try VMSettings(cpus: 2).apply(to: "iphone", store: store) { _ in } }
+        #expect(throws: GuestKindError.unavailable(.diskSize, name: "iphone", os: .iOS)) { try vmBundle(at: vm.bundle, config: try #require(vm.config)) }
+        #expect(throws: GuestKindError.unavailable(.hardware, name: "iphone", os: .iOS)) { try VMSettings(cpus: 2).apply(to: "iphone", store: store) { _ in } }
         let share = VMShare(name: "tmp", path: "/tmp", readOnly: false)
-        #expect(throws: GuestKindError.notForSimulator(.shares, name: "iphone")) { try VMSettings(addShares: [share]).apply(to: "iphone", store: store) { _ in } }
+        #expect(throws: GuestKindError.unavailable(.shares, name: "iphone", os: .iOS)) { try VMSettings(addShares: [share]).apply(to: "iphone", store: store) { _ in } }
         #expect(try !VMSettings(keep: true).apply(to: "iphone", store: store) { _ in }.ephemeral)
     }
 
     @Test func snapshotsRefuseASimulator() async throws {
         defer { cleanUp() }
         let lifecycle = VMLifecycle(store: try simulatorStore(calls: Calls()), executable: URL(filePath: "/bin/hobo")) { _ in }
-        await #expect(throws: GuestKindError.notForSimulator(.snapshots, name: "iphone")) { try await lifecycle.saveSnapshot("iphone", tag: "a") }
-        await #expect(throws: GuestKindError.notForSimulator(.snapshots, name: "iphone")) {
+        await #expect(throws: GuestKindError.unavailable(.snapshots, name: "iphone", os: .iOS)) { try await lifecycle.saveSnapshot("iphone", tag: "a") }
+        await #expect(throws: GuestKindError.unavailable(.snapshots, name: "iphone", os: .iOS)) {
             try await lifecycle.restoreSnapshot("iphone", tag: "a", force: false, startedBy: nil)
         }
     }

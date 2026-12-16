@@ -63,7 +63,7 @@ import Testing
         return try ControlServer(path: job.socket, handler: handler)
     }
 
-    private func refusal(_ feature: VMOnlyFeature) -> GuestKindError { .notForSimulator(feature, name: "iphone") }
+    private func refusal(_ feature: GuestFeature) -> GuestKindError { .unavailable(feature, name: "iphone", os: .iOS) }
 
     @Test func startRefusesWhatOnlyAVMHas() async throws {
         defer { cleanUp() }
@@ -253,7 +253,7 @@ import Testing
         server.close()
         let vm = try serve("dev") { _, _ in .exited(0) }
         defer { vm.close() }
-        await #expect(throws: GuestKindError.simulatorsOnly("hobo app", name: "dev", os: "macOS")) {
+        await #expect(throws: GuestKindError.unavailable(.apps, name: "dev", os: .macOS)) {
             try await offPool { try channel.app("dev", .terminate(bundleID: "com.example.App")) { _, _ in } }
         }
     }

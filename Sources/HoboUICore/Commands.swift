@@ -13,10 +13,10 @@ public struct HoboUI: ParsableCommand {
             A ref keeps its number across snapshots while the element is there; one that has gone fails as stale. \
             Coordinates and frames are screenshot pixels, the same as in a hobo screenshot PNG. \
             Clicks, pointer moves, drags, scrolls and keys are real input events, as a person's would be. \
-            --app takes an app ID (a macOS or iOS bundle ID, a Linux desktop app ID such as org.gnome.TextEditor, a \
-            Windows AUMID or exe name such as notepad), a name or pid:<n>, and defaults to the frontmost app. \
-            Shortcuts are the guest's own: cmd+s on macOS and iOS, ctrl+s on Linux and Windows. \
-            On an iOS simulator, click taps and drag swipes, in the app in front.
+            --app takes an app ID (a macOS or iOS bundle ID, an Android package name, a Linux desktop app ID such as \
+            org.gnome.TextEditor, a Windows AUMID or exe name such as notepad), a name or pid:<n>, and defaults to the frontmost app. \
+            Shortcuts are the guest's own: cmd+s on macOS and iOS, ctrl+s on Linux, Windows and Android. \
+            On an iOS simulator or an Android emulator, click taps and drag swipes, in the app in front.
             """,
         subcommands: [
             Snapshot.self, At.self, Click.self, Hover.self, Drag.self, Scroll.self, TypeText.self, Key.self, Menu.self, Choose.self, Wait.self,
@@ -27,7 +27,7 @@ public struct HoboUI: ParsableCommand {
     public init() {}
 
     public struct AppOption: ParsableArguments {
-        @Option(help: ArgumentHelp("The app: an ID (bundle ID, desktop app ID, AUMID or exe name), a name, or pid:<n>. Default: the frontmost app.", valueName: "app"))
+        @Option(help: ArgumentHelp("The app: an ID (bundle or desktop app ID, package, AUMID or exe name), a name, or pid:<n>. Default: the frontmost app.", valueName: "app"))
         public var app: String?
 
         @Flag(help: "Print the result as JSON.")
@@ -102,7 +102,7 @@ public struct HoboUI: ParsableCommand {
                 element, such as the list when an inspector shows the same name. --role without --text clicks the one \
                 element of that role, for one that shows no text: click --role segment opens the menu of a macOS split \
                 button, which is a combobox holding its button and the arrow beside it, a segment. --press performs the element's default action instead (AXPress, AT-SPI's first action, UI Automation's Invoke), with no mouse. \
-                On an iOS simulator it taps.
+                On a simulator or an emulator it taps.
                 """
         )
         @OptionGroup public var target: AppOption
@@ -116,7 +116,7 @@ public struct HoboUI: ParsableCommand {
         @Flag(help: "Right-click.") public var right = false
         @Flag(help: "Double-click.") public var double = false
         @Flag(help: "Perform the element's default action rather than clicking.") public var press = false
-        @Option(help: ArgumentHelp("Long-press on an iOS simulator, for this long.", valueName: "seconds")) public var hold: Double?
+        @Option(help: ArgumentHelp("Long-press on a simulator or an emulator, for this long.", valueName: "seconds")) public var hold: Double?
         public init() {}
 
         public func validate() throws {
@@ -336,7 +336,7 @@ public struct HoboUI: ParsableCommand {
         public static let configuration = CommandConfiguration(
             abstract: "Wait until an element or text is there, or gone.",
             discussion: """
-                Checks every 100 ms. With only --app, waits for the app to be running with a window (on an iOS simulator, in front). \
+                Checks every 100 ms. With only --app, waits for the app to be running with a window (on a simulator or an emulator, in front). \
                 --text matches part of what an element shows, as click --text --contains does: \
                 wait --text "3 photos" finds "3 photos, 1 selected"; --role keeps it to elements of that role, \
                 as in wait --text Move --role button. On a timeout it prints the app's snapshot and exits 1; a --gone wait first names the element still there, \
@@ -365,7 +365,7 @@ public struct HoboUI: ParsableCommand {
 }
 
 extension HoboUI {
-    /// Which way up an iOS simulator is held, by UIDeviceOrientation's names: landscape-left has
+    /// Which way up a simulator or an emulator is held, by UIDeviceOrientation's names: landscape-left has
     /// the device's top turned to the left.
     public enum Orientation: String, CaseIterable, ExpressibleByArgument, Sendable {
         case portrait
@@ -376,8 +376,8 @@ extension HoboUI {
 
     public struct Rotate: ParsableCommand {
         public static let configuration = CommandConfiguration(
-            abstract: "Turn an iOS simulator, as in a hand: an app that can't turn stays put.",
-            discussion: "upside-down is iPad's alone. A start begins in portrait."
+            abstract: "Turn an iOS simulator or an Android emulator, as in a hand: an app that can't turn stays put.",
+            discussion: "upside-down is iPad's alone; a phone stays as it was. A start begins in portrait."
         )
         @Argument public var orientation: Orientation
         /// Taken so that a wrapper that gives every command its --app can call `rotate`, and not used:
@@ -389,7 +389,7 @@ extension HoboUI {
 
     public struct Keyboard: ParsableCommand {
         public static let configuration = CommandConfiguration(
-            abstract: "Show or hide an iOS simulator's on-screen keyboard.",
+            abstract: "Show or hide the on-screen keyboard of an iOS simulator or an Android emulator.",
             discussion: "hide connects a hardware keyboard, as Simulator.app does. type and key work either way."
         )
         public enum Visibility: String, CaseIterable, ExpressibleByArgument, Sendable { case show, hide }
@@ -403,14 +403,18 @@ extension HoboUI {
 
     public struct Button: ParsableCommand {
         public static let configuration = CommandConfiguration(
-            abstract: "Press an iOS simulator's Home or lock button.",
+            abstract: "Press a button of an iOS simulator (home, lock) or an Android emulator (those, back, recents).",
             discussion: """
-                home goes to the home screen, and twice (--count 2) opens the app switcher. \
-                lock locks the device or wakes it, and held (--hold 2) brings up Siri. \
-                A device with Face ID has no Home button, but takes the press all the same.
+                home goes to the home screen, and on iOS twice (--count 2) opens the app switcher, as recents does on Android. \
+                lock locks the device or wakes it, and held (--hold 2) brings up Siri, or Android's power menu. \
+                An iPhone with no Home button takes home too.
                 """
         )
-        public enum Which: String, CaseIterable, ExpressibleByArgument, Sendable { case home, lock }
+        public enum Which: String, CaseIterable, ExpressibleByArgument, Sendable {
+            case home, lock, back, recents
+
+            var isAndroidOnly: Bool { self == .back || self == .recents }
+        }
         @Argument public var button: Which
         /// Taken so that a wrapper that gives every command its --app can call `button`, and not used:
         /// the button is the device's, whichever app is in front.

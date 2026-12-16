@@ -17,6 +17,17 @@ public struct GuestCopy: Codable, Equatable, Sendable {
     /// already there is replaced rather than merged into.
     public var replace: Bool
 
+    /// A source as it arrives in a guest: its name, and whether it is a directory.
+    public struct Entry: Equatable, Sendable {
+        public var name: String
+        public var isDirectory: Bool
+
+        public init(name: String, isDirectory: Bool) {
+            self.name = name
+            self.isDirectory = isDirectory
+        }
+    }
+
     public init(direction: Direction, sources: [String], destination: String, replace: Bool = false) {
         self.direction = direction
         self.sources = sources

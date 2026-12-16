@@ -9,6 +9,18 @@ public enum UIPlatform: String, Codable, Sendable {
     /// An iOS simulator's accessibility, as Xcode's translator hands it to the host: macOS's AX
     /// roles (`AXButton`, `AXHeading`), so it maps as macOS does. A touch screen, with no pointer.
     case iOS
+    /// An Android emulator's accessibility, by the class a view says it is (`android.widget.Button`),
+    /// with `password`, `heading` or `scrollable` as its subrole. A touch screen too.
+    case android
+
+    /// What a guest with a touch screen is called in an error, and its apps; nil for one with a pointer.
+    var touchScreenName: String? {
+        switch self {
+        case .iOS: "an iOS simulator"
+        case .android: "an Android emulator"
+        case .macOS, .linux, .windows: nil
+        }
+    }
 
     /// Whether the platform's roles, values and states are macOS's AX ones.
     var speaksAX: Bool { self == .macOS || self == .iOS }
@@ -27,6 +39,14 @@ public enum UIRole {
             return macRoles[native] ?? fallback(native)
         case .linux: return atspiRoles[native] ?? fallback(native)
         case .windows: return uiaRoles[native] ?? fallback(native)
+        case .android:
+            // A view says what it is by its class, whoever wrote it: `android.widget.Button`, or a
+            // library's own `com.google.android.material.button.MaterialButton`.
+            let name = native.split(separator: ".").last.map(String.init) ?? native
+            let role = androidRoles[name]
+            // Any view can be a heading or scroll, and one that says nothing better of itself is that.
+            if let subrole, role == nil || layout.contains(role!) || role == "text", let role = androidSubroles[subrole] { return role }
+            return role ?? (name.hasSuffix("Layout") ? "group" : fallback(name))
         }
     }
 
@@ -88,6 +108,20 @@ public enum UIRole {
         "status bar": "status", "tool tip": "tooltip", "combo box": "combobox", "document frame": "document",
         "document web": "document", "document text": "document", "form": "form", "notification": "alert",
         "landmark": "region", "article": "article", "block quote": "blockquote", "calendar": "grid",
+    ]
+
+    static let androidSubroles: [String: String] = ["scrollable": "scrollarea", "heading": "heading", "password": "textbox"]
+
+    static let androidRoles: [String: String] = [
+        "application": "application", "window": "window", "View": "group", "ViewGroup": "group", "CardView": "group",
+        "Button": "button", "ImageButton": "button", "MaterialButton": "button", "Chip": "button",
+        "CheckBox": "checkbox", "CheckedTextView": "checkbox", "Switch": "switch", "SwitchCompat": "switch", "ToggleButton": "switch",
+        "RadioButton": "radio", "RadioGroup": "radiogroup", "EditText": "textbox", "AutoCompleteTextView": "textbox",
+        "MultiAutoCompleteTextView": "textbox", "TextView": "text", "ImageView": "img", "Image": "img",
+        "ScrollView": "scrollarea", "HorizontalScrollView": "scrollarea", "NestedScrollView": "scrollarea", "ViewPager": "scrollarea",
+        "ListView": "list", "RecyclerView": "list", "GridView": "grid", "SeekBar": "slider", "RatingBar": "slider",
+        "ProgressBar": "progressbar", "Spinner": "combobox", "WebView": "document", "TabWidget": "tablist", "NumberPicker": "spinbutton",
+        "SearchView": "group", "Toolbar": "toolbar",
     ]
 
     static let uiaRoles: [String: String] = [

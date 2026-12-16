@@ -18,10 +18,11 @@ extension VMSettings {
     /// running or suspended VM; its VM process reads `config.json` again as it exits.
     public func apply(to name: String, store: VMStore = .standard(), log: @Sendable (String) -> Void) throws -> VMConfig {
         let vm = try store.find(name)
-        // A simulator has nothing here to change but `keep`.
-        if !addShares.isEmpty || !removeShares.isEmpty { try vm.requireVM(for: .shares) }
+        // A simulator has nothing here to change but `keep`, and an emulator's disk is as it was made.
+        if !addShares.isEmpty || !removeShares.isEmpty { try vm.require(.shares) }
         if changesMachine {
-            try vm.requireVM(for: .hardware)
+            try vm.require(.hardware)
+            if disk != nil { try vm.require(.diskSize) }
             // Also refuses a VM process still running from a bundle whose config.json has gone bad.
             try store.checkStopped(vm)
         } else if case .building = vm.status {

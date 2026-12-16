@@ -61,6 +61,19 @@ job other-bin /usr/local/bin/hobo "$work/tmp/hobo-b2/vms"
 job not-hobo "$bin" "$work/tmp/other/vms"
 job no-store "$bin"
 
+# Emulators that have outlived their hobo process: a test's, and the one of a VM that isn't.
+emulator() { # emulator STORE ID: starts one, and leaves its pid in $!
+    mkdir -p "$1/droid.hobovm/avd"
+    touch "$1/droid.hobovm/avd/$2.ini"
+    /bin/sh -c 'while :; do sleep 0.2; done' emulator -avd "$2" -no-window &
+}
+emulator "$work/tmp/hobo-a1/vms" "hobo-stoptest$$a"
+orphan=$!
+emulator "$HOBO_HOME/vms" "hobo-stoptest$$b"
+real_emulator=$!
+disown "$orphan" "$real_emulator"
+trap 'kill "$real_emulator" "$orphan" 2>/dev/null; rm -rf "$work" "$short"' EXIT
+
 "$script" "$bin" >"$work/out.log" 2>&1
 status=$?
 
@@ -77,6 +90,9 @@ check "a test's VM whose store is in /tmp/hobo-*, not under TMPDIR, is booted ou
     grep -qx "bootout gui/$(id -u)/com.hobo.vm.short" "$STOP_TEST_LOG"
 check "and its launchd job and files in HOBO_HOME are removed" gone short
 check "and so is its test's folder" [ ! -e "$short" ]
+ended() { ! kill -0 "$1" 2>/dev/null; }
+check "an Android emulator left running from the test's bundle is ended" ended "$orphan"
+check "and one from a bundle that isn't a test's is left" kill -0 "$real_emulator"
 check "a VM in a store of HOBO_HOME is left" kept real
 check "and its store" [ -d "$HOBO_HOME/vms" ]
 check "a VM another hobo binary runs is left" kept other-bin

@@ -139,5 +139,18 @@ public enum AgentGuidance {
         `choose` have no touch counterpart. `cp`, `rm`, `ssh`, `ip`, `suspend` and `snapshot` refuse a simulator. \
         Work on one headless, as on a VM: `view` and `start --gui` open a window onto it only for the person at \
         the Mac, when they ask for one, and Simulator.app is never opened: don't open it.
+
+        ## Android emulators
+
+        `list` also shows Android emulators (`Android 16 (API 36), Pixel 9`), used in the same ephemeral session, \
+        always headless, with none of the macOS slots. An ephemeral clone is a copy with its source's apps and \
+        settings, and the source must be stopped to make one. `exec` runs a command in Android's own shell as its \
+        `shell` user, not root, from `/data/local/tmp`, which is also where `cp` and `rm` paths start; shared \
+        storage is `/sdcard`. `app install <emulator> <path.apk>` and `app launch <emulator> <package>` put an app in \
+        it and start it: what follows `--` goes to `am start` (`-- --es key value`), and `--wait` passes on the \
+        app's log until it exits. Its apps reach a server on this Mac at 10.0.2.2, not 127.0.0.1. `ui` drives it by \
+        touch as it does a simulator, with `button back` and `button recents` besides `home` and `lock`. \
+        `ssh`, `ip`, `suspend`, `snapshot`, `view` and `start --gui` refuse it. It isn't in `adb devices`: use hobo's \
+        commands, or `adb connect` to the address `start` prints for a tool that needs adb.
         """
 }

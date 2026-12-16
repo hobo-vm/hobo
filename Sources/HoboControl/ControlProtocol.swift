@@ -2,8 +2,8 @@ import Foundation
 import HoboCore
 
 /// The control-socket protocol between hobo clients (CLI, MCP) and a VM's `hobo _vm-run` process
-/// (`VMRunner`, or `SimulatorRunner` for an iOS simulator, which answers the requests that mean
-/// something for one).
+/// (`VMRunner`, or `DeviceRunner` for an iOS simulator or an Android emulator, which answers the
+/// requests that mean something for one).
 /// Each connection carries one request, as a line of JSON. Most get one line of JSON back;
 /// `exec`, `copy` and `remove` stream `output` lines and end with `exited`.
 public enum ControlProtocol {
@@ -46,13 +46,13 @@ public enum ControlRequest: Codable, Equatable, Sendable {
     /// hobo, as a person asking for it wants. With `activate` false (integration tests) it opens
     /// behind every other window, out of the Dock, taking nothing from whoever is at the Mac.
     case view(activate: Bool = true)
-    /// `hobo screenshot` of an iOS simulator, whose process captures its screen from the host: the
-    /// PNG as stdout `output` lines, then `exited`. A VM's screen is captured in the guest (`exec`).
+    /// `hobo screenshot` of an iOS simulator or an Android emulator, whose process captures its
+    /// screen from the host: the PNG as stdout `output` lines, then `exited`. A VM's screen is captured in the guest (`exec`).
     case screenshot
-    /// `hobo app`, in an iOS simulator: `simctl`'s messages as `output` lines, then `exited`. A
+    /// `hobo app`, in an iOS simulator or an Android emulator: its tool's messages as `output` lines, then `exited`. A
     /// launch that doesn't wait sends its `AppLaunch` as JSON on stdout; one that does sends what
     /// the app prints.
-    case app(SimulatorApp)
+    case app(GuestApp)
 
     /// Whether this request holds the VM's idle timeout while it runs: all but `status`, which isn't
     /// use, and `renew`, which only restarts it.
@@ -88,6 +88,8 @@ public struct VMRunStatus: Codable, Equatable, Sendable {
     /// What the VM process is doing now, e.g. which stop step it is on.
     public var detail: String?
     public var ipAddress: String?
+    /// What `adb connect` takes to reach an Android emulator, `127.0.0.1:<port>`.
+    public var adbAddress: String?
     /// Whether the VM's window is showing (`hobo view`, `start --gui`) rather than hidden or never
     /// opened. VM processes from before it existed don't send it.
     @MissingAsFalse public var windowShown: Bool
@@ -105,7 +107,7 @@ public struct VMRunStatus: Codable, Equatable, Sendable {
     public var startedBy: VMStarter?
 
     public init(
-        state: State, pid: Int32, detail: String? = nil, ipAddress: String? = nil, windowShown: Bool = false,
+        state: State, pid: Int32, detail: String? = nil, ipAddress: String? = nil, adbAddress: String? = nil, windowShown: Bool = false,
         idleTimeoutSeconds: Int? = nil, idleSecondsRemaining: Int? = nil, maxLifeSeconds: Int? = nil,
         lifeSecondsRemaining: Int? = nil, startedBy: VMStarter? = nil
     ) {
@@ -113,6 +115,7 @@ public struct VMRunStatus: Codable, Equatable, Sendable {
         self.pid = pid
         self.detail = detail
         self.ipAddress = ipAddress
+        self.adbAddress = adbAddress
         self.windowShown = windowShown
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.idleSecondsRemaining = idleSecondsRemaining

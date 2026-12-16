@@ -57,7 +57,8 @@ enum GuestUI {
 
     /// Runs `command` through `UIDriver` over the backend `makeBackend` gives, printing its outcome
     /// or failure as `hobo-ui` would, and gives the exit status: for the guests whose driver runs in
-    /// their own process, a Linux or Windows VM's and a simulator's (`SimulatorUI`).
+    /// their own process, a Linux or Windows VM's, a simulator's (`SimulatorUI`) and an Android
+    /// emulator's (`AndroidUI`).
     static func drive<Backend: UIBackend>(
         _ command: any ParsableCommand, json: Bool, refs: URL, onOutput: (GuestStream, Data) -> Void,
         backend makeBackend: () throws -> Backend

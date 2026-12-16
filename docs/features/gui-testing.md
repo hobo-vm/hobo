@@ -151,8 +151,9 @@ $ hobo ui win choose 'C:\Users\hobo\Documents\hello.txt' --app notepad
 - To launch an app with environment variables or arguments, use `hobo exec dev -- open -n --env
   KEY=value /Applications/App.app --args …`.
 
-On an iOS simulator, `hobo ui` taps, swipes, turns the device and shows the on-screen keyboard:
-see [iOS simulators](./simulators.md#drive-an-app-with-hobo-ui).
+On an iOS simulator or an Android emulator, `hobo ui` taps, swipes, turns the device and shows the
+on-screen keyboard: see [iOS simulators](./simulators.md#drive-an-app-with-hobo-ui) and
+[Android emulators](./android.md#drive-an-app-with-hobo-ui).
 
 ## Driving the UI yourself
 

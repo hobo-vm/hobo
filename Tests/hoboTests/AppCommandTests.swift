@@ -11,8 +11,7 @@ struct AppCommandTests {
         #expect(launch.arguments == ["--port", "8080"])
     }
 
-    @Test func launchRefusesABadBundleIDOrEnvironmentBeforeAskingTheSimulator() {
-        #expect(throws: (any Error).self) { try AppLaunchCommand.parse(["iphone", "../x"]) }
+    @Test func launchRefusesABadEnvironmentBeforeAskingTheSimulator() {
         #expect(throws: (any Error).self) { try AppLaunchCommand.parse(["iphone", "com.example.App", "--env", "NOVALUE"]) }
     }
 
@@ -20,6 +19,13 @@ struct AppCommandTests {
         #expect(try AppInstall.parse(["iphone", "Build/My.app"]).path == "Build/My.app")
         #expect(try AppTerminate.parse(["iphone", "com.example.App"]).bundleID == "com.example.App")
         #expect(try AppUninstall.parse(["iphone", "com.example.App", "--json"]).json)
+    }
+
+    @Test func initsVariantIsForAnEmulatorAndItsDeviceForEither() throws {
+        let android = try Init.parse(["--os", "android", "36", "--device", "Pixel 9", "--variant", "default"])
+        #expect(android.pin == "36" && android.device == "Pixel 9" && android.variant == "default")
+        #expect(throws: (any Error).self) { try Init.parse(["--os", "ios", "--variant", "default"]) }
+        #expect(throws: (any Error).self) { try Init.parse(["--os", "linux", "--device", "Pixel 9"]) }
     }
 
     @Test func initsDeviceIsForASimulator() throws {

@@ -10,6 +10,8 @@ public struct RecipeDraft: Equatable, Sendable {
         case windows(iso: String, sha256: String)
         /// An iOS simulator: an installed runtime's name and a device type's.
         case simulator(runtime: String, device: String)
+        /// An Android emulator: an installed system image's API level and variant, and a device type's name.
+        case android(AndroidDevice)
     }
 
     public var source: Source
@@ -26,6 +28,7 @@ public struct RecipeDraft: Equatable, Sendable {
         case .linux(let image, let desktop): Recipe.template(pinnedTo: image, desktop: desktop)
         case .windows(let iso, let sha256): Recipe.template(windowsISO: iso, sha256: sha256)
         case .simulator(let runtime, let device): Recipe.template(simulator: runtime, device: device)
+        case .android(let android): Recipe.template(android: android)
         }
     }
 }

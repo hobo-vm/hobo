@@ -121,6 +121,31 @@ extension Recipe {
         """
     }
 
+    /// The starter `Hobo.toml` written by `hobo init --os android`.
+    public static func template(android: AndroidDevice) -> String {
+        """
+        # Hobo recipe: make an Android emulator from it with `hobo create <name>`.
+        # It runs headless, from the Android SDK on this Mac, and takes no [[provision]] steps:
+        # prepare it once (hobo start, hobo app install, hobo exec -- settings put …, hobo stop),
+        # then run each test in a throwaway clone (hobo start <name> --ephemeral), which keeps its
+        # apps and settings.
+
+        cpus   = \(defaultCPUs)
+        memory = "\(defaultMemory(for: .android))"
+        # For apps and files. It can't change later.
+        disk   = "\(defaultDisk(for: .android))"
+
+        [source]
+        # A system image the SDK has installed, by API level (\(android.apiLevel)) and variant (google_apis,
+        # google_apis_playstore or default, which is Android without Google's services), and a device
+        # type, which is the screen it has: `hobo images --os android` lists them all.
+        android = "\(android.apiLevel)"
+        variant = "\(android.variant)"
+        device  = "\(android.device)"
+
+        """
+    }
+
     /// Installs `ubuntu-desktop-minimal` and sets it up for unattended use: GDM logs hobo in at
     /// boot, GNOME's first-login and post-upgrade welcome wizards never run (the second ignores
     /// `gnome-initial-setup-done`), and the session never blanks or locks, so screenshots and UI
