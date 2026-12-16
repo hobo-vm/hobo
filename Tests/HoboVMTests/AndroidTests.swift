@@ -2,6 +2,7 @@ import Foundation
 import HoboControl
 @testable import HoboCore
 import HoboUICore
+import Synchronization
 import Testing
 @testable import HoboVM
 
@@ -70,5 +71,72 @@ import Testing
         await #expect(throws: refusal(.coldStart)) { try await lifecycle.start("droid", cold: true, startedBy: nil) }
         await #expect(throws: refusal(.suspend)) { try await lifecycle.suspend("droid") }
         await #expect(throws: refusal(.snapshots)) { try await lifecycle.saveSnapshot("droid", tag: "a") }
+    }
+}
+
+/// `hobo app` in an emulator, against an adb that answers as Android does.
+@Suite struct AndroidAppsTests {
+    /// What adb was asked to run, and answers each Android shell script with `answer`.
+    final class Guest: Sendable {
+        let scripts = Mutex<[String]>([])
+        let answer: @Sendable (String) -> HostTool.Output
+
+        init(_ answer: @escaping @Sendable (String) -> HostTool.Output) { self.answer = answer }
+
+        var apps: AndroidApps {
+            AndroidApps(adb: Adb(executable: URL(filePath: "/sdk/adb"), ports: AndroidPorts(console: 5700)) { [self] arguments, _ in
+                let script = arguments.last ?? ""
+                scripts.withLock { $0.append(script) }
+                return answer(script)
+            })
+        }
+    }
+
+    private static func said(_ text: String) -> HostTool.Output { HostTool.Output(status: 0, stdout: Data(text.utf8)) }
+
+    /// Android as it answers for an installed app with a launcher screen; `started` is what `am start` prints.
+    private static func android(started: String = "Status: ok\nComplete\n") -> Guest {
+        Guest { script in
+            if script.hasPrefix("cmd package resolve-activity") { return said("priority=0 preferredOrder=0\ncom.example.app/.MainActivity\n") }
+            if script.hasPrefix("am start") { return said(started) }
+            if script.hasPrefix("pidof") { return said("4321\n") }
+            return said("")
+        }
+    }
+
+    @Test func aLaunchOpensTheLauncherScreenAndReportsItsProcess() async throws {
+        let guest = Self.android()
+        let printed = Mutex(Data())
+        let status = try await guest.apps.run(.launch(bundleID: "com.example.app", arguments: ["--es", "k", "a b"])) { _, data in
+            printed.withLock { $0.append(data) }
+        }
+        #expect(status == 0)
+        #expect(try JSONDecoder().decode(AppLaunch.self, from: printed.withLock { $0 }) == AppLaunch(bundleID: "com.example.app", pid: 4321))
+        let start = try #require(guest.scripts.withLock { $0 }.first { $0.hasPrefix("am start") })
+        #expect(start.hasSuffix(" -n 'com.example.app/.MainActivity' '--es' 'k' 'a b'"))
+    }
+
+    @Test func anAppWithNoLauncherScreenIsSaidToHaveNone() async {
+        let guest = Guest { _ in Self.said("No activity found\n") }
+        await #expect(throws: AndroidError.noLauncher("com.example.app")) {
+            try await guest.apps.run(.launch(bundleID: "com.example.app")) { _, _ in }
+        }
+    }
+
+    /// am exits 0 for some failures, which it says only in what it prints.
+    @Test func aStartAmRefusesFailsWithWhatItSaid() async {
+        let guest = Self.android(started: "Starting: Intent { }\nError: Activity not started, unable to resolve Intent\n")
+        await #expect(throws: AndroidError.failed("launching com.example.app", 0, "Error: Activity not started, unable to resolve Intent")) {
+            try await guest.apps.run(.launch(bundleID: "com.example.app")) { _, _ in }
+        }
+    }
+
+    /// A package name goes into Android's shell, so one that isn't a package name never reaches it.
+    @Test func aBadPackageNameRunsNothing() async {
+        let guest = Self.android()
+        for app in [GuestApp.launch(bundleID: "a.b; reboot"), .terminate(bundleID: "a.b && x"), .uninstall(bundleID: "$(x).b")] {
+            await #expect(throws: GuestAppError.self) { try await guest.apps.run(app) { _, _ in } }
+        }
+        #expect(guest.scripts.withLock { $0 }.isEmpty)
     }
 }
