@@ -7,7 +7,7 @@ BIN := $(STAGE)/bin/hobo
 PREFIX ?= /usr/local
 
 .DEFAULT_GOAL := help
-.PHONY: help build sign install release release-test test integration-test test-vms readme readme-check windows-ui windows-ui-check android-ui android-ui-check site site-preview site-deploy site-test clean
+.PHONY: help build sign install install-release release release-test test integration-test test-vms readme readme-check windows-ui windows-ui-check android-ui android-ui-check site site-preview site-deploy site-test clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -35,10 +35,16 @@ install: sign ## Install bin/hobo and share/hobo under PREFIX (default /usr/loca
 	  sh -c "$$copy" 2>/dev/null || sudo sh -c "$$copy"
 	rm -f $(HOME)/.local/bin/hobo
 	@if grep -qs '^hobo-version:' $(SKILL); then $(PREFIX)/bin/hobo claude install; fi
+	@echo "A shell that already ran hobo remembers its old path: run hash -r there, or open a new shell"
+
+# The way back: scripts/install-release.sh installs the tap's newest release with Homebrew, then
+# removes what install put under PREFIX.
+install-release: ## Go back to the release: brew install hobo-vm/tap/hobo, then remove the make install copy under PREFIX
+	PREFIX="$(PREFIX)" scripts/install-release.sh
 
 # A release is cut on main by scripts/release.sh; scripts/package.sh makes what it publishes.
-release: ## Cut a release: tests, tarball, tag, GitHub release and Homebrew tap (VERSION=x.y.z, default the next minor)
-	VERSION="$(VERSION)" scripts/release.sh
+release: ## Cut a release: tests, tarball, tag, GitHub release and Homebrew tap, then install-release (VERSION=x.y.z, default the next minor)
+	VERSION="$(VERSION)" PREFIX="$(PREFIX)" scripts/release.sh
 
 release-test: sign ## Package .build/dist (tarball, formula) and brew install the formula from the local tarball
 	scripts/package.sh --test
@@ -47,6 +53,7 @@ test: readme-check windows-ui-check android-ui-check site-test ## README and hob
 	Tests/release/changelog-test.sh
 	Tests/release/stop-test-vms-test.sh
 	Tests/release/release-test.sh
+	Tests/release/install-release-test.sh
 	swift test
 	cd Agent && go test ./...
 

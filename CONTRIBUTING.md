@@ -19,7 +19,11 @@ and update it when a decision changes.
 | `make test` | README and Windows backend checks, the docs site's checks (`make site-test`), `swift test`, and `go test` in `Agent/` |
 | `make sign` | Release build staged in `.build/hobo` (`bin/hobo`, `share/hobo`), signed with the virtualization entitlement |
 | `make install` | `make sign`, then copies it under `/usr/local` (`PREFIX`), uninstalling a hobo Homebrew installed |
+| `make install-release` | The way back: installs the newest release with Homebrew (`brew install hobo-vm/tap/hobo`, or `brew upgrade`), then removes the `make install` copy under `PREFIX`, and says which hobo is now on `PATH` |
 | `make help` | Every target |
+
+After either switch, a shell that already ran `hobo` remembers the old path: run `hash -r` there,
+or open a new one, or bash fails with `No such file or directory`.
 
 `make test` is what a change has to pass. It needs no VMs.
 
@@ -92,9 +96,10 @@ yes, it pushes the tag, creates the GitHub release with the version's changelog 
 notes, commits the formula to the tap, and pushes the commit to `main` last, then moves your
 `main` to it. It then publishes the docs site from the release's commit (`scripts/site.sh deploy`;
 see [Docs](#docs)), so the site describes the hobo people install. The release stands if that
-fails, and it prints `run: make site-deploy`. Last, it installs the release as a user would, with
-`brew install hobo-vm/tap/hobo` in place of any hobo Homebrew had, and checks that its
-`hobo --version` prints the new version.
+fails, and it prints `run: make site-deploy`. Last, it runs `make install-release`, which installs
+the release as a user would, with `brew install hobo-vm/tap/hobo`, and removes a `make install`
+build, so your Mac runs what was just published, and it checks that Homebrew's `hobo --version`
+prints the new version.
 
 `make release-test` is the part to run when you change the packaging. It writes the tarball and
 the formula to `.build/dist`, installs the formula with Homebrew from the local tarball (through
