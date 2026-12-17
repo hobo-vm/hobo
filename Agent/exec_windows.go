@@ -100,7 +100,7 @@ func waitStatus(cmd *exec.Cmd, name string) int {
 // runPowerShellLine runs line as serve ran every command before `hobo-agent exec`: in a
 // PowerShell that reads it from a file, since it may be longer than a command line.
 func runPowerShellLine(line string) int {
-	file, err := writeTempFile(os.Getenv("USERPROFILE"), "hobo-command-*.ps1", line)
+	file, err := writeLineFile(os.Getenv("USERPROFILE"), line)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "hobo-agent exec: %v\n", err)
 		return 126
