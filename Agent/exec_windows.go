@@ -59,7 +59,7 @@ func runExecLauncher(path string) {
 	if !strings.Contains(strings.ToUpper(";"+pathExt+";"), ";.CPL;") {
 		pathExt += ";.CPL"
 	}
-	resolver := execResolver{path: os.Getenv("PATH"), pathExt: pathExt, isFile: isRegularFile, shadows: isPowerShellCommand}
+	resolver := execResolver{path: os.Getenv("PATH"), pathExt: pathExt, isFile: isRegularFile}
 	if program, ok := resolver.resolve(job.Argv); ok {
 		os.Exit(runDirect(job.Argv[0], program, directCommandLine(program, job.Argv[1:])))
 	}
@@ -83,7 +83,17 @@ func runDirect(name, program, commandLine string) int {
 		}
 		return 126
 	}
-	_ = cmd.Wait()
+	return waitStatus(cmd, name)
+}
+
+// waitStatus waits for a started command and gives its exit status, or 126 with Wait's error when
+// there is none to give.
+func waitStatus(cmd *exec.Cmd, name string) int {
+	err := cmd.Wait()
+	if cmd.ProcessState == nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", name, err)
+		return 126
+	}
 	return cmd.ProcessState.ExitCode()
 }
 
@@ -103,8 +113,7 @@ func runPowerShellLine(line string) int {
 		fmt.Fprintf(os.Stderr, "hobo-agent exec: starting PowerShell: %v\n", err)
 		return 126
 	}
-	_ = cmd.Wait()
-	return cmd.ProcessState.ExitCode()
+	return waitStatus(cmd, "hobo-agent exec")
 }
 
 // isRegularFile: there, and not a directory. An app execution alias (WindowsApps\winget.exe) is a

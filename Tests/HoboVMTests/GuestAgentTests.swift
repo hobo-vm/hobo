@@ -108,6 +108,24 @@ import Testing
         #expect(try AgentFetchServer.binary(for: "ui-freebsd-arm64") == nil)
     }
 
+    // A Windows agent starts a program itself from the argv (Agent/exec_windows.go), and runs the
+    // PowerShell line for anything else; other agents have only the line.
+    @Test(arguments: [
+        (WindowsVMBundle.self as any VMBundle.Type, true), (MacVMBundle.self, false), (LinuxVMBundle.self, false),
+    ])
+    func execSendsTheArgvOnlyToAWindowsAgent(platform: any VMBundle.Type, carriesArgv: Bool) async throws {
+        let argv = Mutex<[String]?>(nil)
+        let command = Mutex<String?>(nil)
+        let agent = guestAgent { request, socket in
+            argv.withLock { $0 = request["argv"] as? [String] }
+            command.withLock { $0 = request["command"] as? String }
+            try sendExit(0, on: socket)
+        }
+        _ = try await agent.exec(["cmd", "/c", "exit 0"], gui: false, platform: platform) { _, _ in }
+        #expect(argv.withLock { $0 } == (carriesArgv ? ["cmd", "/c", "exit 0"] : nil))
+        #expect(command.withLock { $0 } == platform.agentCommand(["cmd", "/c", "exit 0"], gui: false))
+    }
+
     @Test func anErrorFrameIsARefusal() async throws {
         let agent = guestAgent { _, socket in try socket.writeFrame(.error, Data("unknown request".utf8)) }
         await #expect(throws: AgentError.refused("unknown request")) {

@@ -6,9 +6,10 @@ import (
 
 // A Windows exec's command resolved without PowerShell (`hobo-agent exec`, exec_windows.go).
 // exec.ps1 resolves a command with Get-Command, which takes about a second to start PowerShell
-// for; this resolves the commands it would certainly resolve to a program Windows starts as it
-// is, and leaves every other to exec.ps1, so that what runs is the same either way. Platform
-// neutral, with Windows' path rules spelled out, so that it is tested on the host.
+// for; this finds the program on PATH that Windows starts as it is, and leaves every other
+// command to exec.ps1. A program wins over a PowerShell alias of its name (`curl` is curl.exe,
+// not Invoke-WebRequest), as on macOS and Linux, which have no aliases. Platform neutral, with
+// Windows' path rules spelled out, so that it is tested on the host.
 
 // directExtensions are what CreateProcess starts as itself. A .bat or .cmd goes through cmd.exe,
 // and the rest of PATHEXT through their file associations, so those are left to exec.ps1.
@@ -16,22 +17,21 @@ var directExtensions = map[string]bool{".exe": true, ".com": true}
 
 // execResolver finds a command's program the way Get-Command would, or says to ask it.
 type execResolver struct {
-	path    string                 // the user's PATH
-	pathExt string                 // the user's PATHEXT
-	isFile  func(string) bool      // whether a path is a file (not a directory)
-	shadows func(name string) bool // whether PowerShell has a command of that name
+	path    string            // the user's PATH
+	pathExt string            // the user's PATHEXT
+	isFile  func(string) bool // whether a path is a file (not a directory)
 }
 
-// resolve gives the program Get-Command would pick for argv[0], when it is certainly an .exe or
-// .com that PowerShell has no alias, function or cmdlet in front of; ok is false otherwise.
+// resolve gives the program on PATH for argv[0], when it is an .exe or .com; ok is false when
+// argv[0] is a script, a batch file, a relative path or not on PATH (a cmdlet, say).
 func (r execResolver) resolve(argv []string) (program string, ok bool) {
 	if len(argv) == 0 {
 		return "", false
 	}
 	name := argv[0]
-	// Wildcards Get-Command expands; a hyphen as cmdlets' Verb-Noun has; a quote or a dollar sign
-	// that would mean something to PowerShell first.
-	if name == "" || strings.ContainsAny(name, "*?[]`'\"$-;&|(){}<>,@#") {
+	// Wildcards Get-Command expands; a quote or a dollar sign that would mean something to
+	// PowerShell first. A hyphen is no reason: cmdlets (Get-Date) aren't on PATH anyway.
+	if name == "" || strings.ContainsAny(name, "*?[]`'\"$;&|(){}<>,@#") {
 		return "", false
 	}
 	if isWindowsAbsolute(name) {
@@ -44,12 +44,8 @@ func (r execResolver) resolve(argv []string) (program string, ok bool) {
 	if strings.ContainsAny(name, `\/:`) {
 		return "", false
 	}
-	lower := strings.ToLower(name)
-	if r.shadows(lower) {
-		return "", false
-	}
 	var candidates []string
-	if ext := windowsExtension(lower); ext != "" {
+	if ext := windowsExtension(name); ext != "" {
 		candidates = []string{name}
 	} else {
 		// A script of the name is PowerShell's to run, wherever it is on PATH relative to a program.
@@ -142,50 +138,3 @@ func directCommandLine(program string, args []string) string {
 	}
 	return line
 }
-
-// isPowerShellCommand says whether Windows PowerShell 5.1, with no profile, has an alias,
-// function or cmdlet of this lower-cased name with no hyphen in it: one Get-Command would pick
-// before a program on PATH. Listed on Windows 11 build 26200 with
-//
-//	Get-Command -CommandType Alias,Function,Filter,Cmdlet | ? Name -notmatch '-' | % Name
-//
-// less the drive functions (C: and the like), which a name without a colon can't be. Windows
-// PowerShell 5.1 no longer changes; a module installed later that adds such a name would be
-// passed by, which is why a name only ever goes straight to a program that is an .exe or .com.
-func isPowerShellCommand(name string) bool { return powerShellCommands[name] }
-
-var powerShellCommands = func() map[string]bool {
-	names := []string{
-		"%", "?", "ac", "afterall", "aftereach", "algm", "asnp", "beforeall", "beforeeach", "blsmba",
-		"blsmbclas", "cat", "cd", "cd..", "cd\\", "cfs", "chdir", "clc", "clear", "clhy", "cli", "clp",
-		"cls", "clv", "cmpcfg", "cnsn", "compare", "configuration", "context", "copy", "cp", "cpi", "cpp",
-		"cssmbo", "cssmbse", "curl", "cvpa", "dbp", "del", "describe", "diff", "dir", "dlu", "dnsn",
-		"dsmbd", "ebp", "echo", "elu", "epal", "epcsv", "epsn", "erase", "esmbd", "etsn", "exsn", "fc",
-		"fhx", "fimo", "fl", "foreach", "ft", "fw", "gal", "gbp", "gc", "gcai", "gcb", "gcfg", "gcfgs",
-		"gci", "gcim", "gcls", "gcm", "gcms", "gcs", "gdr", "ghy", "gi", "gin", "gip", "gjb", "gl",
-		"glcm", "glg", "glgm", "glu", "gm", "gmo", "gp", "gps", "gpv", "group", "grsmba", "grsmbclas",
-		"gsmba", "gsmbb", "gsmbc", "gsmbcc", "gsmbccm", "gsmbclas", "gsmbcn", "gsmbd", "gsmbgm", "gsmbm",
-		"gsmbmc", "gsmbo", "gsmbs", "gsmbsap", "gsmbsc", "gsmbscm", "gsmbscp", "gsmbse", "gsmbsn",
-		"gsmbt", "gsmbw", "gsn", "gsnp", "gsv", "gtz", "gu", "gv", "gwmi", "h", "help", "history", "icim",
-		"icm", "iex", "ihy", "ii", "importsystemmodules", "in", "inmo", "inmodulescope", "ipal", "ipcsv",
-		"ipmo", "ipsn", "irm", "iru", "ise", "it", "iwmi", "iwr", "kill", "lp", "ls", "man", "md",
-		"measure", "mi", "mkdir", "mock", "more", "mount", "move", "mp", "msmbw", "mv", "nal", "ncim",
-		"ncms", "ncso", "ndr", "ni", "nlg", "nlu", "nmo", "npssc", "nsmbccm", "nsmbgm", "nsmbm", "nsmbs",
-		"nsmbsap", "nsmbscm", "nsmbt", "nsn", "nv", "nwsn", "ogv", "oh", "oss", "pause", "pbcfg", "pfn",
-		"popd", "prompt", "ps", "psconsolehostreadline", "pumo", "pushd", "pwd", "r", "rbp", "rcie",
-		"rcim", "rcjb", "rcms", "rcsn", "rd", "rdr", "ren", "ri", "rjb", "rksmba", "rksmbclas", "rlg",
-		"rlgm", "rlu", "rm", "rmdir", "rmo", "rni", "rnlg", "rnlu", "rnp", "rp", "rsmbb", "rsmbc",
-		"rsmbcc", "rsmbccm", "rsmbgm", "rsmbm", "rsmbs", "rsmbsap", "rsmbsc", "rsmbscm", "rsmbt", "rsn",
-		"rsnp", "rtcfg", "rujb", "rv", "rvpa", "rwmi", "sacfg", "safegetcommand", "sajb", "sal", "saps",
-		"sasv", "sbp", "sc", "scb", "scim", "select", "set", "setup", "shcm", "should", "si", "sl",
-		"slcm", "sleep", "slg", "sls", "slu", "sort", "sp", "spjb", "spps", "spsv", "ssmbb", "ssmbcc",
-		"ssmbccm", "ssmbp", "ssmbs", "ssmbsap", "ssmbsc", "ssmbscm", "start", "stz", "sujb", "sv", "swmi",
-		"tabexpansion2", "tcfg", "tee", "tid", "tnc", "trcm", "type", "udsmbmc", "ulsmba", "ulsmbclas",
-		"upcfg", "upmo", "wget", "where", "wjb", "write",
-	}
-	set := make(map[string]bool, len(names))
-	for _, name := range names {
-		set[name] = true
-	}
-	return set
-}()

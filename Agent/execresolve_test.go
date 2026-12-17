@@ -19,7 +19,6 @@ func testResolver(files ...string) execResolver {
 		path:    `C:\Windows\system32;C:\Windows;"C:\Program Files\Git\cmd";;C:\Users\hobo\AppData\Local\Microsoft\WindowsApps;C:\tools\`,
 		pathExt: ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC;.CPL",
 		isFile:  fakeFiles(files...),
-		shadows: isPowerShellCommand,
 	}
 }
 
@@ -42,24 +41,36 @@ func TestResolveStartsProgramsOnPathItself(t *testing.T) {
 	}
 }
 
-func TestResolveLeavesPowerShellsCommandsToIt(t *testing.T) {
-	// Every one of these is a program on PATH too, which PowerShell passes over for its own command.
+func TestResolvePrefersProgramsToPowerShellsAliases(t *testing.T) {
+	// Each is a PowerShell alias as well as a program on PATH: the program wins, as on macOS and Linux.
 	r := testResolver(`C:\Windows\system32\curl.exe`, `C:\Windows\system32\where.exe`, `C:\Windows\system32\sort.exe`,
-		`C:\Windows\system32\sc.exe`, `C:\Windows\system32\fc.exe`, `C:\tools\git-lfs.exe`)
+		`C:\Windows\system32\sc.exe`, `C:\Windows\system32\fc.exe`, `C:\Windows\system32\more.com`, `C:\tools\git-lfs.exe`)
+	for name, want := range map[string]string{
+		"curl":    `C:\Windows\system32\curl.exe`,
+		"where":   `C:\Windows\system32\where.exe`,
+		"Where":   `C:\Windows\system32\Where.exe`,
+		"sort":    `C:\Windows\system32\sort.exe`,
+		"sc":      `C:\Windows\system32\sc.exe`,
+		"fc":      `C:\Windows\system32\fc.exe`,
+		"more":    `C:\Windows\system32\more.com`,
+		"git-lfs": `C:\tools\git-lfs.exe`, // a hyphen is no sign of a cmdlet
+	} {
+		if got, ok := r.resolve([]string{name}); !ok || got != want {
+			t.Errorf("%s: got %q, %v; want %q", name, got, ok, want)
+		}
+	}
+}
+
+func TestResolveLeavesWhatIsNotAProgramOnPathToPowerShell(t *testing.T) {
+	r := testResolver(`C:\Windows\system32\cmd.exe`)
 	for _, name := range []string{
-		"curl", "where", "sort", "sc", "fc", "Where", // aliases
-		"Get-Date", "Write-Output", "git-lfs", // Verb-Noun shaped: a cmdlet, or a program only Get-Command can tell from one
-		"mkdir", "more", "help", // functions
+		"Get-Date", "Write-Output", "ls", "echo", "mkdir", // cmdlets, aliases and functions with no program of the name
 		"%", "?", "g*", "[ab]", // wildcards
 		"", "$env:x", "a;b", "'quoted'",
 	} {
 		if got, ok := r.resolve([]string{name}); ok {
 			t.Errorf("%q went straight to %q", name, got)
 		}
-	}
-	// With an extension it is the program, as Get-Command curl.exe finds it.
-	if got, ok := r.resolve([]string{"curl.exe"}); !ok || got != `C:\Windows\system32\curl.exe` {
-		t.Errorf("curl.exe: %q, %v", got, ok)
 	}
 }
 

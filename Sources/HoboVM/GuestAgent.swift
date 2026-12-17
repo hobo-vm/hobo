@@ -61,7 +61,7 @@ public struct GuestAgent: GuestShell {
     private func execRequest(_ command: [String], gui: Bool, platform: any VMBundle.Type, tool: String?) throws -> AgentRequest {
         var request = AgentRequest(op: "exec", command: platform.agentCommand(command, gui: gui), user: user)
         // A Windows agent starts a program itself, without the PowerShell the command line needs
-        // (`Agent/exec_windows.go`); one from before this runs the command line, as before.
+        // (`Agent/exec_windows.go`), and runs the command line for anything else.
         if platform.goos == "windows" { request.argv = command }
         request.tool = tool
         request.toolDigest = try tool.flatMap { try AgentFetchServer.digest($0, goos: platform.goos) }

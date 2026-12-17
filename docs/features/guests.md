@@ -66,8 +66,10 @@ hobo exec win -- powershell.exe -Command 'Get-ComputerInfo | Select-Object OsNam
   [Microsoft](https://www.microsoft.com/en-us/software-download/windows11arm64); there's no
   catalog. `create` installs it without Setup's screens in about 8 minutes, and a clone boots to
   SSH in about 11 seconds.
-- `hobo` is an administrator, logged in at boot. SSH's shell is PowerShell, so `hobo exec` and
-  `[[provision]]` scripts are PowerShell.
+- `hobo` is an administrator, logged in at boot. SSH's shell is PowerShell, so `[[provision]]`
+  scripts are PowerShell. `hobo exec` starts a program it finds on PATH directly, so
+  `hobo exec win -- curl …` runs `curl.exe` rather than PowerShell's `curl` alias. Anything else
+  it runs in PowerShell: cmdlets such as `Get-Date`, scripts and batch files.
 - The display is a fixed 1024×768, which the window scales. `[windows] resizable_display = true`
   gives 1920×1200 that follows the window, but installs a test-signed display driver, so Windows
   runs in Test Mode with a watermark on the desktop.
