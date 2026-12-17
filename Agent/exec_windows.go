@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"strings"
 	"syscall"
 )
 
@@ -50,16 +49,7 @@ func runExecLauncher(path string) {
 	procSetConsoleOutputCP.Call(codePageUTF8)
 	procSetConsoleCP.Call(codePageUTF8)
 
-	pathExt := os.Getenv("PATHEXT")
-	if pathExt == "" {
-		pathExt = ".COM;.EXE;.BAT;.CMD"
-	}
-	// Windows PowerShell adds .CPL to PATHEXT, so its Get-Command finds a control panel item of
-	// the name too, which only it can run.
-	if !strings.Contains(strings.ToUpper(";"+pathExt+";"), ";.CPL;") {
-		pathExt += ";.CPL"
-	}
-	resolver := execResolver{path: os.Getenv("PATH"), pathExt: pathExt, isFile: isRegularFile}
+	resolver := execResolver{path: os.Getenv("PATH"), pathExt: powerShellPathExt(os.Getenv("PATHEXT")), isFile: isRegularFile}
 	if program, ok := resolver.resolve(job.Argv); ok {
 		os.Remove(path)
 		os.Exit(runDirect(job.Argv[0], program, directCommandLine(program, job.Argv[1:])))

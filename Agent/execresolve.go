@@ -78,6 +78,18 @@ func (r execResolver) resolve(argv []string) (program string, ok bool) {
 	return "", false
 }
 
+// powerShellPathExt is the PATHEXT Get-Command searches with, given the user's: Windows
+// PowerShell adds .CPL, so it finds a control panel item of the name too, which only it can run.
+func powerShellPathExt(pathExt string) string {
+	if pathExt == "" {
+		pathExt = ".COM;.EXE;.BAT;.CMD"
+	}
+	if !strings.Contains(strings.ToUpper(";"+pathExt+";"), ";.CPL;") {
+		pathExt += ";.CPL"
+	}
+	return pathExt
+}
+
 // isWindowsAbsolute: C:\x, C:/x or \\server\share\x.
 func isWindowsAbsolute(path string) bool {
 	if strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, `//`) {

@@ -24,7 +24,7 @@ func testResolver(files ...string) execResolver {
 
 func TestResolveStartsProgramsOnPathItself(t *testing.T) {
 	r := testResolver(`C:\Windows\system32\cmd.exe`, `C:\Program Files\Git\cmd\git.exe`,
-		`C:\Users\hobo\AppData\Local\Microsoft\WindowsApps\winget.exe`, `C:\tools\tool.com`)
+		`C:\Users\hobo\AppData\Local\Microsoft\WindowsApps\winget.exe`, `C:\tools\tool.com`, `\\server\share\tool.exe`)
 	for name, want := range map[string]string{
 		"cmd":                         `C:\Windows\system32\cmd.exe`,
 		"CMD.EXE":                     `C:\Windows\system32\CMD.EXE`,
@@ -33,6 +33,7 @@ func TestResolveStartsProgramsOnPathItself(t *testing.T) {
 		"tool":                        `C:\tools\tool.com`, // a trailing backslash on the entry
 		`C:\Windows\system32\cmd.exe`: `C:\Windows\system32\cmd.exe`,
 		`C:/Windows/system32/cmd.exe`: `C:/Windows/system32/cmd.exe`,
+		`\\server\share\tool.exe`:     `\\server\share\tool.exe`,
 	} {
 		got, ok := r.resolve([]string{name, "/c", "exit 0"})
 		if !ok || got != want {
@@ -89,6 +90,29 @@ func TestResolveLeavesScriptsAndOtherFilesToPowerShell(t *testing.T) {
 	} {
 		if got, ok := r.resolve([]string{name}); ok {
 			t.Errorf("%q went straight to %q", name, got)
+		}
+	}
+}
+
+func TestResolveLeavesAControlPanelItemToPowerShell(t *testing.T) {
+	r := testResolver(`C:\Windows\system32\desk.cpl`, `C:\Windows\desk.exe`)
+	r.pathExt = powerShellPathExt(".COM;.EXE")
+	if got, ok := r.resolve([]string{"desk"}); ok {
+		t.Errorf("desk went straight to %q", got)
+	}
+}
+
+// Get-Command's PATHEXT: the user's, or Windows' own without one, with Windows PowerShell's .CPL.
+func TestPowerShellPathExtAddsControlPanelItems(t *testing.T) {
+	for pathExt, want := range map[string]string{
+		"":                ".COM;.EXE;.BAT;.CMD;.CPL",
+		".COM;.EXE":       ".COM;.EXE;.CPL",
+		".COM;.EXE;.CPL":  ".COM;.EXE;.CPL",
+		".cpl;.COM;.EXE":  ".cpl;.COM;.EXE",
+		".COM;.EXE;.CPLX": ".COM;.EXE;.CPLX;.CPL",
+	} {
+		if got := powerShellPathExt(pathExt); got != want {
+			t.Errorf("%q: got %q, want %q", pathExt, got, want)
 		}
 	}
 }
