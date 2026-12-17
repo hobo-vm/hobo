@@ -158,6 +158,8 @@ struct WindowsGuestTests {
         // Plain exec: output, exit statuses, quoting, PowerShell commands, binary output.
         #expect(try session.run(["exec", "vm", "--", "cmd.exe", "/c", "exit 7"]).status == 7)
         #expect(try session.run(["exec", "vm", "--", "nosuchprogram"]).status == 127)
+        // A program on PATH, not PowerShell's alias of its name (Invoke-WebRequest).
+        #expect(try session.run(["exec", "vm", "--", "curl", "--version"]).text.contains("libcurl"))
         // Found, but not something Windows can start.
         for gui in [[], ["--gui"]] {
             #expect(try session.run(["exec", "vm"] + gui + ["--", #"C:\Windows\win.ini"#]).status == 126, "\(gui)")
