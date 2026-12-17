@@ -1,9 +1,9 @@
 #!/bin/bash
 # Test of scripts/install-release.sh: that it installs the tap's newest hobo with Homebrew in place
 # of what is there (nothing, an older release, the same release, one from another tap) and then
-# takes out a make install copy under PREFIX, and that a failed or unlinked install leaves that copy. brew is
-# a stand-in with a prefix of its own that records what it is asked; the tap is a git clone of a
-# bare repo, so the script's pull of it is real.
+# takes out a make install copy under PREFIX, and that a failed, unlinked or pinned install leaves
+# that copy. brew is a stand-in with a prefix of its own that records what it is asked; the tap is
+# a git clone of a bare repo, so the script's pull of it is real.
 #
 # Usage: install-release-test.sh
 
@@ -31,7 +31,8 @@ mkdir -p "$work/bin" "$data"
 export INSTALL_TEST_DATA="$data"
 # brew: its prefix is $data/brew and the tap's checkout $data/tap. install and upgrade put a hobo
 # of the tap formula's version in, recorded as from the formula's tap, unless $data/brew-fails is
-# there. Every call is logged in $data/brew.log.
+# there (they fail) or $data/brew-pinned (they succeed and change nothing). Every call is logged in
+# $data/brew.log.
 cat >"$work/bin/brew" <<'EOF'
 #!/bin/bash
 d="$INSTALL_TEST_DATA"
@@ -51,6 +52,7 @@ case "$1" in
     list) [ -e "$d/brew/opt/hobo" ] ;;
     install | upgrade)
         [ ! -e "$d/brew-fails" ] || exit 1
+        [ ! -e "$d/brew-pinned" ] || exit 0
         f="${*: -1}"
         put_in "${f%/hobo}" "$(newest)"
         [ ! -e "$d/brew-unlinked" ] || rm "$d/brew/bin/hobo" ;;
@@ -161,6 +163,17 @@ unlinked_install() {
     [ -e "$prefix/bin/hobo" ] && [ -e "$prefix/share/hobo/agent" ]
 }
 check "an install brew didn't link leaves the make install copy" unlinked_install
+
+pinned_release() {
+    fresh
+    "$work/bin/brew" install --formula hobo-vm/tap/hobo
+    publish 1.1.0
+    touch "$data/brew-pinned"
+    ! run || { echo "it succeeded"; return 1; }
+    grep -q "Homebrew's $data/brew/bin/hobo is 1.0.0, not hobo 1.1.0" "$data/out" || { cat "$data/out"; return 1; }
+    [ -e "$prefix/bin/hobo" ] && [ -e "$prefix/share/hobo/agent" ]
+}
+check "an upgrade that leaves an older release (pinned) leaves the make install copy" pinned_release
 
 needs_sudo() {
     fresh
