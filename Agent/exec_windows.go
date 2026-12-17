@@ -36,12 +36,12 @@ const (
 // exec.ps1 as before. That saves the second or so PowerShell takes to start on every exec.
 func runExecLauncher(path string) {
 	data, err := os.ReadFile(path)
-	os.Remove(path)
 	var job execJob
 	if err == nil {
 		err = json.Unmarshal(data, &job)
 	}
 	if err != nil {
+		os.Remove(path)
 		fmt.Fprintf(os.Stderr, "hobo-agent exec: %v\n", err)
 		os.Exit(126)
 	}
@@ -61,9 +61,10 @@ func runExecLauncher(path string) {
 	}
 	resolver := execResolver{path: os.Getenv("PATH"), pathExt: pathExt, isFile: isRegularFile}
 	if program, ok := resolver.resolve(job.Argv); ok {
+		os.Remove(path)
 		os.Exit(runDirect(job.Argv[0], program, directCommandLine(program, job.Argv[1:])))
 	}
-	os.Exit(runPowerShellLine(job.Line))
+	os.Exit(runPowerShellLine(path, job.Line))
 }
 
 // runDirect starts program with commandLine, its input and output this process's own, and gives
@@ -98,14 +99,15 @@ func waitStatus(cmd *exec.Cmd, name string) int {
 }
 
 // runPowerShellLine runs line as serve ran every command before `hobo-agent exec`: in a
-// PowerShell that reads it from a file, since it may be longer than a command line.
-func runPowerShellLine(line string) int {
-	file, err := writeLineFile(os.Getenv("USERPROFILE"), line)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "hobo-agent exec: %v\n", err)
+// PowerShell that reads it from a file, since it may be longer than a command line. The file is
+// serve's job file, written over, which serve removes when this exits, so that a cancel that ends
+// PowerShell before it has read and removed the file doesn't leave the command in the user's Temp.
+func runPowerShellLine(file, line string) int {
+	defer os.Remove(file)
+	if err := os.WriteFile(file, []byte(line), 0o600); err != nil {
+		fmt.Fprintf(os.Stderr, "hobo-agent exec: writing the command to a file: %v\n", err)
 		return 126
 	}
-	defer os.Remove(file)
 	cmd := exec.Command(windowsPowerShell)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: powerShellRunningFile(file)}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
