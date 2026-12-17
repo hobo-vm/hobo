@@ -4,8 +4,8 @@ import Foundation
 /// The VMs on this host: one visible bundle per VM, `<directory>/<name>.hobovm`, in `~/Hobo`
 /// (`HOBO_VMS` overrides it). A bundle being built holds a `building` marker with the creating
 /// process's PID, and a second line, `ephemeral`, for an ephemeral clone; `config.json` is written
-/// only once the build succeeds. A VM runs as a launchd
-/// job (see `VMJob`), and launchd's job table says whether it is running.
+/// only once the build succeeds. A VM runs as a launchd job (see `VMJob`), and launchd's job table
+/// says whether it is running.
 public struct VMStore: Sendable {
     public static let bundleExtension = "hobovm"
     public static let configFile = "config.json"
@@ -376,15 +376,16 @@ public struct VMStore: Sendable {
     }
 
     /// The one place an ephemeral VM is deleted (decision 12): once it has booted (`startedMarker`),
-    /// whenever it has no saved state and no process, and an ephemeral clone whose build died
-    /// (killed while it was made, so `abandonCreate` never ran), which nothing would ever start. Its VM process calls this as it exits, and
-    /// the store as it reads a VM (`find`, `list`), so a VM whose process was killed, crashed, or
-    /// went with a host reboot, or whose saved state was discarded, goes the next time anything
-    /// looks at it. Deletes the bundle and the job's plist and socket, unless it is suspended or no
-    /// longer ephemeral (`hobo set --keep`). With `keepLog` (a failed run), the job's log stays so
-    /// a start that failed can still show why; an auto-named clone's name never comes back, so a
-    /// clean run's log would otherwise pile up. The job stays loaded, as an exited one does, until
-    /// the next start (or a stop) unloads it. Returns whether it deleted anything.
+    /// whenever it has no saved state and no process; and an ephemeral clone whose build died
+    /// (killed while it was made, so `abandonCreate` never ran), since nothing would ever start it.
+    /// Its VM process calls this as it exits, and the store as it reads a VM (`find`, `list`), so a
+    /// VM whose process was killed, crashed, or went with a host reboot, or whose saved state was
+    /// discarded, goes the next time anything looks at it. Deletes the bundle and the job's plist
+    /// and socket, unless it is suspended or no longer ephemeral (`hobo set --keep`). With `keepLog`
+    /// (a failed run), the job's log stays so a start that failed can still show why; an auto-named
+    /// clone's name never comes back, so a clean run's log would otherwise pile up. The job stays
+    /// loaded, as an exited one does, until the next start (or a stop) unloads it. Returns whether
+    /// it deleted anything.
     @discardableResult
     public func removeIfEphemeral(_ name: String, keepLog: Bool) -> Bool {
         let bundle = bundle(for: name)
