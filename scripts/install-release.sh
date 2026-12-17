@@ -55,6 +55,13 @@ else
         die "brew install $formula failed${from_tap:+, and the hobo from $from_tap was uninstalled for it}; the local build, if any, is still in place"
 fi
 
+# Homebrew's hobo has to be there, linked and the newest, before the local build goes: brew can
+# succeed and leave it unlinked (a file in its way) or not upgraded (pinned).
+brew_hobo="$brew_prefix/bin/hobo"
+got="$("$brew_hobo" --version 2>/dev/null || true)"
+[ "$got" = "$newest" ] ||
+    die "Homebrew's $brew_hobo is ${got:-not there}, not hobo $newest (brew link hobo, or brew unpin hobo); the local build, if any, is still in place"
+
 # What make install put in, and the binary older builds put in ~/.local/bin.
 removed=""
 if [ -e "$prefix/bin/hobo" ] || [ -e "$prefix/share/hobo" ]; then

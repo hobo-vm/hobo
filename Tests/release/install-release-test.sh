@@ -1,7 +1,7 @@
 #!/bin/bash
 # Test of scripts/install-release.sh: that it installs the tap's newest hobo with Homebrew in place
 # of what is there (nothing, an older release, the same release, one from another tap) and then
-# takes out a make install copy under PREFIX, and that a failed install leaves that copy. brew is
+# takes out a make install copy under PREFIX, and that a failed or unlinked install leaves that copy. brew is
 # a stand-in with a prefix of its own that records what it is asked; the tap is a git clone of a
 # bare repo, so the script's pull of it is real.
 #
@@ -52,7 +52,8 @@ case "$1" in
     install | upgrade)
         [ ! -e "$d/brew-fails" ] || exit 1
         f="${*: -1}"
-        put_in "${f%/hobo}" "$(newest)" ;;
+        put_in "${f%/hobo}" "$(newest)"
+        [ ! -e "$d/brew-unlinked" ] || rm "$d/brew/bin/hobo" ;;
     uninstall) rm -rf "$d/brew/opt/hobo" "$d/brew/bin/hobo" ;;
     *) echo "stand-in brew: unexpected arguments: $*" >&2; exit 2 ;;
 esac
@@ -151,6 +152,15 @@ failed_install() {
     [ -e "$prefix/bin/hobo" ] && [ -e "$prefix/share/hobo/agent" ]
 }
 check "a failed install leaves the make install copy" failed_install
+
+unlinked_install() {
+    fresh
+    touch "$data/brew-unlinked"
+    ! run || { echo "it succeeded"; return 1; }
+    grep -q "Homebrew's $data/brew/bin/hobo is not there, not hobo 1.0.0" "$data/out" || { cat "$data/out"; return 1; }
+    [ -e "$prefix/bin/hobo" ] && [ -e "$prefix/share/hobo/agent" ]
+}
+check "an install brew didn't link leaves the make install copy" unlinked_install
 
 needs_sudo() {
     fresh
