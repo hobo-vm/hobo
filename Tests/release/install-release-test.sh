@@ -38,7 +38,7 @@ d="$INSTALL_TEST_DATA"
 echo "$*" >>"$d/brew.log"
 put_in() { # put_in TAP VERSION
     mkdir -p "$d/brew/opt/hobo/bin" "$d/brew/bin"
-    printf '#!/bin/bash\necho %s\n' "$2" >"$d/brew/opt/hobo/bin/hobo"
+    printf '#!/bin/bash\necho "$*" >>"$INSTALL_TEST_DATA/hobo.log"\necho %s\n' "$2" >"$d/brew/opt/hobo/bin/hobo"
     chmod +x "$d/brew/opt/hobo/bin/hobo"
     ln -sf "$d/brew/opt/hobo/bin/hobo" "$d/brew/bin/hobo"
     printf '{"source":{"tap":"%s"}}\n' "$1" >"$d/brew/opt/hobo/INSTALL_RECEIPT.json"
@@ -181,6 +181,22 @@ old_local_bin() {
     [ ! -e "$home/.local/bin/hobo" ]
 }
 check "removes the hobo older builds put in ~/.local/bin" old_local_bin
+
+refreshes_skill() {
+    fresh
+    mkdir -p "$home/.claude/skills/hobo"
+    printf -- '---\nhobo-version: 0.0.0\n---\n' >"$home/.claude/skills/hobo/SKILL.md"
+    run || { cat "$data/out"; return 1; }
+    grep -qx 'claude install' "$data/hobo.log"
+}
+check "refreshes hobo's Claude skill when one is installed" refreshes_skill
+
+no_skill() {
+    fresh
+    run || { cat "$data/out"; return 1; }
+    ! grep -q 'claude' "$data/hobo.log"
+}
+check "leaves the Claude skill alone when none is installed" no_skill
 
 prefix_is_homebrews() {
     fresh

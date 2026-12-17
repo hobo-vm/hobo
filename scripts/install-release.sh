@@ -74,6 +74,11 @@ if [ -e "$HOME/.local/bin/hobo" ]; then
     removed="${removed:+$removed and }$HOME/.local/bin/hobo"
 fi
 
+# As make install does, so hobo's global Claude skill matches the hobo now installed.
+if grep -qs '^hobo-version:' "$HOME/.claude/skills/hobo/SKILL.md"; then
+    "$brew_hobo" claude install || echo "install-release: could not refresh hobo's Claude skill; run: hobo claude install" >&2
+fi
+
 on_path="$(command -v hobo || true)"
 [ -n "$on_path" ] || die "Homebrew installed hobo $newest in $brew_prefix/bin, which is not on PATH"
 echo "hobo on PATH is now $on_path, version $("$on_path" --version), from Homebrew's $formula${removed:+, in place of the local build at $removed}"
