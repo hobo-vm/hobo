@@ -84,6 +84,9 @@ type commandSpec struct {
 	// A command line for the user's login shell, or else this binary's arguments.
 	line string
 	self []string
+	// On Windows, the command's arguments as well as its line: this binary's exec starts it
+	// itself where it can, and runs the line where it can't.
+	argv []string
 	// In the console's desktop session: on Windows for any command, and on macOS for this
 	// binary's own (a command line gets there itself, `VMBundle.agentCommand`).
 	desktop bool
@@ -118,7 +121,7 @@ func runExec(req request, conn io.Reader, frames *frameWriter) {
 		}
 	}
 	proc, err := start(commandSpec{
-		user: req.User, line: req.Command, desktop: req.Desktop, stdin: req.Stdin,
+		user: req.User, line: req.Command, argv: req.Argv, desktop: req.Desktop, stdin: req.Stdin,
 		stdout: streamWriter{frames, frameStdout}, stderr: streamWriter{frames, frameStderr},
 	})
 	if !started(err, frames) {

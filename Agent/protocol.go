@@ -32,6 +32,10 @@ type request struct {
 	Op      string `json:"op"` // ping, exec, put, get, rm, clipboard
 	// exec: a command line for User's login shell, as sshd would run it.
 	Command string `json:"command,omitempty"`
+	// exec on Windows: the command's arguments, which `hobo-agent exec` starts without PowerShell
+	// where it can (exec_windows.go). Command is still the whole command, so an agent from before
+	// this field, which ignores it, runs the same thing.
+	Argv []string `json:"argv,omitempty"`
 	// exec on Windows: run it in the console's desktop session (`exec --gui`). Elsewhere the
 	// host's command line gets there itself, and this is false.
 	Desktop bool `json:"desktop,omitempty"`

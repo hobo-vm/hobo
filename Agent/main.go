@@ -6,6 +6,7 @@
 //	hobo-agent put|get   one side of a copy, started by serve as the copy's user
 //	hobo-agent rm        removes guest paths (`hobo rm`), started by serve as the request's user
 //	hobo-agent clipboard the guest's side of the shared clipboard, started by serve in the desktop session
+//	hobo-agent exec      starts a Windows exec's command, without PowerShell where it can, started by serve as the user
 //	hobo-agent login     becomes a user and execs a command, where serve can't start it as them
 //	hobo-agent gnome-extension  installs hobo's GNOME Shell extension, from a Linux desktop's recipe step
 package main
@@ -54,6 +55,11 @@ func main() {
 			fmt.Fprintf(os.Stderr, "hobo-agent: %v\n", err)
 			os.Exit(1)
 		}
+	case "exec":
+		if len(os.Args) != 3 {
+			os.Exit(2)
+		}
+		runExecLauncher(os.Args[2])
 	case "login":
 		if len(os.Args) < 4 {
 			os.Exit(2)
