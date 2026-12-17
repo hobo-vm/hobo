@@ -28,14 +28,17 @@ import Testing
         try store.finishCreate(name, config: config, recipe: Data("cpus = 4\n".utf8))
     }
 
-    /// A bundle whose build process has exited.
-    private func orphaned(_ name: String) throws {
-        let bundle = try store.beginCreate(name)
+    /// A bundle whose build process has exited, as an ephemeral clone's if `ephemeral`.
+    private func orphaned(_ name: String, ephemeral: Bool = false) throws {
+        let bundle = try store.beginCreate(name, ephemeral: ephemeral)
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/true")
         try process.run()
         process.waitUntilExit()
-        try String(process.processIdentifier).write(to: bundle.appending(path: VMStore.buildingMarker), atomically: true, encoding: .utf8)
+        // Only the PID changes: the rest of the marker is as `beginCreate` wrote it.
+        let marker = bundle.appending(path: VMStore.buildingMarker)
+        let rest = try String(contentsOf: marker, encoding: .utf8).drop { $0 != "\n" }
+        try (String(process.processIdentifier) + rest).write(to: marker, atomically: true, encoding: .utf8)
     }
 
     @Test(arguments: ["dev", "Dev-2", "a", "x.y_z", String(repeating: "a", count: 63)])
@@ -78,6 +81,27 @@ import Testing
         #expect(try store.find("dev").status == .failed)
         try store.delete("dev")
         #expect(store.list().isEmpty)
+    }
+
+    /// Killed while it was made, so nothing would ever start it or delete it: an ephemeral clone's
+    /// failed build is deleted when the store next reads it, but a kept VM's stays to be looked at.
+    @Test func aDeadEphemeralBuildIsDeletedWhenReadAndAKeptOneStays() throws {
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        try orphaned("kept")
+        try orphaned("exp-1", ephemeral: true)
+        try orphaned("exp-2", ephemeral: true)
+        #expect(store.list().map(\.name) == ["kept"])
+        #expect(!FileManager.default.fileExists(atPath: store.bundle(for: "exp-1").path))
+        #expect(throws: VMStoreError.notFound("exp-2")) { try store.find("exp-2") }
+        #expect(try store.find("kept").status == .failed)
+    }
+
+    @Test func aLiveEphemeralBuildIsKept() throws {
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        _ = try store.beginCreate("exp", ephemeral: true)
+        #expect(try store.find("exp").status == .building(pid: getpid()))
+        #expect(!store.removeIfEphemeral("exp", keepLog: false))
+        #expect(store.list().map(\.name) == ["exp"])
     }
 
     @Test func reusedPIDIsNotABuild() throws {
@@ -460,6 +484,20 @@ import Testing
             "old", "its guest finds its network card by MAC, so a clone would have no network; create it again to clone it"
         )) { try clone("old", to: "exp") }
         _ = try clone("new", to: "exp")
+    }
+
+    /// An ephemeral clone is marked as one from the start of its build, so a build that dies
+    /// partway can be deleted; a kept clone isn't.
+    @Test(arguments: [false, true])
+    func aCloneIsMarkedEphemeralWhileItIsBuilt(ephemeral: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        try madeWithDisk("dev")
+        var marker = ""
+        _ = try store.clone("dev", to: "exp", ephemeral: ephemeral, macAddress: "5a:00:00:00:00:02", log: { _ in }) { _, to, _ in
+            marker = try String(contentsOf: to.appending(path: VMStore.buildingMarker), encoding: .utf8)
+        }
+        #expect(marker.split(separator: "\n").contains("ephemeral") == ephemeral)
+        #expect(marker.hasPrefix("\(getpid())\n"))
     }
 
     @Test func aCloneThatFailsIsDeleted() throws {

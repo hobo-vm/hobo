@@ -318,7 +318,11 @@ global VMs on 2026-11-01.
     after a failure the log stays, so a failed `start` can still show why (an auto-named clone's
     name never comes back, so clean logs would pile up). A suspended ephemeral VM is kept, and
     `hobo discard` deletes it. `hobo stop` and `hobo discard` report the deletion
-    (`"outcome":"deleted"`), and `hobo list` marks ephemeral VMs.
+    (`"outcome":"deleted"`), and `hobo list` marks ephemeral VMs. The same rule deletes an
+    ephemeral clone whose build died (its process killed while copying, so `abandonCreate` never
+    ran; decided 2026-12-17, #90): with no `config.json` yet, the `building` marker's second line,
+    `ephemeral`, is what says it was one, and the store deletes it once the marker's process is
+    gone. A kept VM's failed build stays `failed` for its owner to look at, until `hobo delete`.
 13. **Snapshots.** `hobo snapshot save|restore|list|delete <vm> <tag>`, stored in the bundle's
     `snapshots/<tag>/` as APFS clones of the platform files (`VMBundle.platformFiles`), deleted with
     the VM. A running VM is paused, its state saved (`saveMachineStateTo`), its disk cloned at the

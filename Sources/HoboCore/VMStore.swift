@@ -3,13 +3,17 @@ import Foundation
 
 /// The VMs on this host: one visible bundle per VM, `<directory>/<name>.hobovm`, in `~/Hobo`
 /// (`HOBO_VMS` overrides it). A bundle being built holds a `building` marker with the creating
-/// process's PID; `config.json` is written only once the build succeeds. A VM runs as a launchd
+/// process's PID, and a second line, `ephemeral`, for an ephemeral clone; `config.json` is written
+/// only once the build succeeds. A VM runs as a launchd
 /// job (see `VMJob`), and launchd's job table says whether it is running.
 public struct VMStore: Sendable {
     public static let bundleExtension = "hobovm"
     public static let configFile = "config.json"
     public static let recipeFile = "recipe.toml"
     public static let buildingMarker = "building"
+    /// The building marker's second line for an ephemeral clone: until its config is written, all
+    /// that says a build that died was one, and so is deleted (`removeIfEphemeral`).
+    static let ephemeralBuild = "ephemeral"
     /// Written by an ephemeral VM's process as it boots. From then on the VM is deleted as soon as
     /// it has neither a process nor saved state (`removeIfEphemeral`); until then, a clone made
     /// with `clone --ephemeral` stays, stopped, waiting for its first start.
@@ -126,8 +130,9 @@ public struct VMStore: Sendable {
     }
 
     /// Starts a build: checks the name is valid and free, creates the bundle and marks it as
-    /// being built by this process. Pair with `finishCreate` or `abandonCreate`.
-    public func beginCreate(_ name: String) throws -> URL {
+    /// being built by this process, and as an ephemeral clone if it is one. Pair with `finishCreate`
+    /// or `abandonCreate`.
+    public func beginCreate(_ name: String, ephemeral: Bool = false) throws -> URL {
         try Self.validate(name)
         if let existing = existingName(matching: name) { throw VMStoreError.exists(existing) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -139,7 +144,8 @@ public struct VMStore: Sendable {
             throw VMStoreError.exists(name)
         }
         do {
-            try String(getpid()).write(to: bundle.appending(path: Self.buildingMarker), atomically: true, encoding: .utf8)
+            let marker = "\(getpid())\n" + (ephemeral ? "\(Self.ephemeralBuild)\n" : "")
+            try marker.write(to: bundle.appending(path: Self.buildingMarker), atomically: true, encoding: .utf8)
         } catch {
             try? FileManager.default.removeItem(at: bundle)
             throw error
@@ -333,7 +339,7 @@ public struct VMStore: Sendable {
             )
         }
         let recipe = try Data(contentsOf: vm.bundle.appending(path: Self.recipeFile))
-        let bundle = try beginCreate(destination)
+        let bundle = try beginCreate(destination, ephemeral: ephemeral)
         do {
             // Its disks would change while they were copied, with no process of hobo's to say it runs.
             if config.os == .android { (sourceStore ?? self).shutDownOrphanedDevice(of: vm) }
@@ -370,7 +376,8 @@ public struct VMStore: Sendable {
     }
 
     /// The one place an ephemeral VM is deleted (decision 12): once it has booted (`startedMarker`),
-    /// whenever it has no saved state and no process. Its VM process calls this as it exits, and
+    /// whenever it has no saved state and no process, and an ephemeral clone whose build died
+    /// (killed while it was made, so `abandonCreate` never ran), which nothing would ever start. Its VM process calls this as it exits, and
     /// the store as it reads a VM (`find`, `list`), so a VM whose process was killed, crashed, or
     /// went with a host reboot, or whose saved state was discarded, goes the next time anything
     /// looks at it. Deletes the bundle and the job's plist and socket, unless it is suspended or no
@@ -381,10 +388,20 @@ public struct VMStore: Sendable {
     @discardableResult
     public func removeIfEphemeral(_ name: String, keepLog: Bool) -> Bool {
         let bundle = bundle(for: name)
-        guard let config = try? VMConfig.load(from: bundle.appending(path: Self.configFile)), config.ephemeral,
-              FileManager.default.fileExists(atPath: bundle.appending(path: Self.startedMarker).path),
-              SavedState.load(in: bundle) == nil
-        else { return false }
+        let markerFile = bundle.appending(path: Self.buildingMarker)
+        if let marker = Self.readBuildingMarker(markerFile) {
+            // The marker still there once its builder is known gone means the build died: a build
+            // that finished removed it before its process could exit. A kept VM's failed build
+            // stays for its owner to look at, until `hobo delete`.
+            guard marker.ephemeral, !Self.isBuilder(marker.pid, markerWritten: marker.written),
+                  FileManager.default.fileExists(atPath: markerFile.path)
+            else { return false }
+        } else {
+            guard let config = try? VMConfig.load(from: bundle.appending(path: Self.configFile)), config.ephemeral,
+                  FileManager.default.fileExists(atPath: bundle.appending(path: Self.startedMarker).path),
+                  SavedState.load(in: bundle) == nil
+            else { return false }
+        }
         let job = job(for: name)
         try? removeBundle(bundle)
         for file in [job.plist, job.socket] + (keepLog ? [] : [job.log]) { try? FileManager.default.removeItem(at: file) }
@@ -425,9 +442,10 @@ public struct VMStore: Sendable {
         let job = jobs[job(for: name).label]
         let status = status(of: bundle, job: job)
         // Stopped or crashed means no process and no saved state, so an ephemeral VM that has booted
-        // is deleted here, keeping a crash's log as its process would have.
+        // is deleted here, keeping a crash's log as its process would have; failed, an ephemeral
+        // clone whose build died, which never ran and so has no log.
         let keepLog: Bool? = switch status {
-        case .stopped: false
+        case .stopped, .failed: false
         case .crashed: true
         default: nil
         }
@@ -438,14 +456,11 @@ public struct VMStore: Sendable {
     }
 
     private func status(of bundle: URL, job: Launchd.Job?) -> Status {
-        let marker = bundle.appending(path: Self.buildingMarker)
-        if FileManager.default.fileExists(atPath: marker.path) {
-            guard let text = try? String(contentsOf: marker, encoding: .utf8),
-                  let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)),
-                  let written = try? marker.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-                  Self.isBuilder(pid, markerWritten: written)
+        let markerFile = bundle.appending(path: Self.buildingMarker)
+        if FileManager.default.fileExists(atPath: markerFile.path) {
+            guard let marker = Self.readBuildingMarker(markerFile), Self.isBuilder(marker.pid, markerWritten: marker.written)
             else { return .failed }
-            return .building(pid: pid)
+            return .building(pid: marker.pid)
         }
         guard let config = try? VMConfig.load(from: bundle.appending(path: Self.configFile)) else { return .broken }
         if let pid = job?.pid { return .running(config, pid: pid) }
@@ -453,6 +468,16 @@ public struct VMStore: Sendable {
         if let saved = SavedState.load(in: bundle) { return .suspended(config, saved) }
         if let job, job.lastExitStatus != 0 { return .crashed(config, exitStatus: job.lastExitStatus) }
         return .stopped(config)
+    }
+
+    /// A `building` marker's contents (`beginCreate`), nil if it is missing or unreadable.
+    private static func readBuildingMarker(_ file: URL) -> (pid: Int32, ephemeral: Bool, written: Date)? {
+        guard let text = try? String(contentsOf: file, encoding: .utf8),
+              let written = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        else { return nil }
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let first = lines.first, let pid = Int32(first) else { return nil }
+        return (pid, lines.dropFirst().contains(ephemeralBuild), written)
     }
 
     /// Whether `pid` is still the process that wrote the marker. A PID can be reused (after a reboot,

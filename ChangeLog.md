@@ -14,6 +14,8 @@ says how the file is kept).
 
 ### Fixed
 
+- A throwaway clone whose `hobo start --ephemeral` or `hobo clone --ephemeral` was killed partway through making it is deleted the next time hobo looks at your VMs, where before it stayed in `hobo list` as `failed` until you deleted it (#90)
+
 ## 0.9.0 - 2026-12-06
 
 ### Added

@@ -59,7 +59,9 @@ it has left. It's deleted:
   hobo command on it except `list` resets the clock; plain SSH doesn't;
 - when it has run for its maximum life, 3 hours unless `--max-life` says otherwise, however busy
   it is, so a script left polling it with `hobo exec` can't keep it up. Only a showing window holds
-  it off; closing the window then stops the VM.
+  it off; closing the window then stops the VM;
+- when the `hobo start --ephemeral` or `hobo clone --ephemeral` making it is killed before the
+  clone is finished: the half-made clone goes the next time a hobo command looks at the VMs.
 
 `hobo list -v` says what started each one: the process that ran `hobo start` (or the
 `hobo snapshot restore` that set it running again), and in which directory, which tells apart the
