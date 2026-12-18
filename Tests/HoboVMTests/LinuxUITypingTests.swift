@@ -6,6 +6,7 @@ import Testing
 @Suite struct LinuxUITypingTests {
     /// Prints what typing `text` did, in order: `commit:<text>` for text given to the shell's input
     /// method, `settle` for a wait until the keys before it are done, and a key's code for a key, after `C` and `S` for Ctrl and Shift.
+    /// Without `commits` no field takes text from the input method, and `wait` is a wait for one to.
     private func typed(_ text: String, commits: Bool = true) throws -> [String] {
         let script = URL(filePath: #filePath).deletingLastPathComponent()
             .appending(path: "../../Sources/HoboVM/Resources/UI/hobo-ui-linux.py").standardizedFileURL
@@ -24,9 +25,11 @@ import Testing
                 def keys_done(self):
                     did.append("settle")
                     return sys.argv[3] == "true"
-                def commit(self, text):
+                def commit(self, text, timeout=1):
                     if sys.argv[3] == "true":
                         did.append("commit:" + text)
+                    elif timeout:
+                        did.append("wait")
                     return sys.argv[3] == "true"
             input = backend["Input"]([0, 0, 100, 100], Shell())
             input.devices = lambda: None
@@ -70,6 +73,10 @@ import Testing
 
     /// An X11 app, or a desktop whose extension is from before it could commit.
     @Test func withoutTheShellsInputMethodItIsIBussUnicodeEntry() throws {
-        #expect(try typed("a✓ ", commits: false) == ["settle", "30", "CS22", "3", "8", "2", "4", "57", "57"])
+        #expect(try typed("a✓ ", commits: false) == ["settle", "wait", "30", "CS22", "3", "8", "2", "4", "57", "57"])
+    }
+
+    @Test func withoutTheShellsInputMethodOnlyTheFirstLineWaitsForAField() throws {
+        #expect(try typed("✓\na\nb", commits: false) == ["settle", "wait", "CS22", "3", "8", "2", "4", "57", "28", "settle", "30", "28", "settle", "48"])
     }
 }

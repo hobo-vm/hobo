@@ -314,13 +314,17 @@ class Input:
         if all(self.strokes(character) for character in text):
             self.type_keys(text)
         else:
+            # Once no field has taken text, as in an X11 app, later pieces don't wait for one: a
+            # second for each line would add up to minutes.
+            wait = 1
             # In pieces, as one Wayland message holds at most 4 KB.
             for part in re.findall(r"[\r\n\t]|[^\r\n\t]{1,500}", text):
                 if part in "\r\n\t":
                     self.type_keys(part)
                     continue
                 self.settle()
-                if not self.shell.commit(part):
+                if not self.shell.commit(part, timeout=wait):
+                    wait = 0
                     self.type_keys(part)
         time.sleep(0.05)
 
