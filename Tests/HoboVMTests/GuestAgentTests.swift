@@ -678,6 +678,32 @@ import Testing
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: results.appending(path: "out/up").path) == "../../x")
     }
 
+    /// A directory that lands as the destination itself, whether a new name or a linked directory
+    /// of its own name, warns of a link directly in it that climbs out, named by the path the user gave.
+    @Test func getWarnsOfALinkClimbingOutOfADirectoryLandingAsTheDestination() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let real = dir.appending(path: "real/tree")
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dir.appending(path: "links"), withIntermediateDirectories: true)
+        let tree = dir.appending(path: "links/tree")
+        try link(tree, to: real.path)
+        for destination in [tree, dir.appending(path: "fresh")] {
+            let output = Output()
+            let copy = GuestCopy(direction: .fromGuest, sources: ["tree"], destination: destination.path)
+            let status = try await land(copy, output: output) { staging in
+                let arrived = staging.appending(path: "tree")
+                try FileManager.default.createDirectory(at: arrived, withIntermediateDirectories: true)
+                try self.link(arrived.appending(path: "up"), to: "../x")
+                try self.link(arrived.appending(path: "inside"), to: "x")
+            }
+            #expect(status == 0)
+            #expect(
+                output.text(.stderr)
+                    == "warning: \(destination.appending(path: "up").path) is a link to ../x, outside \(destination.path)\n")
+        }
+    }
+
     // MARK: Clipboard
 
     /// Every clipboard text the host sends, until it hangs up.
