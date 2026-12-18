@@ -8,6 +8,14 @@ says how the file is kept).
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## 0.10.0 - 2026-12-17
+
+### Added
+
 - hobo runs Android emulators with the Android SDK on your Mac, headless and with the commands a VM has: `hobo init --os android` and `hobo create` make one, `hobo start --ephemeral` boots a throwaway copy with its apps and settings, and `exec`, `cp`, `rm`, `app`, `screenshot` and `hobo ui` work in it (#60)
 - If you build hobo from source, `make install-release` takes you back to the release: it installs the newest one with Homebrew, removes the copy `make install` put in `/usr/local`, and says which hobo is now on your PATH. `make install` and `make install-release` both remind you to run `hash -r` in a shell that ran hobo before (#93)
 
