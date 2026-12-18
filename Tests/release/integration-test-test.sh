@@ -45,9 +45,11 @@ printf 'p100\nn/usr/lib/dyld\nn/Users/me/Hobo/linux.hobovm/disk.asif\n'
     printf 'n/private/var/folders/zz/zy/T/AVPLocks/%s.AVPLock\n' "$pid"
 done <"$DATA/guests"
 SH
-# Each wait runs $DATA/on-wait, which can change the Mac's state.
+# Each wait runs $DATA/on-wait, which can change the Mac's state, unless the script that waits has
+# ended: the sleep of its screen watch outlives it, into the next check.
 stand_in "$work/bin/sleep" <<'SH'
 /bin/sleep 0.1
+kill -0 "$PPID" 2>/dev/null || exit 0
 [ ! -e "$DATA/on-wait" ] || . "$DATA/on-wait"
 SH
 stand_in "$work/bin/swift" <<'SH'
