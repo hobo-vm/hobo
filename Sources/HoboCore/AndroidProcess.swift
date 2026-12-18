@@ -49,7 +49,7 @@ public struct AndroidProcess: Equatable, Sendable {
 
     /// A process's arguments, the program's path first; nil for one that has gone.
     static func commandLine(of pid: pid_t) -> [String]? {
-        // macOS fails the read now and then for a moment (EIO) while a process starts or forks,
+        // macOS fails the read now and then for a moment (EIO, or EINVAL) while a process starts or forks,
         // which would hide it from `running` or have `end` take it for gone.
         let deadline = Date.now.addingTimeInterval(unreadableTime)
         while true {
