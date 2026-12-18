@@ -15,13 +15,19 @@ help: ## List targets
 build: ## Release build
 	swift build -c release
 
-# The staged tree, signed with the virtualization entitlement (ad-hoc unless HOBO_SIGN_IDENTITY names one).
-sign: build ## Stage .build/hobo (bin/hobo, share/hobo) and sign the CLI with the virtualization entitlement
+# The staged tree, signed ad hoc unless HOBO_SIGN_IDENTITY names an identity (make release uses its
+# Developer ID). Its Mach-O files are signed with the hardened runtime, and with a secure timestamp
+# under an identity, which notarization needs of each: the CLI with the virtualization entitlement,
+# and the two that run in macOS guests.
+GUEST_MACHO := $(STAGE)/share/hobo/hobo-ui $(STAGE)/share/hobo/hobo-agent-darwin
+CODESIGN = codesign --force --sign "$(HOBO_SIGN_IDENTITY)" --options runtime $(if $(filter -,$(HOBO_SIGN_IDENTITY)),,--timestamp)
+sign: build ## Stage .build/hobo (bin/hobo, share/hobo) and sign it: the CLI with the virtualization entitlement
 	rm -rf $(STAGE)
 	install -d $(STAGE)/bin $(STAGE)/share/hobo
 	install -m 755 $(RELEASE)/hobo $(BIN)
 	cp -R $(RELEASE)/hobo_HoboVM.bundle/Contents/Resources/ $(STAGE)/share/hobo/
-	codesign --force --sign "$(HOBO_SIGN_IDENTITY)" --entitlements entitlements.plist --options runtime $(BIN)
+	$(CODESIGN) $(GUEST_MACHO)
+	$(CODESIGN) --entitlements entitlements.plist $(BIN)
 
 # Copies the staged tree into PREFIX (with sudo if it needs it), removes the hobos that would shadow
 # it (Homebrew's, and the binary older builds installed in ~/.local/bin), and refreshes hobo's global
@@ -53,6 +59,7 @@ test: readme-check windows-ui-check android-ui-check site-test ## README and hob
 	Tests/release/changelog-test.sh
 	Tests/release/stop-test-vms-test.sh
 	Tests/release/release-test.sh
+	Tests/release/notarize-test.sh
 	Tests/release/install-release-test.sh
 	swift test
 	cd Agent && go test ./...

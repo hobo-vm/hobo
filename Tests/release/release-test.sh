@@ -2,8 +2,8 @@
 # Test of what scripts/release.sh does before it publishes: that a failed step, a no at the prompt
 # and a Ctrl-C take the release back, and that the next run takes back what a killed one left. A
 # copy of the script runs in a small repo of its own, with a bare repo as its origin, and
-# stand-ins for make (each step a script in the data folder), gh, brew, scripts/changelog.sh and
-# scripts/stop-test-vms.sh.
+# stand-ins for make (each step a script in the data folder), gh, brew, security (the keychain's
+# signing identities), scripts/changelog.sh, scripts/notarize.sh and scripts/stop-test-vms.sh.
 #
 # Usage: release-test.sh
 
@@ -33,6 +33,7 @@ export PATH="$work/bin:$PATH"
 # make STEP runs $data/make-STEP, if there is one.
 cat >"$work/bin/make" <<'EOF'
 #!/bin/bash
+echo "make $1 HOBO_SIGN_IDENTITY=${HOBO_SIGN_IDENTITY:-}" >>"$RELEASE_TEST_DATA/make.log"
 step="$RELEASE_TEST_DATA/make-$1"
 [ -f "$step" ] && exec /bin/bash "$step"
 exit 0
@@ -48,7 +49,17 @@ case "$*" in
 esac
 EOF
 printf '#!/bin/bash\nexit 0\n' >"$work/bin/brew"
-chmod +x "$work/bin/make" "$work/bin/gh" "$work/bin/brew"
+# security find-identity prints $data/identities, or else one Developer ID among other identities.
+cat >"$work/bin/security" <<'EOF'
+#!/bin/bash
+[ -f "$RELEASE_TEST_DATA/identities" ] && exec cat "$RELEASE_TEST_DATA/identities"
+cat <<'IDS'
+  1) B214007CA01CD582C5B72276D5DE9981E9C58157 "Apple Development: Someone (AAAAAAAAAA)"
+  2) 0ED052026A99D8D931B6C66768ABA83254070431 "Developer ID Application: Someone (BBBBBBBBBB)"
+     2 valid identities found
+IDS
+EOF
+chmod +x "$work/bin/make" "$work/bin/gh" "$work/bin/brew" "$work/bin/security"
 
 repo="$work/repo"
 origin="$work/origin.git"
@@ -62,11 +73,19 @@ case "$1" in
     notes) echo "- Notes for $2" ;;
 esac
 EOF
+# notarize.sh logs its argument, and fails while $data/notarize-fails-<check or tarball> is there.
+cat >"$repo/scripts/notarize.sh" <<'EOF'
+#!/bin/bash
+echo "notarize $1" >>"$RELEASE_TEST_DATA/notarize.log"
+case "$1" in check) what=check ;; *) what=tarball ;; esac
+[ -e "$RELEASE_TEST_DATA/notarize-fails-$what" ] && exit 1
+exit 0
+EOF
 cat >"$repo/scripts/stop-test-vms.sh" <<'EOF'
 #!/bin/bash
 echo "$*" >>"$RELEASE_TEST_DATA/stop-test-vms.log"
 EOF
-chmod +x "$repo/scripts/changelog.sh" "$repo/scripts/stop-test-vms.sh"
+chmod +x "$repo/scripts/changelog.sh" "$repo/scripts/notarize.sh" "$repo/scripts/stop-test-vms.sh"
 printf '# Changelog\n\n## Unreleased\n\n- A change (#1)\n' >"$repo/ChangeLog.md"
 echo "/.build/" >"$repo/.gitignore"
 g() { git -C "$repo" "$@"; }
@@ -103,7 +122,9 @@ wait_for() {
     done
 }
 reset() {
-    rm -f "$data"/make-* "$data"/gh-fails "$data"/*.log "$data"/started "$data"/during
+    rm -f "${data:?}"/make-* "$data"/gh-fails "$data"/notarize-fails-* "$data"/identities "$data"/*.log \
+        "$data"/started "$data"/during
+    unset HOBO_SIGN_IDENTITY
     rm -rf "$repo/.build"
 }
 # taken_back: on main as it was, the tag gone, nothing on origin but main as it was
@@ -137,6 +158,69 @@ release n
 check "no at the prompt ends the release with an error" [ $? = 1 ]
 check "and it says it was cancelled" said "release: cancelled; v1.0.0 is deleted"
 check "and takes it back" taken_back
+
+# --- signing and notarization ---
+
+dev_id="Developer ID Application: Someone (BBBBBBBBBB)"
+# nothing_done: it stopped before the release's commit, with no step run
+nothing_done() { taken_back && [ ! -e "$data/make.log" ]; }
+tarball_step() {
+    echo 'mkdir -p .build/dist && touch .build/dist/hobo-1.0.0.tar.gz' >"$data/make-release-test"
+}
+
+reset
+tarball_step
+release n
+check "every step is signed with the keychain's one Developer ID" \
+    [ "$(cat "$data/make.log")" = "$(printf 'make %s HOBO_SIGN_IDENTITY=%s\n' test "$dev_id" integration-test "$dev_id" release-test "$dev_id")" ]
+check "the notary credentials are checked first, and the tarball is notarized after the steps" \
+    [ "$(cat "$data/notarize.log")" = "$(printf 'notarize check\nnotarize .build/dist/hobo-1.0.0.tar.gz')" ]
+
+reset
+tarball_step
+touch "$data/notarize-fails-tarball"
+release y
+check "a notarization Apple doesn't accept ends the release with an error" [ $? = 1 ]
+check "before the prompt" sh -c "! grep -q 'Publish 1.0.0' '$work/out.log'"
+check "and it says the release was taken back" said "release: failed; v1.0.0 is deleted"
+check "and takes it back" taken_back
+
+reset
+touch "$data/notarize-fails-check"
+release y
+check "notary credentials that don't work end the release with an error" [ $? = 1 ]
+check "before anything" nothing_done
+
+reset
+printf '  1) B214007CA01CD582C5B72276D5DE9981E9C58157 "Apple Development: Someone (AAAAAAAAAA)"\n' >"$data/identities"
+release y
+check "no Developer ID in the keychain stops the release" said "no Developer ID Application identity in the keychain"
+check "before anything" nothing_done
+
+reset
+printf '  1) AAAA "Developer ID Application: One (A)"\n  2) BBBB "Developer ID Application: Two (B)"\n' >"$data/identities"
+release y
+check "two Developer IDs in the keychain stop it, to be named" said "name one in HOBO_SIGN_IDENTITY"
+check "before anything" nothing_done
+
+reset
+export HOBO_SIGN_IDENTITY=-
+release y
+check "an ad-hoc HOBO_SIGN_IDENTITY is refused" said "not ad hoc"
+check "before anything" nothing_done
+
+reset
+export HOBO_SIGN_IDENTITY="Apple Development: Someone (AAAAAAAAAA)"
+release y
+check "a HOBO_SIGN_IDENTITY that isn't a Developer ID is refused" said "isn't a valid Developer ID Application identity"
+check "before anything" nothing_done
+
+reset
+tarball_step
+export HOBO_SIGN_IDENTITY=0ED052026A99D8D931B6C66768ABA83254070431
+release n
+check "a HOBO_SIGN_IDENTITY given by its SHA-1 is used as it is" \
+    grep -qx "make test HOBO_SIGN_IDENTITY=0ED052026A99D8D931B6C66768ABA83254070431" "$data/make.log"
 
 # --- Ctrl-C during a step ---
 

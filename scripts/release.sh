@@ -8,7 +8,11 @@
 # version (scripts/version.sh). The commit is made on a detached HEAD, so `main` doesn't move until
 # the release is published, and a worktree made from `main` during the tests isn't based on it.
 # Then it runs the unit tests, the integration tests, and a Homebrew install of the formula from
-# the local tarball (`make release-test`). If any of that fails, or you answer no at the prompt,
+# the local tarball (`make release-test`), all on builds signed with hobo's Developer ID, and has
+# Apple notarize the tarball's binaries (scripts/notarize.sh). The identity is HOBO_SIGN_IDENTITY,
+# or else the one Developer ID Application identity in the keychain; the notary credentials are
+# the keychain profile HOBO_NOTARY_PROFILE names (`hobo` by default). Both are checked before the
+# tests. If any of that fails, or you answer no at the prompt,
 # the tag and the commit are deleted, `main` is checked out again with ChangeLog.md as it was, and
 # nothing has left this machine.
 #
@@ -110,8 +114,25 @@ case "$(gh repo view "$TAP" --json viewerPermission --jq .viewerPermission)" in
 esac
 git fetch -q origin main
 [ -z "$(git rev-list HEAD..origin/main)" ] || die "origin/main has commits this checkout doesn't: pull first"
+# A release is signed with a Developer ID, never ad hoc, and notarized: the identity and the notary
+# credentials are this Mac's keychain's, and every make below signs with the identity.
+identities=$(security find-identity -v -p codesigning)
+if [ -z "${HOBO_SIGN_IDENTITY:-}" ]; then
+    developer_ids=$(sed -n 's/^ *[0-9]*) [0-9A-F]* "\(Developer ID Application: .*\)"$/\1/p' <<< "$identities")
+    case $(grep -c . <<< "$developer_ids") in
+        0) die "no Developer ID Application identity in the keychain to sign the release with" ;;
+        1) HOBO_SIGN_IDENTITY=$developer_ids ;;
+        *) die "several Developer ID Application identities in the keychain: name one in HOBO_SIGN_IDENTITY" ;;
+    esac
+fi
+[ "$HOBO_SIGN_IDENTITY" != "-" ] || die "a release is signed with a Developer ID, not ad hoc"
+# By its name or its SHA-1, as codesign takes it.
+grep -F -e "\"${HOBO_SIGN_IDENTITY}\"" -e " ${HOBO_SIGN_IDENTITY} " <<< "$identities" | grep -qF '"Developer ID Application: ' \
+    || die "HOBO_SIGN_IDENTITY '${HOBO_SIGN_IDENTITY}' isn't a valid Developer ID Application identity in the keychain"
+export HOBO_SIGN_IDENTITY
+scripts/notarize.sh check
 
-echo "Releasing ${VERSION}${PREV_TAG:+ (previous: ${PREV_TAG#v})}…"
+echo "Releasing ${VERSION}${PREV_TAG:+ (previous: ${PREV_TAG#v})}, signed by ${HOBO_SIGN_IDENTITY}…"
 
 scripts/changelog.sh check >&2 \
     || die "give each of those an entry under Unreleased in ChangeLog.md, or a line in ChangeLog-skip if it changed nothing a user would notice"
@@ -222,6 +243,7 @@ run_step make release-test
 # package.sh names the tarball after the version the binary reports, so this is also the check
 # that the build took its version from the tag.
 [ -f "$TARBALL" ] || undo_release "no ${TARBALL}"
+run_step scripts/notarize.sh "$TARBALL"
 # Checked again: the tests run long enough for someone to push, and the push of main comes last,
 # after the tag and the release are public.
 git fetch -q origin main

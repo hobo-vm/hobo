@@ -1311,20 +1311,41 @@ global VMs on 2026-11-01.
     `../share/hobo` from its `bin`; `Payloads` reads from there, or from SwiftPM's resource bundle in a
     bare build (`swift build`, `swift test`). A VM's launchd plist runs that resolved binary
     (`HoboInstall.cli`), so client and VM process are the same build, and in Homebrew a Cellar path.
-    `make sign` stages `.build/hobo/{bin,share/hobo}` from SwiftPM's products and signs `bin/hobo`
-    with `entitlements.plist` (ad-hoc by default, `HOBO_SIGN_IDENTITY` for Developer ID);
+    `make sign` stages `.build/hobo/{bin,share/hobo}` from SwiftPM's products and signs its Mach-O
+    files with the hardened runtime, `bin/hobo` with `entitlements.plist` (ad-hoc by default,
+    `HOBO_SIGN_IDENTITY` for Developer ID);
     `make integration-test` runs the staged binary, so the tests use the installed layout. `make install`
     copies the tree under `PREFIX` (`/usr/local`, with `sudo` if needed).
     **Signing.** An ad-hoc signature can carry `com.apple.security.virtualization`, which isn't a
-    restricted entitlement, and Homebrew re-signs ad-hoc what it relocates while keeping the
-    entitlements. So a release needs neither a Developer ID nor notarization. Nothing on the host keys
-    off hobo's signing identity (no keychain items or TCC grants of its own), so a signature that
-    changes with each build costs nothing.
+    restricted entitlement (so no provisioning profile either way), and that is what dev builds and
+    `make install` use. Nothing on the host keys off hobo's signing identity (no keychain items or
+    TCC grants of its own), so a signature that changes with each build costs nothing.
+    A release is signed with a Developer ID and notarized (issue #101, decided 2026-12-18), so that
+    Gatekeeper accepts a downloaded hobo and a reader can check where a release came from:
+    - What is signed: the tarball's three Mach-O files, `bin/hobo` and the macOS guests' `hobo-ui`
+      and `hobo-agent-darwin`, each with the hardened runtime and a secure timestamp, which the
+      notary service requires of every Mach-O it is sent. `hobo-ui` sends no Apple Events, so the
+      hardened runtime needs no entitlement of it, and the guests' TCC rows for the agent have no
+      `csreq`, so a new signature on the guest binaries changes no grant.
+    - The credentials stay in the release Mac's keychain: the Developer ID Application identity
+      (`HOBO_SIGN_IDENTITY`, or the keychain's only one) and a `notarytool` keychain profile
+      (`HOBO_NOTARY_PROFILE`, default `hobo`). `scripts/release.sh` checks both before its tests and
+      exports the identity, so every build it tests is signed as it ships; there is no ad-hoc
+      release.
+    - `scripts/notarize.sh` sends the Mach-O files out of the packaged tarball, so what Apple
+      accepts is what ships, after `make release-test` and before the prompt to publish; a rejection
+      takes the release back like any failed step. A bare binary can't be stapled (only an app,
+      `.pkg` or `.dmg` can), so Gatekeeper looks the ticket up online on first run; a stapled
+      package was left out.
+    - The formula installs the files as they come and doesn't re-sign: an ad-hoc signature in
+      `install` would replace the Developer ID's. They link only system libraries, so Homebrew's
+      relinking leaves them alone; `make release-test` checks that the installed files are the
+      packaged ones byte for byte, and the formula's test that the signature is valid and has the
+      entitlement.
     **Distribution** (issue #13, decided 2026-11-23): GitHub Releases carry `hobo-<version>.tar.gz`,
-    the staged tree plus `entitlements.plist` and `LICENSE`, and a tap (`hobo-vm/homebrew-tap`, so
-    `brew install hobo-vm/tap/hobo`) has a formula that installs `bin` and `share` and ad-hoc signs
-    `bin/hobo` with that plist in `install`. The plist ships in the tarball so that the repo's copy
-    stays the only one. The formula needs arm64 and macOS 27, and doesn't depend on `qemu`, which
+    the staged tree plus `LICENSE`, and a tap (`hobo-vm/homebrew-tap`, so
+    `brew install hobo-vm/tap/hobo`) has a formula that installs `bin` and `share` as they come,
+    signed (until #101 it ad-hoc signed `bin/hobo` with an `entitlements.plist` the tarball carried). The formula needs arm64 and macOS 27, and doesn't depend on `qemu`, which
     only Linux guests need: `create` says to install it, and so do the formula's caveats.
     The formula is generated from `packaging/hobo.rb.in` by `scripts/package.sh`, with the tarball's
     URL and SHA-256, so the one that ships is the one that was tested: `make release-test` installs

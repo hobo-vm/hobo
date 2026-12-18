@@ -17,7 +17,7 @@ and update it when a decision changes.
 | --- | --- |
 | `swift build` | Debug build |
 | `make test` | README and Windows backend checks, the docs site's checks (`make site-test`), `swift test`, and `go test` in `Agent/` |
-| `make sign` | Release build staged in `.build/hobo` (`bin/hobo`, `share/hobo`), signed with the virtualization entitlement |
+| `make sign` | Release build staged in `.build/hobo` (`bin/hobo`, `share/hobo`), signed ad hoc (or with `HOBO_SIGN_IDENTITY`), the CLI with the virtualization entitlement |
 | `make install` | `make sign`, then copies it under `/usr/local` (`PREFIX`), uninstalling a hobo Homebrew installed |
 | `make install-release` | The way back: installs the newest release with Homebrew (`brew install hobo-vm/tap/hobo`, or `brew upgrade`), then removes the `make install` copy under `PREFIX`, and says which hobo is now on `PATH` |
 | `make help` | Every target |
@@ -89,6 +89,18 @@ make release                 # the next minor after the latest tag
 make release VERSION=0.1.1   # or a version you choose
 ```
 
+A release is signed with a Developer ID and notarized by Apple, so it needs two things in the
+release Mac's login keychain, which never go in the repo:
+
+- A **Developer ID Application** certificate and its key. `make release` uses the one the
+  keychain has, or the one `HOBO_SIGN_IDENTITY` names when there are several.
+- A **notarytool profile** with the credentials for Apple's notary service. Make it once, with an
+  app-specific password from appleid.apple.com:
+  `xcrun notarytool store-credentials hobo --apple-id <Apple ID> --team-id <team ID>`.
+  `HOBO_NOTARY_PROFILE` names another profile in place of `hobo`.
+
+`make release` checks both before its tests, and refuses without them: there is no ad-hoc release.
+
 No file states the version: a build takes it from the checkout's tags (`git describe`, in
 `scripts/version.sh`), so `hobo --version` prints `0.2.0` when built at `v0.2.0` and
 `0.2.0-3-g1a2b3c4` three commits later.
@@ -97,7 +109,10 @@ No file states the version: a build takes it from the checkout's tags (`git desc
 line (see [Changelog](#changelog)). It then makes `ChangeLog.md`'s Unreleased section the
 version's, commits that on a detached HEAD (so `main` doesn't move, and a worktree made meanwhile
 isn't based on it), tags the commit locally and runs `make test`, `make integration-test` (so it
-needs the kept VMs) and `make release-test`. It then shows what it would publish and asks. If you
+needs the kept VMs) and `make release-test`, every build signed with the Developer ID. It then
+sends the tarball's Mach-O files (`bin/hobo`, and `hobo-ui` and `hobo-agent-darwin`, which run in
+macOS guests) to Apple's notary service and waits for it to accept them (`scripts/notarize.sh`,
+a few minutes); a rejection prints the notary log. It then shows what it would publish and asks. If you
 say no, or anything failed, the tag and the commit are deleted, `main` is checked out again with
 `ChangeLog.md` as it was, and nothing has left your machine. Ctrl-C does the same: it stops the
 running step (killing it if it hasn't stopped after 30 seconds, or at a second Ctrl-C) and the
@@ -114,7 +129,8 @@ prints the new version.
 
 `make release-test` is the part to run when you change the packaging. It writes the tarball and
 the formula to `.build/dist`, installs the formula with Homebrew from the local tarball (through
-a local tap, `hobo-vm/release-test`) and runs `brew test`. Nothing is published. If Homebrew
+a local tap, `hobo-vm/release-test`) and runs `brew test`, then checks that the binaries Homebrew
+installed are the packaged ones byte for byte, so their signature survives. Nothing is published. If Homebrew
 already had a hobo installed, this build replaces it; otherwise the test uninstalls its own, so
 it doesn't shadow a `make install` build.
 

@@ -1,7 +1,9 @@
 #!/bin/bash
 # Package the staged, signed tree (.build/hobo, from `make sign`) for a release. Writes, in
 # .build/dist:
-#   hobo-<version>.tar.gz   bin/hobo, share/hobo, entitlements.plist and LICENSE in hobo-<version>/
+#   hobo-<version>.tar.gz   bin/hobo, share/hobo and LICENSE in hobo-<version>/, signed as make sign
+#                           signed them (with hobo's Developer ID in a release, and notarized then
+#                           by scripts/notarize.sh)
 #   hobo.rb                 the Homebrew formula (packaging/hobo.rb.in) for that tarball as a
 #                           GitHub release asset
 # The version is the one the staged binary reports: x.y.z built at a release tag, and
@@ -9,7 +11,8 @@
 #
 # With --test, also installs the formula with Homebrew from the local tarball (a file:// URL, in
 # a local tap, hobo-vm/release-test) and runs its test: the path a user's `brew install` takes,
-# with nothing published. Run as `make release-test`. A hobo that Homebrew had installed already
+# with nothing published. It also checks that the binaries Homebrew installed are the staged ones,
+# byte for byte, so that their signature (a Developer ID's, in a release) is the one that ships. Run as `make release-test`. A hobo that Homebrew had installed already
 # is replaced by this one; otherwise the test uninstalls its own afterwards, so that it doesn't
 # shadow a `make install` build on PATH.
 set -euo pipefail
@@ -32,7 +35,7 @@ tarball="$DIST/$name.tar.gz"
 rm -rf .build/dist
 mkdir -p "$DIST/$name"
 cp -R "$STAGE/bin" "$STAGE/share" "$DIST/$name/"
-cp entitlements.plist LICENSE "$DIST/$name/"
+cp LICENSE "$DIST/$name/"
 # COPYFILE_DISABLE keeps macOS's tar from adding ._ files for extended attributes.
 COPYFILE_DISABLE=1 tar -czf "$tarball" -C "$DIST" "$name"
 rm -rf "$DIST/$name"
@@ -74,5 +77,9 @@ else
 fi
 HOMEBREW_NO_AUTO_UPDATE=1 brew install --formula "$TEST_TAP/hobo"
 brew test "$TEST_TAP/hobo"
+cellar="$(brew --prefix "$TEST_TAP/hobo")"
+for f in bin/hobo share/hobo/hobo-ui share/hobo/hobo-agent-darwin; do
+    cmp -s "$STAGE/$f" "$cellar/$f" || die "Homebrew's $f isn't the one packaged: it changed it, or its signature"
+done
 echo "package: brew installed and tested hobo $version from $tarball"
 [ $had_hobo = 0 ] || echo "package: the hobo Homebrew had installed is now this build"

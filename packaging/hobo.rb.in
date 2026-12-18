@@ -12,10 +12,10 @@ class Hobo < Formula
   depends_on macos: :golden_gate
 
   def install
+    # Installed as they come: bin/hobo and the macOS guests' binaries are signed with hobo's
+    # Developer ID and notarized, and bin/hobo carries the virtualization entitlement that creating
+    # a VM needs. Signing them again here would replace that signature.
     prefix.install "bin", "share"
-    # Creating a VM needs the virtualization entitlement, which an ad-hoc signature can carry.
-    system "codesign", "--force", "--sign", "-", "--entitlements", "entitlements.plist",
-           "--options", "runtime", bin/"hobo"
   end
 
   def caveats
@@ -27,6 +27,7 @@ class Hobo < Formula
 
   test do
     assert_equal version.to_s, shell_output("#{bin}/hobo --version").strip
+    system "codesign", "--verify", "--strict", bin/"hobo"
     entitlements = shell_output("codesign -d --entitlements - --xml #{bin}/hobo 2>&1")
     assert_match "com.apple.security.virtualization", entitlements
   end
