@@ -149,6 +149,12 @@ check "a hobo list that fails stops the run" refused
 ready
 run HOBO_INTEGRATION_WAIT=10m
 check "a wait that isn't a number of seconds is refused" refused
+ready
+touch "$DATA/locked"
+echo 'rm -f "$DATA/locked"' >"$DATA/on-wait"
+run HOBO_INTEGRATION_WAIT=08
+check "a wait with a leading zero is decimal, not octal" says "waiting, 8s at most"
+check "and the run goes on as with any other" passed
 
 ready
 echo 'touch "$DATA/locked"; /bin/sleep 1; rm "$DATA/locked"; /bin/sleep 1; exit 1' >"$DATA/on-test"

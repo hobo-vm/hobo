@@ -20,6 +20,7 @@ case "$limit" in
         exit 1
         ;;
 esac
+limit=$((10#$limit)) # 08 is eight, not a bad octal number
 poll=5
 say() { echo "integration-test: $*" >&2; }
 
