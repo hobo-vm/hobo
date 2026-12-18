@@ -641,6 +641,14 @@ import Testing
         #expect(isLink(tree))
     }
 
+    /// A destination that is a link is followed to the end, `/tmp` included, whose usual resolving
+    /// leaves it a link that a copy onto it as a directory of its own name would replace.
+    @Test func aFollowedDestinationIsNeverALink() throws {
+        let tmp = HostLanding.followed(URL(filePath: "/tmp"))
+        #expect(!isLink(tmp))
+        #expect(HostLanding.kind(at: tmp) == .directory)
+    }
+
     /// Links that arrive pointing outside the destination land as links, each named in a warning;
     /// one that stays inside it lands with none.
     @Test func getWarnsOfEachLinkThatPointsOutsideTheDestination() async throws {

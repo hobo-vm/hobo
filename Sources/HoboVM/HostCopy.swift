@@ -60,7 +60,7 @@ enum HostLanding {
         let intoDirectory = FileManager.default.fileExists(atPath: destination.path, isDirectory: &isDirectory) && isDirectory.boolValue
         // A destination directory the user named is followed when it is a link, here once, since
         // landing follows none.
-        if intoDirectory { destination = destination.resolvingSymlinksInPath() }
+        if intoDirectory { destination = Self.followed(destination) }
         if !intoDirectory {
             if copy.destination.hasSuffix("/") {
                 onOutput(.stderr, Data("\(copy.destination): no such directory\n".utf8))
@@ -114,7 +114,11 @@ enum HostLanding {
             return 1
         }
         // Found before landing, while each is still where it arrived, and said once all have landed.
-        let outward = landings.flatMap { Self.outwardLinks(in: $0.from, landingAt: $0.to, base: $0.base) }
+        // Each named under the destination as the user gave it, not where a link to it points.
+        let named = URL(filePath: copy.destination)
+        let outward = landings.flatMap { landing in
+            Self.outwardLinks(in: landing.from, landingAt: landing.base.reduce(named) { $0.appending(path: $1) }, base: landing.base)
+        }
         for landing in landings { try Self.land(landing.from, on: landing.to, replace: copy.replace) }
         for link in outward {
             onOutput(.stderr, Data("warning: \(link.path) is a link to \(link.target), outside \(copy.destination)\n".utf8))
@@ -123,6 +127,14 @@ enum HostLanding {
     }
 
     enum Kind { case directory, other }
+
+    /// `url` with every link in it followed, to the end. Not `resolvingSymlinksInPath`, which
+    /// gives `/tmp`, `/var` and `/etc` back as the links they are, for landing to replace.
+    static func followed(_ url: URL) -> URL {
+        guard let resolved = realpath(url.path, nil) else { return url }
+        defer { free(resolved) }
+        return URL(filePath: String(cString: resolved))
+    }
 
     /// What is at `url`, or nil when nothing is. A link is never followed: it is `.other`, as a
     /// file is, so a copy neither merges nor moves anything through one.
