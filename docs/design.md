@@ -971,7 +971,10 @@ global VMs on 2026-11-01.
       about 16 s.
       The bypass of Setup is what makes it fast and is also why no TPM or Secure Boot is needed.
     - **Conventions.** `hobo`/`hobo` is an administrator, logged in at boot. The clock is
-      `RealTimeIsUniversal`, since VZ's runs on UTC. Growing the disk restores the GPT disk GUID
+      `RealTimeIsUniversal`, since VZ's runs on UTC. `setup.ps1` sets the host's time zone, or one
+      whose clock agrees when this Windows doesn't know its name. The answer file still has to name
+      a zone, and says UTC: with none, OOBE takes Pacific time and sets it again seconds into hobo's
+      first logon, over the one `setup.ps1` set (#107). Growing the disk restores the GPT disk GUID
       afterwards: `diskutil image resize` replaces it, and Windows' BCD names its disk by it. What
       Hobo sends is PowerShell (`WindowsGuest`), which the agent runs as sshd runs its shell
       (Win32-OpenSSH, a pinned MSI, with PowerShell 5.1 as `DefaultShell`). The agent hands

@@ -84,6 +84,9 @@
         <Password><Value>hobo</Value><PlainText>true</PlainText></Password>
         <LogonCount>5</LogonCount>
       </AutoLogon>
+      <!-- Only so that there is one: with none, OOBE sets Pacific time again at hobo's first logon,
+           over the zone that setup.ps1 set. -->
+      <TimeZone>UTC</TimeZone>
     </component>
   </settings>
 </unattend>
