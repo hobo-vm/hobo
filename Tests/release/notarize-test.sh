@@ -30,14 +30,16 @@ data="$work/data"
 mkdir -p "$work/bin" "$data"
 export NOTARIZE_TEST_DATA="$data"
 export PATH="$work/bin:$PATH"
-# xcrun notarytool: history fails while $data/no-sign-in is there; submit logs how it signed in
-# (--key, --key-id, --issuer) and the zip's files, and prints $data/status as the submission's
-# status; log logs its id.
+# xcrun notarytool: history logs its arguments, and fails while $data/no-sign-in is there; submit
+# logs how it signed in (--key, --key-id, --issuer) and the zip's files, and prints $data/status as
+# the submission's status; log logs its id.
 cat >"$work/bin/xcrun" <<'EOF'
 #!/bin/bash
 [ "$1" = notarytool ] || exit 2
 case "$2" in
-    history) [ ! -e "$NOTARIZE_TEST_DATA/no-sign-in" ] ;;
+    history)
+        echo "history ${*:3}" >>"$NOTARIZE_TEST_DATA/xcrun.log"
+        [ ! -e "$NOTARIZE_TEST_DATA/no-sign-in" ] ;;
     submit)
         echo "key $5 key-id $7 issuer $9" >>"$NOTARIZE_TEST_DATA/xcrun.log"
         unzip -Z1 "$3" | grep -v '/$' | sort | sed 's/^/sent /' >>"$NOTARIZE_TEST_DATA/xcrun.log"
@@ -156,6 +158,8 @@ check "a missing tarball fails" said "no $work/missing.tar.gz"
 reset
 run check
 check "check passes with a key that signs in" [ $? = 0 ]
+check "and it signs in with ASC_ENV's key" grep -qxF \
+    "history --key $asc/app-store-connect/AuthKey_KEY123.p8 --key-id KEY123 --issuer issuer-uuid" "$data/xcrun.log"
 touch "$data/no-sign-in"
 run check
 check "check fails with one that doesn't" [ $? = 1 ]
