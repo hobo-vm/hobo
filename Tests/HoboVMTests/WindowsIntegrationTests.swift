@@ -58,7 +58,7 @@ struct WindowsIntegrationTests {
         // Past what Windows allows a command line, exec.ps1 says what the limit is. Here, not in
         // WindowsGuestTests, since the kept VM has the exec.ps1 it was built with.
         let tooLong = try powerShell("'\(String(repeating: "x", count: 40000))'.Length")
-        #expect(tooLong.status == 126 && tooLong.text.contains("32767"), "\(tooLong.text)")
+        #expect(tooLong.status == 126 && String(decoding: tooLong.error, as: UTF8.self).contains("32767"), "\(tooLong)")
 
         // Setup has finished: hobo stays logged on past the point where an unfinished OOBE logs it
         // off (about a minute after logon) and clears the auto-login settings, here and after a restart.
