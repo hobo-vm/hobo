@@ -32,7 +32,8 @@ function Format-Argument([string]$Argument) {
 }
 
 # The program to start and its command line. A program or a script runs as itself. Anything else
-# PowerShell knows (Get-Process, dir) has no file to start, so a new PowerShell runs it.
+# PowerShell knows (Get-Process, dir) has no file to start, so PowerShell runs it: the line it runs,
+# and a new PowerShell to run it in, unless this one can (Enter-CommandScope).
 function Resolve-Command([string[]]$Arguments) {
     $found = Get-Command $Arguments[0] -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $found) { return $null }
@@ -47,7 +48,37 @@ function Resolve-Command([string[]]$Arguments) {
     $line = '$ProgressPreference = ''SilentlyContinue''; & ' + ($words -join ' ') + '; $failed = -not $?; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE } elseif ($failed) { exit 1 }'
     # Not -EncodedCommand, which reports errors as CLIXML when its input is redirected.
     return @{
+        # Write-Error reports where it was called from, which would be exec.ps1 here and is nowhere in
+        # a PowerShell of its own.
+        Line = $(if ($found.Name -ne 'Write-Error') { $line })
         Program = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
         Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command " + (Format-Argument $line)
     }
+}
+
+# Makes this PowerShell what the new one Resolve-Command describes would be, so that a PowerShell
+# command can run here, which saves starting one (a few hundred ms), and says whether it could.
+# The new one has -NoProfile, so not where this one ran a profile. -NonInteractive is a field of
+# the console host's, which makes a command that reads or prompts fail rather than wait for input
+# that will never come; it has no public setter, so this sets the field (Windows PowerShell 5.1
+# is no longer changing), and leaves the command to a new PowerShell if it isn't there.
+# -ExecutionPolicy Bypass is the process scope's policy, which is this variable.
+function Enter-CommandScope {
+    $profiles = $PROFILE.AllUsersAllHosts, $PROFILE.AllUsersCurrentHost, $PROFILE.CurrentUserAllHosts, $PROFILE.CurrentUserCurrentHost
+    if (@($profiles | Where-Object { $_ -and (Test-Path -LiteralPath $_) }).Count) { return $false }
+    $flags = [Reflection.BindingFlags]'Instance, NonPublic'
+    $ui = $Host.UI.GetType().GetField('externalUI', $flags)
+    if (-not $ui) { return $false }
+    $ui = $ui.GetValue($Host.UI)
+    $nonInteractive = $ui.GetType().GetField('throwOnReadAndPrompt', $flags)
+    if (-not $nonInteractive -or $nonInteractive.FieldType -ne [bool]) { return $false }
+    $nonInteractive.SetValue($ui, $true)
+    $env:PSExecutionPolicyPreference = 'Bypass'
+    # As a new PowerShell's command line would find them.
+    $global:ProgressPreference = 'SilentlyContinue'
+    Remove-Variable LASTEXITCODE -Scope Global -ErrorAction Ignore
+    # The agent's (powerShellRunningFile).
+    Remove-Variable hoboLine -Scope Global -ErrorAction Ignore
+    $global:Error.Clear()
+    return $true
 }
