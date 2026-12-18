@@ -217,6 +217,23 @@ private func androidConfig(cpus: Int = 4, memory: UInt64 = 4 << 30) -> VMConfig 
         #expect(AndroidProcess.running(ids[0]).isEmpty)
         #expect(AndroidProcess.running(ids[1]).count == 1)
     }
+
+    /// A process that has exited, a zombie or reaped, is gone at once: `end` asks after each one it
+    /// ended, and mustn't wait out the time a live one may keep its arguments unreadable.
+    @Test func aProcessThatHasExitedIsGoneAtOnce() throws {
+        var pid: pid_t = 0
+        let argv: [UnsafeMutablePointer<CChar>?] = [strdup("/usr/bin/true"), nil]
+        defer { argv.forEach { free($0) } }
+        try #require(posix_spawn(&pid, "/usr/bin/true", nil, nil, argv, nil) == 0)
+        // Wait for it to exit without reaping it, so it stays a zombie.
+        var info = siginfo_t()
+        try #require(waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == 0)
+        let zombie = ContinuousClock().measure { #expect(AndroidProcess.commandLine(of: pid) == nil) }
+        var status: Int32 = 0
+        try #require(waitpid(pid, &status, 0) == pid)
+        let reaped = ContinuousClock().measure { #expect(AndroidProcess.commandLine(of: pid) == nil) }
+        #expect(zombie < .seconds(AndroidProcess.unreadableTime / 2) && reaped < .seconds(AndroidProcess.unreadableTime / 2))
+    }
 }
 
 @Suite struct AdbTests {
