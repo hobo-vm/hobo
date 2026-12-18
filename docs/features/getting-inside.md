@@ -31,6 +31,11 @@ hobo ssh dev --print            # the ssh command line, to use elsewhere
 command behave just as plain `ssh` does. `--print` gives a command line you can paste into scripts,
 IDEs or `rsync -e`.
 
+Every connection hobo makes to a guest, `hobo ssh` included, ignores your `~/.ssh/config` and
+forwards neither your SSH agent nor X11, so a `Host *` with `ForwardAgent`, `RemoteForward`,
+`ProxyCommand` or `ControlMaster` never reaches a guest. hobo knows each guest's address, so it
+needs nothing from that file.
+
 ## Run commands
 
 ```sh
@@ -81,6 +86,12 @@ worked prints one line, `Copied ./build/MyApp.app to dev:/Applications/`.
 hobo cp --replace ./build/MyApp.app dev:/Applications/            # no leftovers from the old MyApp.app
 hobo cp --replace ./build/MyApp.app dev:/Applications/MyApp.app   # the same
 ```
+
+Copying from a guest to the Mac never follows a link that is inside the destination, whether it
+was already there or came with the copy: such a link is replaced as a file would be, and nothing
+lands where it points. The destination you name is followed if it is itself a link. Links come
+over as links, and one that points outside the destination, such as a Python environment's
+`bin/python`, is named in a warning.
 
 ## Remove files
 

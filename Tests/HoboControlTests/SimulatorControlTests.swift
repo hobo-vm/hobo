@@ -173,7 +173,7 @@ import Testing
         await #expect(throws: refusal(.guiExec)) { try await offPool { try channel.exec("iphone", command: ["true"], gui: true) { _, _ in } } }
         await #expect(throws: refusal(.copy)) { try await offPool { try channel.copy("iphone", copy) { _, _ in } } }
         await #expect(throws: refusal(.remove)) { try await offPool { try channel.remove("iphone", GuestRemove(paths: ["/a"])) { _, _ in } } }
-        await #expect(throws: refusal(.provision)) { try await offPool { try channel.provision("iphone", recipeFile: URL(filePath: "/r.toml")) { _, _ in } } }
+        await #expect(throws: refusal(.provision)) { try await offPool { try channel.provision("iphone", recipeFile: URL(filePath: "/r.toml"), allowHostPaths: false) { _, _ in } } }
         #expect(asked.withLock { $0 } == 0, "refused before the process is asked")
     }
 

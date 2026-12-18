@@ -376,7 +376,12 @@ struct Validate: OutputCommand {
     func execute(_ output: Output) async throws -> Reply {
         let recipe = try Recipe.load(from: URL(filePath: path))
         try recipe.checkFilesExist()
-        let warning = recipe.source.isPinned ? "" : "warning: source is unpinned (ipsw = \"latest\")\n"
+        var warning = recipe.source.isPinned ? "" : "warning: source is unpinned (ipsw = \"latest\")\n"
+        let outside = recipe.hostPathsOutsideDirectory()
+        if !outside.isEmpty {
+            warning += "warning: steps read files outside the recipe's folder (\(outside.joined(separator: ", "))); "
+                + "hobo create and hobo provision need --allow-host-paths for them\n"
+        }
         let os = switch recipe.os {
         case .macOS: "macOS"
         case .linux: "Linux"
@@ -432,6 +437,9 @@ struct Create: OutputCommand {
     @Flag(help: "If the build fails, keep the VM running for SSH until ^C, then delete it.")
     var holdOnFailure = false
 
+    @Flag(help: "Let the recipe's [[provision]] steps read files outside its folder, such as ~ or an absolute path. Only for a recipe you trust: a step copies its file into the VM.")
+    var allowHostPaths = false
+
     @Flag(help: "Print progress and the new VM as JSON Lines events.")
     var json = false
 
@@ -441,7 +449,9 @@ struct Create: OutputCommand {
         let recipeFile = URL(filePath: path)
         // Checked here too, since VMCreator reads the file itself, after it has made the bundle.
         if !FileManager.default.fileExists(atPath: recipeFile.path) { throw RecipeError.notFound(path) }
-        let options = VMCreator.Options(name: name, recipeFile: recipeFile, holdOnFailure: holdOnFailure)
+        let options = VMCreator.Options(
+            name: name, recipeFile: recipeFile, holdOnFailure: holdOnFailure, allowHostPaths: allowHostPaths
+        )
         let config = try await Self.create(options, output: output)
         let hardware = config.os == .iOS ? "" : ", \(config.cpus) CPUs, \(ByteSize(bytes: config.memory)) memory"
         return Reply(VMSummary(try VMStore.standard().find(name)), text: "Created \(name): \(config.osDescription)\(hardware)")
@@ -1199,13 +1209,18 @@ struct Provision: OutputCommand {
     @Argument(help: ArgumentHelp("Recipe file.", valueName: "recipe"))
     var path: String = Recipe.fileName
 
+    @Flag(help: "Let the recipe's [[provision]] steps read files outside its folder, such as ~ or an absolute path. Only for a recipe you trust: a step copies its file into the VM.")
+    var allowHostPaths = false
+
     @Flag(help: "Print progress and the outcome as JSON Lines events.")
     var json = false
 
     static let jsonStyle = Output.JSONStyle.events
 
     func execute(_ output: Output) async throws -> Reply {
-        let result = try await Provisioning.provision(name, recipeFile: URL(filePath: path), log: output.log)
+        let result = try await Provisioning.provision(
+            name, recipeFile: URL(filePath: path), allowHostPaths: allowHostPaths, log: output.log
+        )
         return Reply(result, text: "Provisioned \(result.name) (\(result.steps) step\(result.steps == 1 ? "" : "s"))")
     }
 }

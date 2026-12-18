@@ -49,12 +49,22 @@ public struct GuestSSH: GuestShell {
     /// Runs `copy` with scp, passing scp's messages to `onOutput`, and returns its exit status.
     /// Cancelling the task ends scp.
     public func copy(_ copy: GuestCopy, onOutput: @escaping @Sendable (GuestStream, Data) -> Void) async throws -> Int32 {
-        try await launch("/usr/bin/scp", options() + copy.scpArguments(remote: remote), output: .capture(onOutput))
+        try await launch("/usr/bin/scp", scpArguments(copy), output: .capture(onOutput))
+    }
+
+    /// scp's arguments (without argv[0]) for `copy`.
+    func scpArguments(_ copy: GuestCopy) -> [String] {
+        options() + copy.scpArguments(remote: remote)
+    }
+
+    /// scp's arguments (without argv[0]) to copy `local` into the guest at `remote`.
+    func uploadArguments(_ local: URL, to remote: String) -> [String] {
+        ["-r", "-q"] + options() + [local.path, "\(self.remote):\(remote)"]
     }
 
     /// Copies a host file or directory into the guest.
     public func upload(_ local: URL, to remote: String) async throws {
-        let status = try await launch("/usr/bin/scp", ["-r", "-q"] + options() + [local.path, "\(self.remote):\(remote)"], output: .inherit)
+        let status = try await launch("/usr/bin/scp", uploadArguments(local, to: remote), output: .inherit)
         if status != 0 { throw VMError.commandFailed("scp \(local.path) → \(remote)", status) }
     }
 
@@ -70,8 +80,14 @@ public struct GuestSSH: GuestShell {
 
     private var remote: String { "\(user)@\(host)" }
 
+    /// Every connection to a guest ignores the user's `~/.ssh/config` (`-F /dev/null`) and
+    /// forwards neither the agent nor X11: a global `Host *` with `ForwardAgent`, a
+    /// `RemoteForward`, a `ProxyCommand` or a `ControlMaster` must not reach a guest, and
+    /// nothing in it is needed, since guests are on a private bridge at addresses hobo knows.
+    /// `-F` drops the system-wide `/etc/ssh/ssh_config` too, so the locale it sends is sent here.
     private func options() -> [String] {
         var options = [
+            "-F", "/dev/null", "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "SendEnv=LANG LC_*",
             "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
             "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=15",
         ]

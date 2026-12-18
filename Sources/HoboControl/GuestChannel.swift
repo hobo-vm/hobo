@@ -134,9 +134,11 @@ public struct GuestChannel: Sendable {
 
     /// Runs the `[[provision]]` steps of the recipe at `recipeFile` in the guest; progress and the
     /// steps' output arrive as output.
-    public func provision(_ name: String, recipeFile: URL, onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
+    public func provision(
+        _ name: String, recipeFile: URL, allowHostPaths: Bool, onOutput: (GuestStream, Data) throws -> Void
+    ) throws -> Int32 {
         try store.find(name).require(.provision)
-        return try stream(.provision(recipeFile: recipeFile.path), name: name, onOutput: onOutput)
+        return try stream(.provision(recipeFile: recipeFile.path, allowHostPaths: allowHostPaths), name: name, onOutput: onOutput)
     }
 
     /// What `name` runs, for a `hobo app` command to check its app and the app's ID by; throws
