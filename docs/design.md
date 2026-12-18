@@ -1327,9 +1327,12 @@ global VMs on 2026-11-01.
       notary service requires of every Mach-O it is sent. `hobo-ui` sends no Apple Events, so the
       hardened runtime needs no entitlement of it, and the guests' TCC rows for the agent have no
       `csreq`, so a new signature on the guest binaries changes no grant.
-    - The credentials stay in the release Mac's keychain: the Developer ID Application identity
-      (`HOBO_SIGN_IDENTITY`, or the keychain's only one) and a `notarytool` keychain profile
-      (`HOBO_NOTARY_PROFILE`, default `notary`, which other apps' releases can share).
+    - The credentials stay on the release Mac, out of the repo: the Developer ID Application
+      identity in the keychain (`HOBO_SIGN_IDENTITY`, or the keychain's only one), and the App
+      Store Connect API key the developer's apps share, for the notary service (`ASC_ENV`, by
+      default `~/.config/gsquared-beta/app-store-connect.env`, with the `.p8` beside it). Not a
+      notarytool keychain profile: one can't be read while the screen is locked (user's call,
+      2026-12-18).
       `scripts/release.sh` checks both before its tests and exports the identity, so every build
       it tests is signed as it ships; there is no ad-hoc release.
     - `scripts/notarize.sh` sends the Mach-O files out of the packaged tarball, so what Apple

@@ -3,11 +3,10 @@
 #   notarize.sh check          check that the notary credentials work, before a release's tests
 #   notarize.sh <tarball>      notarize the Mach-O files in the tarball (scripts/package.sh's)
 #
-# The credentials are a notarytool keychain profile on the release Mac, never a file in the repo:
-# HOBO_NOTARY_PROFILE names it, `notary` by default: nothing in a profile is hobo's, so one serves
-# every app the team notarizes. Make it once with
-#   xcrun notarytool store-credentials notary --apple-id <Apple ID> --team-id <team ID>
-# and an app-specific password from appleid.apple.com.
+# It signs in with the App Store Connect API key the developer's apps share, never a keychain
+# profile, which can't be read while the Mac's screen is locked: ASC_ENV names a file that sets
+# ASC_KEY_ID and ASC_ISSUER_ID (~/.config/gsquared-beta/app-store-connect.env by default), and the
+# key is app-store-connect/AuthKey_<ASC_KEY_ID>.p8 beside it. Neither is in the repo.
 #
 # The files notarized are the ones the tarball holds, so what Apple accepts is what ships. Each
 # must be signed with a Developer ID, the hardened runtime and a secure timestamp (`make sign`
@@ -16,15 +15,29 @@
 # Exits non-zero, saying why, when Apple doesn't accept them, with the notary log when there is one.
 set -euo pipefail
 
-PROFILE="${HOBO_NOTARY_PROFILE:-notary}"
+ASC_ENV="${ASC_ENV:-$HOME/.config/gsquared-beta/app-store-connect.env}"
 
 die() { echo "notarize: $*" >&2; exit 1; }
 
 [ $# = 1 ] || die "usage: notarize.sh check | notarize.sh <tarball>"
 
+# Sets `key`, the arguments that sign notarytool in.
+credentials() {
+    [ -r "$ASC_ENV" ] || die "$ASC_ENV is missing: it sets ASC_KEY_ID and ASC_ISSUER_ID, for the App Store Connect API key that notarizes a release"
+    ASC_KEY_ID="" ASC_ISSUER_ID=""
+    # shellcheck disable=SC1090
+    . "$ASC_ENV"
+    [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] || die "$ASC_ENV must set ASC_KEY_ID and ASC_ISSUER_ID"
+    local file
+    file="$(dirname "$ASC_ENV")/app-store-connect/AuthKey_${ASC_KEY_ID}.p8"
+    [ -r "$file" ] || die "$file is missing: the App Store Connect API key that notarizes a release"
+    key=(--key "$file" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID")
+}
+credentials
+
 if [ "$1" = check ]; then
-    xcrun notarytool history --keychain-profile "$PROFILE" > /dev/null \
-        || die "the notarytool keychain profile '${PROFILE}' doesn't work; make it with: xcrun notarytool store-credentials ${PROFILE} --apple-id <Apple ID> --team-id <team ID>"
+    xcrun notarytool history "${key[@]}" > /dev/null \
+        || die "couldn't sign in to Apple's notary service with the App Store Connect API key ${ASC_KEY_ID}"
     exit 0
 fi
 
@@ -58,15 +71,15 @@ done
 
 zip="$work/hobo.zip"
 ditto -c -k "$work/submit" "$zip"
-echo "notarize: sending ${machos[*]} to Apple's notary service (profile ${PROFILE}); this takes a few minutes"
+echo "notarize: sending ${machos[*]} to Apple's notary service (key ${ASC_KEY_ID}); this takes a few minutes"
 # notarytool exits non-zero for an Invalid or Rejected submission too; its status says which.
-xcrun notarytool submit "$zip" --keychain-profile "$PROFILE" --wait --output-format json \
+xcrun notarytool submit "$zip" "${key[@]}" --wait --output-format json \
     > "$work/result.json" || true
 status=$(plutil -extract status raw -o - "$work/result.json" 2> /dev/null || true)
 id=$(plutil -extract id raw -o - "$work/result.json" 2> /dev/null || true)
 if [ "$status" != Accepted ]; then
     cat "$work/result.json" >&2
-    [ -z "$id" ] || xcrun notarytool log "$id" --keychain-profile "$PROFILE" >&2 || true
+    [ -z "$id" ] || xcrun notarytool log "$id" "${key[@]}" >&2 || true
     die "Apple didn't accept the submission${id:+ ${id}}: ${status:-no status}"
 fi
 echo "notarize: accepted (${id})"

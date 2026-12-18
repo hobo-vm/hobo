@@ -89,16 +89,16 @@ make release                 # the next minor after the latest tag
 make release VERSION=0.1.1   # or a version you choose
 ```
 
-A release is signed with a Developer ID and notarized by Apple, so it needs two things in the
-release Mac's login keychain, which never go in the repo:
+A release is signed with a Developer ID and notarized by Apple, so it needs two things on the
+release Mac, which never go in the repo:
 
-- A **Developer ID Application** certificate and its key. `make release` uses the one the
-  keychain has, or the one `HOBO_SIGN_IDENTITY` names when there are several.
-- A **notarytool profile** with the credentials for Apple's notary service. Make it once, with an
-  app-specific password from appleid.apple.com:
-  `xcrun notarytool store-credentials notary --apple-id <Apple ID> --team-id <team ID>`.
-  `HOBO_NOTARY_PROFILE` names another profile in place of `notary`. A profile holds nothing of
-  hobo's, so the one profile serves every app you notarize.
+- A **Developer ID Application** certificate and its key, in the login keychain. `make release`
+  uses the one the keychain has, or the one `HOBO_SIGN_IDENTITY` names when there are several.
+- An **App Store Connect API key** for Apple's notary service, the one your apps share:
+  `~/.config/gsquared-beta/app-store-connect.env` sets `ASC_KEY_ID` and `ASC_ISSUER_ID`, and the
+  key is `app-store-connect/AuthKey_<ASC_KEY_ID>.p8` beside it. `ASC_ENV` names another such
+  file. It is a file and not a notarytool keychain profile, which can't be read while the screen
+  is locked.
 
 `make release` checks both before its tests, and refuses without them: there is no ad-hoc release.
 

@@ -10,9 +10,9 @@
 # Then it runs the unit tests, the integration tests, and a Homebrew install of the formula from
 # the local tarball (`make release-test`), all on builds signed with hobo's Developer ID, and has
 # Apple notarize the tarball's binaries (scripts/notarize.sh). The identity is HOBO_SIGN_IDENTITY,
-# or else the one Developer ID Application identity in the keychain; the notary credentials are
-# the keychain profile HOBO_NOTARY_PROFILE names (`notary` by default, a profile any app's release
-# can share). Both are checked before the tests. If any of that fails, or you answer no at the
+# or else the one Developer ID Application identity in the keychain; the notary service is signed
+# in to with the App Store Connect API key that ASC_ENV describes (scripts/notarize.sh says where
+# it lives). Both are checked before the tests. If any of that fails, or you answer no at the
 # prompt, the tag and the commit are deleted, `main` is checked out again with ChangeLog.md as it
 # was, and nothing has left this machine.
 #

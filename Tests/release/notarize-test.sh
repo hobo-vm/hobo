@@ -30,15 +30,16 @@ data="$work/data"
 mkdir -p "$work/bin" "$data"
 export NOTARIZE_TEST_DATA="$data"
 export PATH="$work/bin:$PATH"
-# xcrun notarytool: history fails while $data/no-profile is there; submit logs the profile and
-# the zip's files, and prints $data/status as the submission's status; log logs its id.
+# xcrun notarytool: history fails while $data/no-sign-in is there; submit logs how it signed in
+# (--key, --key-id, --issuer) and the zip's files, and prints $data/status as the submission's
+# status; log logs its id.
 cat >"$work/bin/xcrun" <<'EOF'
 #!/bin/bash
 [ "$1" = notarytool ] || exit 2
 case "$2" in
-    history) [ ! -e "$NOTARIZE_TEST_DATA/no-profile" ] ;;
+    history) [ ! -e "$NOTARIZE_TEST_DATA/no-sign-in" ] ;;
     submit)
-        echo "profile $5" >>"$NOTARIZE_TEST_DATA/xcrun.log"
+        echo "key $5 key-id $7 issuer $9" >>"$NOTARIZE_TEST_DATA/xcrun.log"
         unzip -Z1 "$3" | grep -v '/$' | sort | sed 's/^/sent /' >>"$NOTARIZE_TEST_DATA/xcrun.log"
         status=$(cat "$NOTARIZE_TEST_DATA/status")
         printf '{"id":"1234-abcd","status":"%s","message":"done"}\n' "$status"
@@ -85,11 +86,16 @@ tarball() {
     [ -z "${1:-}" ] || rm "$t/$1"
     tar -czf "$work/hobo.tar.gz" -C "$work/tree" hobo-1.0.0
 }
+# The App Store Connect key's settings and key file, laid out as on the release Mac.
+asc="$work/asc"
+mkdir -p "$asc/app-store-connect"
+export ASC_ENV="$asc/app-store-connect.env"
 reset() {
     rm -f "${data:?}"/*
     echo Accepted >"$data/status"
     tarball
-    unset HOBO_NOTARY_PROFILE
+    printf 'ASC_KEY_ID=KEY123\nASC_ISSUER_ID=issuer-uuid\n' >"$ASC_ENV"
+    echo key >"$asc/app-store-connect/AuthKey_KEY123.p8"
 }
 run() { "$notarize" "$@" >"$work/out.log" 2>&1; }
 said() { grep -qF -- "$1" "$work/out.log" || { cat "$work/out.log"; return 1; }; }
@@ -99,13 +105,27 @@ reset
 run "$work/hobo.tar.gz"
 check "a signed tarball that Apple accepts notarizes" [ $? = 0 ]
 check "and it says so" said "notarize: accepted (1234-abcd)"
-check "it sends the tarball's Mach-O files and nothing else, with the profile notary by default" \
-    [ "$(cat "$data/xcrun.log")" = "$(printf '%s\n' 'profile notary' 'sent hobo-1.0.0/bin/hobo' \
+check "it sends the tarball's Mach-O files and nothing else, signed in with ASC_ENV's key" \
+    [ "$(cat "$data/xcrun.log")" = "$(printf '%s\n' "key $asc/app-store-connect/AuthKey_KEY123.p8 key-id KEY123 issuer issuer-uuid" 'sent hobo-1.0.0/bin/hobo' \
         'sent hobo-1.0.0/share/hobo/hobo-agent-darwin' 'sent hobo-1.0.0/share/hobo/hobo-ui')" ]
 
 reset
-HOBO_NOTARY_PROFILE=other run "$work/hobo.tar.gz"
-check "HOBO_NOTARY_PROFILE names the profile" grep -qx "profile other" "$data/xcrun.log"
+rm "$ASC_ENV"
+run "$work/hobo.tar.gz"
+check "with no ASC_ENV file it fails" said "$ASC_ENV is missing"
+check "and nothing is sent" nothing_sent
+
+reset
+echo 'ASC_KEY_ID=KEY123' >"$ASC_ENV"
+run "$work/hobo.tar.gz"
+check "an ASC_ENV without the issuer fails" said "must set ASC_KEY_ID and ASC_ISSUER_ID"
+check "and nothing is sent" nothing_sent
+
+reset
+rm "$asc/app-store-connect/AuthKey_KEY123.p8"
+run "$work/hobo.tar.gz"
+check "a missing key file fails, naming it" said "$asc/app-store-connect/AuthKey_KEY123.p8 is missing"
+check "and nothing is sent" nothing_sent
 
 reset
 echo Invalid >"$data/status"
@@ -135,11 +155,11 @@ check "a missing tarball fails" said "no $work/missing.tar.gz"
 
 reset
 run check
-check "check passes with a profile that works" [ $? = 0 ]
-touch "$data/no-profile"
+check "check passes with a key that signs in" [ $? = 0 ]
+touch "$data/no-sign-in"
 run check
-check "check fails without one" [ $? = 1 ]
-check "and says how to make it" said "xcrun notarytool store-credentials notary"
+check "check fails with one that doesn't" [ $? = 1 ]
+check "and names the key" said "with the App Store Connect API key KEY123"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "all checks passed"; else echo "$failures check(s) failed"; exit 1; fi
