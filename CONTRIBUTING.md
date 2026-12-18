@@ -67,6 +67,17 @@ with `make windows-ui`. That runs the build in a Windows VM called `windows-buil
 same way. After changing `UIAndroid/`, rebuild it with `make android-ui`, which needs Java and the
 Android SDK's `platforms;android-36` and `build-tools;36.0.0`.
 
+### Spikes and manual probes
+
+hobo cleans up what it starts itself. It does not clean up what a spike in `spikes/` or a
+manual probe starts by hand outside hobo: `simctl` devices in a private device set,
+`idb_companion`, helper daemons, emulators. Shut down and delete each of these before the session
+ends, even when the spike fails or stops partway, and say in the final report that you did. A
+device in a private set (`simctl --set`) doesn't show in a plain `xcrun simctl list`, so nobody
+else will find it. One left booted in a temporary folder keeps running after the nightly cleanup
+removes its files, and its services crash over and over, filling the screen with crash reports.
+Give a new spike's cleanup steps in its README, next to the commands that start things.
+
 ## Releasing
 
 A release is a `v<version>` tag, a GitHub release with a tarball of the staged tree, and the
