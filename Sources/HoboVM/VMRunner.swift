@@ -297,9 +297,11 @@ public final class VMRunner {
             return await withGuest(reply: reply) { shell, onOutput in
                 try await shell.remove(remove, onOutput: onOutput)
             }
-        case .provision(let recipeFile):
+        case .provision(let recipeFile, let allowHostPaths):
             return await withGuest(reply: reply) { shell, onOutput in
-                try await Provisioning.provision(URL(filePath: recipeFile), shell: shell, onOutput: onOutput)
+                try await Provisioning.provision(
+                    URL(filePath: recipeFile), allowHostPaths: allowHostPaths ?? false, shell: shell, onOutput: onOutput
+                )
             }
         case .screenshot, .app:
             return .error("that is for an iOS simulator or an Android emulator, and \(name) is a VM")

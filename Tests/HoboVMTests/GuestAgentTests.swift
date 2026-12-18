@@ -545,6 +545,165 @@ import Testing
         #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
     }
 
+    // MARK: Links on the host
+
+    /// Lands what `fill` makes in the staging directory, as a copy out of a guest would.
+    func land(_ copy: GuestCopy, output: Output = Output(), fill: @escaping (URL) throws -> Void) async throws -> Int32 {
+        try await HostLanding.receive(copy, onOutput: output.append) { staging in
+            try fill(staging)
+            return 0
+        }
+    }
+
+    func link(_ url: URL, to target: String) throws {
+        try FileManager.default.createSymbolicLink(atPath: url.path, withDestinationPath: target)
+    }
+
+    func isLink(_ url: URL) -> Bool {
+        (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) != nil
+    }
+
+    /// A link inside the destination where a directory arrives is replaced, as a file there would
+    /// be, and nothing lands where it pointed, with or without `--replace` on the outer directory.
+    @Test func getReplacesALinkInsideTheDestinationAndNeverMergesThroughIt() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let elsewhere = dir.appending(path: "elsewhere")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try Data("kept".utf8).write(to: elsewhere.appending(path: "tool"))
+        let results = dir.appending(path: "results")
+        try FileManager.default.createDirectory(at: results.appending(path: "out"), withIntermediateDirectories: true)
+        try link(results.appending(path: "out/logs"), to: elsewhere.path)
+        let copy = GuestCopy(direction: .fromGuest, sources: ["out"], destination: results.path)
+        #expect(
+            try await land(copy) { staging in
+                try FileManager.default.createDirectory(at: staging.appending(path: "out/logs"), withIntermediateDirectories: true)
+                try Data("new".utf8).write(to: staging.appending(path: "out/logs/tool"))
+            } == 0)
+        #expect(try String(contentsOf: elsewhere.appending(path: "tool"), encoding: .utf8) == "kept")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: elsewhere.path) == ["tool"])
+        #expect(!isLink(results.appending(path: "out/logs")))
+        #expect(try String(contentsOf: results.appending(path: "out/logs/tool"), encoding: .utf8) == "new")
+    }
+
+    /// A copy's top-level entry and what is there of its name meet as file and directory when
+    /// either is a link: the copy is refused, and nothing moves out of or into where a link points.
+    @Test func getRefusesATopLevelLinkMeetingADirectory() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let elsewhere = dir.appending(path: "elsewhere")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try Data("kept".utf8).write(to: elsewhere.appending(path: "tool"))
+        let results = dir.appending(path: "results")
+        try FileManager.default.createDirectory(at: results.appending(path: "tools"), withIntermediateDirectories: true)
+        try Data("mine".utf8).write(to: results.appending(path: "tools/mine"))
+        try link(results.appending(path: "out"), to: elsewhere.path)
+        let before = try FileManager.default.subpathsOfDirectory(atPath: dir.path).sorted()
+        for replace in [false, true] {
+            // A link arriving where a directory of its name is.
+            let arrivingLink = GuestCopy(direction: .fromGuest, sources: ["tools"], destination: results.path, replace: replace)
+            #expect(try await land(arrivingLink) { try self.link($0.appending(path: "tools"), to: elsewhere.path) } == 1)
+            // A directory arriving where a link of its name is.
+            let arrivingDirectory = GuestCopy(direction: .fromGuest, sources: ["out"], destination: results.path, replace: replace)
+            #expect(
+                try await land(arrivingDirectory) { staging in
+                    try FileManager.default.createDirectory(at: staging.appending(path: "out"), withIntermediateDirectories: true)
+                    try Data("new".utf8).write(to: staging.appending(path: "out/tool"))
+                } == 1)
+            #expect(try FileManager.default.subpathsOfDirectory(atPath: dir.path).sorted() == before)
+            #expect(try String(contentsOf: elsewhere.appending(path: "tool"), encoding: .utf8) == "kept")
+        }
+    }
+
+    /// The destination named on the command line is followed when it is a link: a copy into it, or
+    /// onto it as a directory of its own name, lands where it points, and the link stays.
+    @Test func getFollowsADestinationThatIsALink() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // Named apart from the link, so a copy onto the link goes by the link's name.
+        let real = dir.appending(path: "real/target")
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        try Data("stale".utf8).write(to: real.appending(path: "stale.txt"))
+        try FileManager.default.createDirectory(at: dir.appending(path: "links"), withIntermediateDirectories: true)
+        let tree = dir.appending(path: "links/tree")
+        try link(tree, to: real.path)
+        func arriving(_ name: String) -> (URL) throws -> Void {
+            { staging in
+                try FileManager.default.createDirectory(at: staging.appending(path: name), withIntermediateDirectories: true)
+                try Data("new".utf8).write(to: staging.appending(path: "\(name)/new.txt"))
+            }
+        }
+        #expect(try await land(GuestCopy(direction: .fromGuest, sources: ["other"], destination: tree.path), fill: arriving("other")) == 0)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: real.appending(path: "other").path) == ["new.txt"])
+        let replace = GuestCopy(direction: .fromGuest, sources: ["tree"], destination: tree.path, replace: true)
+        #expect(try await land(replace, fill: arriving("tree")) == 0)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: real.path) == ["new.txt"])
+        #expect(isLink(tree))
+    }
+
+    /// A destination that is a link is followed to the end, `/tmp` included, whose usual resolving
+    /// leaves it a link that a copy onto it as a directory of its own name would replace.
+    @Test func aFollowedDestinationIsNeverALink() throws {
+        let tmp = HostLanding.followed(URL(filePath: "/tmp"))
+        #expect(!isLink(tmp))
+        #expect(HostLanding.kind(at: tmp) == .directory)
+    }
+
+    /// Links that arrive pointing outside the destination land as links, each named in a warning;
+    /// one that stays inside it lands with none.
+    @Test func getWarnsOfEachLinkThatPointsOutsideTheDestination() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let results = dir.appending(path: "results")
+        try FileManager.default.createDirectory(at: results, withIntermediateDirectories: true)
+        let output = Output()
+        let copy = GuestCopy(direction: .fromGuest, sources: ["out"], destination: results.path)
+        let status = try await land(copy, output: output) { staging in
+            let out = staging.appending(path: "out")
+            try FileManager.default.createDirectory(at: out.appending(path: "venv/bin"), withIntermediateDirectories: true)
+            try self.link(out.appending(path: "venv/bin/python"), to: "/usr/bin/python3")
+            try self.link(out.appending(path: "up"), to: "../../x")
+            try self.link(out.appending(path: "sibling"), to: "../neighbour")
+            try self.link(out.appending(path: "venv/bin/inside"), to: "../../up")
+        }
+        #expect(status == 0)
+        let landed = results.resolvingSymlinksInPath().appending(path: "out")
+        let warnings = output.text(.stderr).split(separator: "\n").map(String.init).sorted()
+        #expect(
+            warnings == [
+                "warning: \(landed.appending(path: "up").path) is a link to ../../x, outside \(results.path)",
+                "warning: \(landed.appending(path: "venv/bin/python").path) is a link to /usr/bin/python3, outside \(results.path)",
+            ])
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: results.appending(path: "out/venv/bin/python").path) == "/usr/bin/python3")
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: results.appending(path: "out/up").path) == "../../x")
+    }
+
+    /// A directory that lands as the destination itself, whether a new name or a linked directory
+    /// of its own name, warns of a link directly in it that climbs out, named by the path the user gave.
+    @Test func getWarnsOfALinkClimbingOutOfADirectoryLandingAsTheDestination() async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let real = dir.appending(path: "real/tree")
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dir.appending(path: "links"), withIntermediateDirectories: true)
+        let tree = dir.appending(path: "links/tree")
+        try link(tree, to: real.path)
+        for destination in [tree, dir.appending(path: "fresh")] {
+            let output = Output()
+            let copy = GuestCopy(direction: .fromGuest, sources: ["tree"], destination: destination.path)
+            let status = try await land(copy, output: output) { staging in
+                let arrived = staging.appending(path: "tree")
+                try FileManager.default.createDirectory(at: arrived, withIntermediateDirectories: true)
+                try self.link(arrived.appending(path: "up"), to: "../x")
+                try self.link(arrived.appending(path: "inside"), to: "x")
+            }
+            #expect(status == 0)
+            #expect(
+                output.text(.stderr)
+                    == "warning: \(destination.appending(path: "up").path) is a link to ../x, outside \(destination.path)\n")
+        }
+    }
+
     // MARK: Clipboard
 
     /// Every clipboard text the host sends, until it hangs up.

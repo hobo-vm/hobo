@@ -87,6 +87,12 @@ hobo cp --replace ./build/MyApp.app dev:/Applications/            # no leftovers
 hobo cp --replace ./build/MyApp.app dev:/Applications/MyApp.app   # the same
 ```
 
+Copying from a guest to the Mac never follows a link that is inside the destination, whether it
+was already there or came with the copy: such a link is replaced as a file would be, and nothing
+lands where it points. The destination you name is followed if it is itself a link. Links come
+over as links, and one that points outside the destination, such as a Python environment's
+`bin/python`, is named in a warning.
+
 ## Remove files
 
 ```sh

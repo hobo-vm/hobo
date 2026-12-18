@@ -11,10 +11,12 @@ says how the file is kept).
 ### Changed
 
 - hobo's connections to guests (`hobo ssh`, and the ssh and scp it runs for you) no longer use settings from your `~/.ssh/config`, and never forward your SSH agent or X11, so a global `ForwardAgent`, `RemoteForward`, `ProxyCommand` or `ControlMaster` no longer reaches a guest (#97)
+- `hobo create` and `hobo provision` stop when a recipe's steps name a file outside the recipe's folder (an absolute path, `~`, `..` or a symlink out of it), so a recipe someone else wrote can't copy your SSH keys or other files into a VM. A recipe that relies on such paths now needs `--allow-host-paths` on each command, or its files moved next to it; `hobo validate` warns about them (#96)
 
 ### Fixed
 
 - Stopping or deleting an Android emulator no longer now and then leaves its emulator or adb server running, which happened when macOS briefly couldn't read the process's command line (#94)
+- `hobo cp` from a guest no longer follows links on the Mac while copying in: a link inside the destination is replaced as a file would be, and a link the copy brings that points outside the destination lands with a warning naming it (#95)
 
 ## 0.10.0 - 2026-12-17
 

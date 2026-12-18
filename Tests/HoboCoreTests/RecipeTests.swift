@@ -253,6 +253,62 @@ import Testing
         #expect(throws: RecipeError.missingFiles(recipe.missingFiles())) { try recipe.checkFilesExist() }
     }
 
+    /// A step's file must resolve inside the recipe's folder, `~`, `..` and symlinks included,
+    /// unless the person passes --allow-host-paths.
+    @Test func stepFilesOutsideTheRecipesFolderNeedAllowHostPaths() throws {
+        // Under the temporary directory, which is itself behind /var -> /private/var.
+        let root = FileManager.default.temporaryDirectory.appending(path: "hobo-recipe-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let dir = root.appending(path: "recipe", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir.appending(path: "sub"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data().write(to: dir.appending(path: "inside.sh"))
+        try Data().write(to: root.appending(path: "secret"))
+        try FileManager.default.createSymbolicLink(at: dir.appending(path: "link"), withDestinationURL: root.appending(path: "secret"))
+        try FileManager.default.createSymbolicLink(at: dir.appending(path: "near"), withDestinationURL: dir.appending(path: "inside.sh"))
+
+        func recipe(_ files: [String]) throws -> Recipe {
+            let steps = files.map { "\n[[provision]]\ntype = \"file\"\nsource = \"\($0)\"\ndestination = \"/tmp/x\"\n" }
+            return try Recipe.parse(minimal(source: #"ipsw = "latest""#) + steps.joined(), directory: dir)
+        }
+
+        let inside = try recipe(["inside.sh", "sub/../inside.sh", "./sub", "near", dir.appending(path: "inside.sh").path])
+        #expect(inside.hostPathsOutsideDirectory().isEmpty)
+        try inside.checkFiles(allowHostPaths: false)
+
+        let absolute = root.appending(path: "secret").path
+        let outside = try recipe([absolute, "../secret", "sub/../../secret", "link"])
+        #expect(outside.hostPathsOutsideDirectory() == [absolute, "../secret", "sub/../../secret", "link"])
+        #expect(throws: RecipeError.hostPathsOutside([absolute, "../secret", "sub/../../secret", "link"])) {
+            try outside.checkFiles(allowHostPaths: false)
+        }
+        #expect(RecipeError.hostPathsOutside(["link"]).description.contains("--allow-host-paths"))
+        try outside.checkFiles(allowHostPaths: true)
+
+        // A folder next to the recipe's whose name starts with it isn't inside it.
+        try FileManager.default.createDirectory(at: root.appending(path: "recipe-other"), withIntermediateDirectories: true)
+        try Data().write(to: root.appending(path: "recipe-other/x"))
+        #expect(try recipe(["../recipe-other/x"]).hostPathsOutsideDirectory() == ["../recipe-other/x"])
+
+        // A folder's symlinks count, since scp -r follows them: one to outside is reported by its
+        // path in the folder, and a loop back into the folder ends.
+        try FileManager.default.createDirectory(at: dir.appending(path: "assets/deep"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: dir.appending(path: "assets/deep/up"), withDestinationURL: dir.appending(path: "assets"))
+        #expect(try recipe(["assets"]).hostPathsOutsideDirectory().isEmpty)
+        try FileManager.default.createSymbolicLink(at: dir.appending(path: "assets/deep/key"), withDestinationURL: root.appending(path: "secret"))
+        #expect(try recipe(["assets", "assets/"]).hostPathsOutsideDirectory() == ["assets/deep/key", "assets/deep/key"])
+
+        // Checked whether or not the file exists, so `~` needs no particular home.
+        #expect(try recipe(["~/.ssh/id_ed25519"]).hostPathsOutsideDirectory() == ["~/.ssh/id_ed25519"])
+        // A missing file is reported as missing first, as before.
+        #expect(throws: RecipeError.missingFiles(["../nowhere"])) { try recipe(["../nowhere"]).checkFiles(allowHostPaths: false) }
+    }
+
+    /// The [source] installer image is hash-checked and never copied into the guest, so it may be anywhere.
+    @Test func aLocalSourceOutsideTheFolderIsAllowed() throws {
+        let recipe = try Recipe.parse(minimal(source: "ipsw = \"/isos/mac.ipsw\"\nsha256 = \"\(sha)\""), directory: directory)
+        #expect(recipe.hostPathsOutsideDirectory().isEmpty)
+    }
+
     @Test func initTemplateParsesAndUsesLatest() throws {
         let recipe = try Recipe.parse(Recipe.template, directory: directory)
         #expect(recipe.source == .latest)

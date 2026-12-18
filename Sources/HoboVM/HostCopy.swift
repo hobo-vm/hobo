@@ -45,16 +45,22 @@ enum HostLanding {
     /// copy that brings nothing. The sources arrive in a staging directory and are moved into place
     /// once they all have, so where each source lands is decided by the name and kind it arrived as:
     /// one never lands on something of the other kind, and with `replace` what it lands on is
-    /// removed first.
+    /// removed first. No link inside the destination is followed, whether it was there or arrived:
+    /// it is a file to the landing, so what comes from the guest stays in the destination. The
+    /// destination itself, which the user named, is followed. A link that arrives pointing outside
+    /// the destination lands as it is, with a warning naming it.
     ///
     /// `fill` puts the sources in the staging directory, each under its own name, and gives the copy's
     /// exit status, or nil if what arrived is not to be used.
     static func receive(
         _ copy: GuestCopy, onOutput: @escaping @Sendable (GuestStream, Data) -> Void, fill: (URL) async throws -> Int32?
     ) async throws -> Int32 {
-        let destination = URL(filePath: copy.destination)
+        let named = URL(filePath: copy.destination)
         var isDirectory: ObjCBool = false
-        let intoDirectory = FileManager.default.fileExists(atPath: destination.path, isDirectory: &isDirectory) && isDirectory.boolValue
+        let intoDirectory = FileManager.default.fileExists(atPath: named.path, isDirectory: &isDirectory) && isDirectory.boolValue
+        // A destination directory the user named is followed when it is a link, here once, since
+        // landing follows none.
+        let destination = intoDirectory ? Self.followed(named) : named
         if !intoDirectory {
             if copy.destination.hasSuffix("/") {
                 onOutput(.stderr, Data("\(copy.destination): no such directory\n".utf8))
@@ -85,16 +91,17 @@ enum HostLanding {
 
         guard let status = try await fill(staging) else { return 1 }
         let arrived = try FileManager.default.contentsOfDirectory(atPath: staging.path).map { staging.appending(path: $0) }
-        let landings: [(from: URL, to: URL)]
+        // `base` is where each lands inside the destination, for the links it brings.
+        let landings: [(from: URL, to: URL, base: [String])]
         if !intoDirectory {
-            landings = arrived.first.map { [($0, destination)] } ?? []
+            landings = arrived.first.map { [($0, destination, [])] } ?? []
         } else if copy.sources.count == 1, !copy.destination.hasSuffix("/"), arrived.count == 1,
-            arrived[0].lastPathComponent == destination.lastPathComponent, Self.kind(at: arrived[0]) == .directory {
+            arrived[0].lastPathComponent == named.lastPathComponent, Self.kind(at: arrived[0]) == .directory {
             // A single directory onto a directory of its own name is that directory, as the
-            // agent's putTar takes it.
-            landings = [(arrived[0], destination)]
+            // agent's putTar takes it. The name is the one the user gave, not where a link points.
+            landings = [(arrived[0], destination, [])]
         } else {
-            landings = arrived.map { ($0, destination.appending(path: $0.lastPathComponent)) }
+            landings = arrived.map { ($0, destination.appending(path: $0.lastPathComponent), [$0.lastPathComponent]) }
         }
         // Checked before anything moves, so a refused copy changes nothing.
         let refusals = landings.compactMap { landing -> String? in
@@ -106,19 +113,63 @@ enum HostLanding {
             for refusal in refusals { onOutput(.stderr, Data((refusal + "\n").utf8)) }
             return 1
         }
+        // Found before landing, while each is still where it arrived, and said once all have landed.
+        // Each named under the destination as the user gave it, not where a link to it points.
+        let outward = landings.flatMap { Self.outwardLinks(in: $0.from, landingAt: $0.base, under: named) }
         for landing in landings { try Self.land(landing.from, on: landing.to, replace: copy.replace) }
+        for link in outward {
+            onOutput(.stderr, Data("warning: \(link.path) is a link to \(link.target), outside \(copy.destination)\n".utf8))
+        }
         return status
     }
 
     enum Kind { case directory, other }
 
-    /// What is at `url`, or nil when nothing is. A link counts as what it points at, as the agent's
-    /// putTar takes it, so a copy merges through a link to a directory.
+    /// `url` with every link in it followed, to the end. Not `resolvingSymlinksInPath`, which
+    /// gives `/tmp`, `/var` and `/etc` back as the links they are, for landing to replace.
+    static func followed(_ url: URL) -> URL {
+        guard let resolved = realpath(url.path, nil) else { return url }
+        defer { free(resolved) }
+        return URL(filePath: String(cString: resolved))
+    }
+
+    /// What is at `url`, or nil when nothing is. A link is never followed: it is `.other`, as a
+    /// file is, so a copy neither merges nor moves anything through one.
     static func kind(at url: URL) -> Kind? {
-        var link = stat()
-        guard lstat(url.path, &link) == 0 else { return nil }
-        var isDirectory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue ? .directory : .other
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return nil }
+        return info.st_mode & S_IFMT == S_IFDIR ? .directory : .other
+    }
+
+    /// The links in what arrived at `from` that point outside the destination: an absolute target,
+    /// or a relative one whose `..` climbs above it. `base` is where `from` lands inside the
+    /// destination, as path components: empty when it is the destination itself. Each link is given
+    /// by the path it lands at under `destination`.
+    static func outwardLinks(in from: URL, landingAt base: [String], under destination: URL) -> [(path: String, target: String)] {
+        var found: [(path: String, target: String)] = []
+        func walk(_ url: URL, _ inner: [String]) {
+            switch kind(at: url) {
+            case .directory:
+                for name in (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? [] {
+                    walk(url.appending(path: name), inner + [name])
+                }
+            case .other:
+                guard let target = try? FileManager.default.destinationOfSymbolicLink(atPath: url.path) else { return }
+                // How deep the link's own directory is in the destination.
+                var depth = max(0, base.count + inner.count - 1)
+                let escapes =
+                    target.hasPrefix("/")
+                    || target.split(separator: "/").contains { component in
+                        depth += component == ".." ? -1 : component == "." ? 0 : 1
+                        return depth < 0
+                    }
+                if escapes { found.append(((base + inner).reduce(destination) { $0.appending(path: $1) }.path, target)) }
+            case nil:
+                return
+            }
+        }
+        walk(from, [])
+        return found
     }
 
     /// Moves `from` onto `to`, which is of the same kind if it is there: a file replaces a file,

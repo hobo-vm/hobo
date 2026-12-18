@@ -93,12 +93,18 @@ func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async thro
         defer { server.close() }
         let output = Mutex(Data())
         let status = try await offPool {
-            try channel.provision("dev", recipeFile: URL(filePath: "/work/Hobo.toml")) { _, data in output.withLock { $0 += data } }
+            try channel.provision("dev", recipeFile: URL(filePath: "/work/Hobo.toml"), allowHostPaths: true) { _, data in output.withLock { $0 += data } }
         }
         #expect(status == 0)
         #expect(output.withLock { $0 } == Data("Provision step 1/1 (shell)\n".utf8))
-        #expect(requests.withLock { $0 } == [.provision(recipeFile: "/work/Hobo.toml")])
-        #expect(ControlRequest.provision(recipeFile: "/work/Hobo.toml").holdsIdleTimeout)
+        #expect(requests.withLock { $0 } == [.provision(recipeFile: "/work/Hobo.toml", allowHostPaths: true)])
+        #expect(ControlRequest.provision(recipeFile: "/work/Hobo.toml", allowHostPaths: nil).holdsIdleTimeout)
+    }
+
+    /// A request from a hobo older than --allow-host-paths has no such field, and allows nothing.
+    @Test func aProvisionRequestWithoutAllowHostPathsDecodes() throws {
+        let json = Data(#"{"provision":{"recipeFile":"/work/Hobo.toml"}}"#.utf8)
+        #expect(try JSONDecoder().decode(ControlRequest.self, from: json) == .provision(recipeFile: "/work/Hobo.toml", allowHostPaths: nil))
     }
 
     @Test func execPassesOutputAndReturnsTheExitStatus() throws {

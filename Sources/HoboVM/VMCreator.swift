@@ -22,11 +22,14 @@ public struct VMCreator {
         public var recipeFile: URL
         /// On failure, leave the VM running for SSH until interrupted; the bundle is deleted after.
         public var holdOnFailure: Bool
+        /// `--allow-host-paths`: let the recipe's steps read files outside its directory.
+        public var allowHostPaths: Bool
 
-        public init(name: String, recipeFile: URL, holdOnFailure: Bool = false) {
+        public init(name: String, recipeFile: URL, holdOnFailure: Bool = false, allowHostPaths: Bool = false) {
             self.name = name
             self.recipeFile = recipeFile
             self.holdOnFailure = holdOnFailure
+            self.allowHostPaths = allowHostPaths
         }
     }
 
@@ -57,7 +60,7 @@ public struct VMCreator {
             throw CocoaError(.fileReadInapplicableStringEncoding, userInfo: [NSURLErrorKey: options.recipeFile])
         }
         let recipe = try Recipe.parse(toml, directory: options.recipeFile.deletingLastPathComponent())
-        try recipe.checkFilesExist()
+        try recipe.checkFiles(allowHostPaths: options.allowHostPaths)
         if !recipe.security.sip {
             // Checked before the long install rather than when the person is needed.
             guard SIPRecoveryStep.canShowUI else { throw VMError.needsGUISession }
