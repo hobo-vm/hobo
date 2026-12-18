@@ -108,8 +108,10 @@ run "$work/hobo.tar.gz"
 check "a signed tarball that Apple accepts notarizes" [ $? = 0 ]
 check "and it says so" said "notarize: accepted (1234-abcd)"
 check "it sends the tarball's Mach-O files and nothing else, signed in with ASC_ENV's key" \
-    [ "$(cat "$data/xcrun.log")" = "$(printf '%s\n' "key $asc/app-store-connect/AuthKey_KEY123.p8 key-id KEY123 issuer issuer-uuid" 'sent hobo-1.0.0/bin/hobo' \
-        'sent hobo-1.0.0/share/hobo/hobo-agent-darwin' 'sent hobo-1.0.0/share/hobo/hobo-ui')" ]
+    [ "$(cat "$data/xcrun.log")" = "$(printf '%s\n' \
+        "key $asc/app-store-connect/AuthKey_KEY123.p8 key-id KEY123 issuer issuer-uuid" \
+        'sent hobo-1.0.0/bin/hobo' 'sent hobo-1.0.0/share/hobo/hobo-agent-darwin' \
+        'sent hobo-1.0.0/share/hobo/hobo-ui')" ]
 
 reset
 rm "$ASC_ENV"
