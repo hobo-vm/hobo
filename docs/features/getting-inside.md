@@ -134,3 +134,13 @@ $ hobo ip dev
 
 Every VM is on macOS's shared NAT network: it reaches the internet and the host, and the host
 reaches it at that address.
+
+What a guest can reach, plainly:
+
+- The internet, and every machine on your local network.
+- Your Mac, at `192.168.64.1`: any service on it that listens on all interfaces, not only on
+  `127.0.0.1`, answers a guest too.
+- Not other guests: VMs can't reach each other.
+
+Nothing outside your Mac can reach a guest. [`SECURITY.md`](https://github.com/hobo-vm/hobo/blob/main/SECURITY.md) in hobo's repository says what hobo does
+and doesn't protect.
