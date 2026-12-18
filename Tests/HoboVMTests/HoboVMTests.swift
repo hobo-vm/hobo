@@ -658,7 +658,6 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         // onto a folder, and find it moved on disk.
         _ = try powershell(#"New-Item -ItemType Directory -Force C:\Users\hobo\DragTest\Folder | Out-Null; Set-Content C:\Users\hobo\DragTest\a.txt x"#)
         _ = try powershell(#"Start-Process explorer C:\Users\hobo\DragTest"#, gui: true)
-        #expect(try ui(["snapshot", "--app", "explorer"]) == 1, "the shell's explorer and the window's: ambiguous")
         let pid = try powershell("""
             foreach ($i in 1..30) {
                 $id = (Get-Process explorer | Where-Object MainWindowTitle -like 'DragTest*').Id
@@ -667,6 +666,9 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
             }
             """, gui: true)  // In the desktop session: from session 0, MainWindowTitle is empty.
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        // Once the folder's window is there: hobo ui starts in a tenth of a second now that exec
+        // needs no PowerShell, before Explorer has opened it.
+        #expect(try ui(["snapshot", "--app", "explorer"]) == 1, "the shell's explorer and the window's: ambiguous")
         let explorer = "pid:\(pid)"
         #expect(try ui(["wait", "--text", "a", "--app", explorer, "--timeout", "15"]) == 0)
         let files = try snapshot(explorer)
