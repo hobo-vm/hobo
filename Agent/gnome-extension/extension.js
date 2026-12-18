@@ -90,6 +90,7 @@ export default class HoboExtension extends Extension {
         Main.activateWindow(window);
         return true;
     }
+
     // Answers once IBus is done with the keys the shell has read. The shell gives it each key, and
     // the app only once IBus has answered, which it does in order: ask it about the release of a
     // key that isn't one.
