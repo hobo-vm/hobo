@@ -5,7 +5,7 @@ import Testing
 /// python3 with the guest's libraries, its input devices and GNOME Shell stubbed. Needs no VM.
 @Suite struct LinuxUITypingTests {
     /// Prints what typing `text` did, in order: `commit:<text>` for text given to the shell's input
-    /// method, and a key's code for a key, after `C` and `S` for Ctrl and Shift.
+    /// method, `settle` for a wait until the keys before it are done, and a key's code for a key, after `C` and `S` for Ctrl and Shift.
     private func typed(_ text: String, commits: Bool = true) throws -> [String] {
         let script = URL(filePath: #filePath).deletingLastPathComponent()
             .appending(path: "../../Sources/HoboVM/Resources/UI/hobo-ui-linux.py").standardizedFileURL
@@ -21,6 +21,9 @@ import Testing
             backend["time"].sleep = lambda _: None
             did = []
             class Shell:
+                def keys_done(self):
+                    did.append("settle")
+                    return sys.argv[3] == "true"
                 def commit(self, text):
                     if sys.argv[3] == "true":
                         did.append("commit:" + text)
@@ -50,23 +53,23 @@ import Testing
     }
 
     @Test func textWithAnotherCharacterIsCommittedWhole() throws {
-        #expect(try typed("Hello, café ✓") == ["commit:Hello, café ✓"])
-        #expect(try typed("🚂") == ["commit:🚂"])
+        #expect(try typed("Hello, café ✓") == ["settle", "commit:Hello, café ✓"])
+        #expect(try typed("🚂") == ["settle", "commit:🚂"])
     }
 
-    @Test func returnsAndTabsStayKeysBetweenCommits() throws {
-        #expect(try typed("é\r\nb\té\n") == ["commit:é", "28", "commit:b", "15", "commit:é", "28"])
+    @Test func returnsAndTabsStayKeysTheAppHandlesBeforeTheNextCommit() throws {
+        #expect(try typed("é\r\nb\té\n") == ["settle", "commit:é", "28", "settle", "commit:b", "15", "settle", "commit:é", "28"])
     }
 
     @Test func longTextIsCommittedInPieces() throws {
         let long = String(repeating: "é", count: 1200)
-        let pieces = try typed(long).map { $0.dropFirst("commit:".count) }
+        let pieces = try typed(long).filter { $0 != "settle" }.map { $0.dropFirst("commit:".count) }
         #expect(pieces.map(\.count) == [500, 500, 200])
         #expect(pieces.joined() == long)
     }
 
     /// An X11 app, or a desktop whose extension is from before it could commit.
     @Test func withoutTheShellsInputMethodItIsIBussUnicodeEntry() throws {
-        #expect(try typed("a✓ ", commits: false) == ["30", "CS22", "3", "8", "2", "4", "57", "57"])
+        #expect(try typed("a✓ ", commits: false) == ["settle", "30", "CS22", "3", "8", "2", "4", "57", "57"])
     }
 }

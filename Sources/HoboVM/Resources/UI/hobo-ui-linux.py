@@ -82,23 +82,31 @@ class Shell:
     def activate(self, window_id):
         return self.call("Activate", GLib.Variant("(t)", (window_id,)), "(b)")
 
+    def typing(self, method, parameters=None):
+        """Calls one of the extension's methods for typing, which are False in a desktop that still
+        runs an extension from before it had them (a new one loads at the next login)."""
+        try:
+            return self.bus.call_sync(
+                "org.gnome.Shell", "/app/gsquared/Hobo", "app.gsquared.Hobo", method, parameters,
+                GLib.VariantType("(b)"), Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+        except GLib.Error as error:
+            if "UnknownMethod" in error.message:
+                return False
+            raise Failure("hobo's GNOME Shell extension didn't type the text (%s)" % error.message)
+
+    def keys_done(self):
+        """Waits until IBus is done with the keys the shell has read."""
+        return self.typing("KeysDone")
+
     def commit(self, text, timeout=1):
         """Puts text in the focused field through the shell's input method, waiting for one to have
-        the focus: a click's may still be on its way. False when none takes it, or when the desktop
-        still runs an extension from before it could (a new one loads at the next login)."""
+        the focus: a click's may still be on its way. False when none takes it."""
         deadline = time.monotonic() + timeout
-        while True:
-            try:
-                done = self.bus.call_sync(
-                    "org.gnome.Shell", "/app/gsquared/Hobo", "app.gsquared.Hobo", "Commit", GLib.Variant("(s)", (text,)),
-                    GLib.VariantType("(b)"), Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
-            except GLib.Error as error:
-                if "UnknownMethod" in error.message:
-                    return False
-                raise Failure("hobo's GNOME Shell extension didn't type the text (%s)" % error.message)
-            if done or time.monotonic() >= deadline:
-                return done
+        while not self.typing("Commit", GLib.Variant("(s)", (text,))):
+            if time.monotonic() >= deadline:
+                return False
             time.sleep(0.05)
+        return True
 
 
 # MARK: Input
@@ -310,11 +318,21 @@ class Input:
             for part in re.findall(r"[\r\n\t]|[^\r\n\t]{1,500}", text):
                 if part in "\r\n\t":
                     self.type_keys(part)
-                    # The shell handles a key and a commit apart: let it finish with this key first.
-                    time.sleep(0.15)
-                elif not self.shell.commit(part):
+                    continue
+                self.settle()
+                if not self.shell.commit(part):
                     self.type_keys(part)
         time.sleep(0.05)
+
+    def settle(self):
+        """Lets the focused app handle the keys pressed so far, which text from the shell's input
+        method would otherwise overtake. IBus, the slowest on a busy guest, says when it is done.
+        Nothing says when the shell has read the keys before that, nor when the app has handled them
+        after it (GTK keeps keys until it has drawn a frame, but puts committed text in at once):
+        those get a pause each, well over what they took in a guest with 8 busy processes a core."""
+        time.sleep(0.1)
+        self.shell.keys_done()
+        time.sleep(0.1)
 
     @staticmethod
     def strokes(character):
