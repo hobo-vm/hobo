@@ -24,7 +24,9 @@
 # (`brew install hobo-vm/tap/hobo`, replacing any hobo Homebrew had) and checks that its
 # `hobo --version` prints the version. Between the two, it publishes the docs site,
 # hobo.gsquared.app, from the release's commit (scripts/site.sh deploy), so the site describes the
-# hobo people install; the release stands whether or not that works.
+# hobo people install; the release stands whether or not that works. The install is
+# scripts/install-release.sh, so it also takes out a `make install` build under PREFIX, and this
+# Mac runs what was just published.
 set -euo pipefail
 
 REPO="hobo-vm/hobo"
@@ -274,19 +276,13 @@ git merge -q --ff-only "$TAG"
 # whether or not this works.
 scripts/site.sh deploy ||
     echo "release: ${VERSION} is published, but the docs site was not; run: make site-deploy" >&2
-left="brew uninstall hobo; brew install ${TAP_NAME}/hobo; check that hobo --version prints ${VERSION}"
+left="make install-release; check that hobo --version prints ${VERSION}"
 
-# The install a user gets, from the published tap and the release's tarball. Uninstalled first:
-# `make release-test` may have left its build installed from its local tap, and Homebrew won't
-# install the same name from a second tap over it.
-trap 'echo "release: ${VERSION} is published, but checking its install failed. Still to do: ${left}" >&2' ERR
-if brew list --formula hobo > /dev/null 2>&1; then
-    brew uninstall --formula --force hobo > /dev/null
-fi
-# So that the tap's checkout has the formula just pushed.
-brew update --quiet
-HOMEBREW_NO_AUTO_UPDATE=1 brew install --formula "${TAP_NAME}/hobo"
-# Homebrew's hobo by path: a `make install` build may come first on PATH.
+# The install a user gets, from the published tap and the release's tarball, in place of the hobo
+# that was here: a make install build, or the one make release-test installed from its local tap.
+trap 'echo "release: ${VERSION} is published, but installing it here failed. Still to do: ${left}" >&2' ERR
+scripts/install-release.sh
+# Homebrew's hobo by path: another hobo may come first on PATH.
 installed=$("$(brew --prefix)/bin/hobo" --version)
 if [ "$installed" != "$VERSION" ]; then
     trap - ERR

@@ -294,12 +294,16 @@ make install                 # release build, ad-hoc signed: /usr/local/bin/hobo
 HOBO_SIGN_IDENTITY="Developer ID Application: …" make install
 make sign                    # stage and sign .build/hobo (bin/hobo, share/hobo) without installing it
 PREFIX=~/.local make install # install somewhere else
+make install-release         # back to the release: brew install hobo-vm/tap/hobo, and remove the make install copy
 make test                    # README check, then unit tests
 make test-vms                # build the kept VMs the guest tests clone (macos27, ubuntu26; windows11 with HOBO_WINDOWS_ISO=<path>)
 make integration-test        # tests that drive the signed binary: builds, and clones of the kept VMs
 HOBO_WINDOWS_ISO=<path> make integration-test   # also build a Windows guest from that ISO
 make readme                  # regenerate the README's features from docs/features
 ```
+
+After `make install` or `make install-release`, a shell that already ran `hobo` still has the old
+path: run `hash -r` there, or open a new shell.
 
 The design record is [docs/design.md](docs/design.md).
 
