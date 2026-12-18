@@ -23,11 +23,15 @@ import Testing
         GuestSSH(host: "192.168.64.2", auth: .password("pw")),
     ]
 
+    /// Whether `arguments` has `flag` followed at once by `value`.
+    func has(_ arguments: [String], _ flag: String, _ value: String) -> Bool {
+        zip(arguments, arguments.dropFirst()).contains { $0 == (flag, value) }
+    }
+
     func expectIsolated(_ arguments: [String]) {
-        #expect(zip(arguments, arguments.dropFirst()).contains { $0 == ("-F", "/dev/null") })
-        for option in ["ForwardAgent=no", "ForwardX11=no"] {
-            #expect(zip(arguments, arguments.dropFirst()).contains { $0 == ("-o", option) })
-        }
+        #expect(has(arguments, "-F", "/dev/null"))
+        #expect(has(arguments, "-o", "ForwardAgent=no"))
+        #expect(has(arguments, "-o", "ForwardX11=no"))
     }
 
     @Test func loginAndCommands() {
@@ -41,8 +45,7 @@ import Testing
     /// the host's locale; without it a login to a macOS guest runs in the C locale.
     @Test func sendsLocale() {
         for ssh in Self.guests {
-            let arguments = ssh.sshArguments()
-            #expect(zip(arguments, arguments.dropFirst()).contains { $0 == ("-o", "SendEnv=LANG LC_*") })
+            #expect(has(ssh.sshArguments(), "-o", "SendEnv=LANG LC_*"))
         }
     }
 
