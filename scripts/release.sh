@@ -114,8 +114,8 @@ case "$(gh repo view "$TAP" --json viewerPermission --jq .viewerPermission)" in
 esac
 git fetch -q origin main
 [ -z "$(git rev-list HEAD..origin/main)" ] || die "origin/main has commits this checkout doesn't: pull first"
-# A release is signed with a Developer ID, never ad hoc, and notarized: the identity and the notary
-# credentials are this Mac's keychain's, and every make below signs with the identity.
+# A release is signed with a Developer ID, never ad hoc, and notarized: the identity is this Mac's
+# keychain's, the notary credentials are ASC_ENV's key, and every make below signs with the identity.
 identities=$(security find-identity -v -p codesigning)
 if [ -z "${HOBO_SIGN_IDENTITY:-}" ]; then
     developer_ids=$(sed -n 's/^ *[0-9]*) [0-9A-F]* "\(Developer ID Application: .*\)"$/\1/p' <<< "$identities")
