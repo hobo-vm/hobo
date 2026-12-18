@@ -46,6 +46,14 @@ import Testing
         }
     }
 
+    /// `hobo ssh --print`'s line, pasted into a shell, keeps `-F /dev/null` and gives ssh
+    /// `SendEnv=LANG LC_*` as one argument, unsplit and unglobbed.
+    @Test func printedLine() {
+        let line = Self.guests[0].commandLine()
+        #expect(line.contains(" -F /dev/null "))
+        #expect(line.contains(" -o 'SendEnv=LANG LC_*' "))
+    }
+
     @Test func copies() {
         for ssh in Self.guests {
             expectIsolated(ssh.scpArguments(GuestCopy(direction: .toGuest, sources: ["/a"], destination: "/tmp/")))
