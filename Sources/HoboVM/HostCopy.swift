@@ -55,12 +55,12 @@ enum HostLanding {
     static func receive(
         _ copy: GuestCopy, onOutput: @escaping @Sendable (GuestStream, Data) -> Void, fill: (URL) async throws -> Int32?
     ) async throws -> Int32 {
-        var destination = URL(filePath: copy.destination)
+        let named = URL(filePath: copy.destination)
         var isDirectory: ObjCBool = false
-        let intoDirectory = FileManager.default.fileExists(atPath: destination.path, isDirectory: &isDirectory) && isDirectory.boolValue
+        let intoDirectory = FileManager.default.fileExists(atPath: named.path, isDirectory: &isDirectory) && isDirectory.boolValue
         // A destination directory the user named is followed when it is a link, here once, since
         // landing follows none.
-        if intoDirectory { destination = Self.followed(destination) }
+        let destination = intoDirectory ? Self.followed(named) : named
         if !intoDirectory {
             if copy.destination.hasSuffix("/") {
                 onOutput(.stderr, Data("\(copy.destination): no such directory\n".utf8))
@@ -96,7 +96,7 @@ enum HostLanding {
         if !intoDirectory {
             landings = arrived.first.map { [($0, destination, [])] } ?? []
         } else if copy.sources.count == 1, !copy.destination.hasSuffix("/"), arrived.count == 1,
-            arrived[0].lastPathComponent == URL(filePath: copy.destination).lastPathComponent, Self.kind(at: arrived[0]) == .directory {
+            arrived[0].lastPathComponent == named.lastPathComponent, Self.kind(at: arrived[0]) == .directory {
             // A single directory onto a directory of its own name is that directory, as the
             // agent's putTar takes it. The name is the one the user gave, not where a link points.
             landings = [(arrived[0], destination, [])]
@@ -115,10 +115,7 @@ enum HostLanding {
         }
         // Found before landing, while each is still where it arrived, and said once all have landed.
         // Each named under the destination as the user gave it, not where a link to it points.
-        let named = URL(filePath: copy.destination)
-        let outward = landings.flatMap { landing in
-            Self.outwardLinks(in: landing.from, landingAt: landing.base.reduce(named) { $0.appending(path: $1) }, base: landing.base)
-        }
+        let outward = landings.flatMap { Self.outwardLinks(in: $0.from, landingAt: $0.base, under: named) }
         for landing in landings { try Self.land(landing.from, on: landing.to, replace: copy.replace) }
         for link in outward {
             onOutput(.stderr, Data("warning: \(link.path) is a link to \(link.target), outside \(copy.destination)\n".utf8))
@@ -147,8 +144,8 @@ enum HostLanding {
     /// The links in what arrived at `from` that point outside the destination: an absolute target,
     /// or a relative one whose `..` climbs above it. `base` is where `from` lands inside the
     /// destination, as path components: empty when it is the destination itself. Each link is given
-    /// by the path it lands at, under `to`.
-    static func outwardLinks(in from: URL, landingAt to: URL, base: [String]) -> [(path: String, target: String)] {
+    /// by the path it lands at under `destination`.
+    static func outwardLinks(in from: URL, landingAt base: [String], under destination: URL) -> [(path: String, target: String)] {
         var found: [(path: String, target: String)] = []
         func walk(_ url: URL, _ inner: [String]) {
             switch kind(at: url) {
@@ -166,7 +163,7 @@ enum HostLanding {
                         depth += component == ".." ? -1 : component == "." ? 0 : 1
                         return depth < 0
                     }
-                if escapes { found.append((inner.reduce(to) { $0.appending(path: $1) }.path, target)) }
+                if escapes { found.append(((base + inner).reduce(destination) { $0.appending(path: $1) }.path, target)) }
             case nil:
                 return
             }
