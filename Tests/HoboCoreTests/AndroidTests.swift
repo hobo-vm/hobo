@@ -207,6 +207,11 @@ private func androidConfig(cpus: Int = 4, memory: UInt64 = 4 << 30) -> VMConfig 
             return process
         }
         defer { for process in processes where process.isRunning { process.terminate() } }
+        // Until a child has exec'd, its arguments are still this process's.
+        let deadline = Date.now.addingTimeInterval(5)
+        while !processes.allSatisfy({ AndroidProcess.commandLine(of: $0.processIdentifier)?.last.map(ids.contains) == true }), Date.now < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
         #expect(AndroidProcess.running(ids[0]).map(\.pid) == [processes[0].processIdentifier])
         AndroidProcess.end(ids[0], gently: false)
         #expect(AndroidProcess.running(ids[0]).isEmpty)

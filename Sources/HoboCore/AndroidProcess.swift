@@ -44,8 +44,31 @@ public struct AndroidProcess: Equatable, Sendable {
         }
     }
 
+    /// How long a process that is there may keep its arguments unreadable.
+    static let unreadableTime: TimeInterval = 1
+
     /// A process's arguments, the program's path first; nil for one that has gone.
     static func commandLine(of pid: pid_t) -> [String]? {
+        // macOS fails the read now and then for a moment (EIO) while a process starts or forks,
+        // which would hide it from `running` or have `end` take it for gone.
+        let deadline = Date.now.addingTimeInterval(unreadableTime)
+        while true {
+            if let arguments = readCommandLine(of: pid) { return arguments }
+            guard exists(pid), Date.now < deadline else { return nil }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+    }
+
+    /// Whether `pid` is a process that hasn't exited, a zombie being one that has.
+    private static func exists(_ pid: pid_t) -> Bool {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0, size > 0 else { return false }
+        return Int32(info.kp_proc.p_stat) != SZOMB
+    }
+
+    private static func readCommandLine(of pid: pid_t) -> [String]? {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
         guard sysctl(&mib, u_int(mib.count), nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
