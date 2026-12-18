@@ -60,6 +60,27 @@ struct WindowsIntegrationTests {
         let tooLong = try powerShell("'\(String(repeating: "x", count: 40000))'.Length")
         #expect(tooLong.status == 126 && String(decoding: tooLong.error, as: UTF8.self).contains("32767"), "\(tooLong)")
 
+        // Create precompiled PowerShell's engine: it loads the native image, rather than compiling as it starts.
+        let engine = try powerShell(#"(Get-Process -Id $PID).Modules.ModuleName -contains "System.Management.Automation.ni.dll""#)
+        #expect(engine.text.contains("True"), "\(engine)")
+
+        // A PowerShell command runs in exec.ps1's own PowerShell, with the call stack to show it, and
+        // otherwise as in a new one: it sees nothing of exec.ps1's, can't wait for input, and a
+        // script's exit status is the command's. Here for the same reason as the one above.
+        func runsInExecsPowerShell() throws -> Bool {
+            try session.run(["exec", "vm", "--", "Get-PSCallStack"]).text.contains("exec.ps1")
+        }
+        #expect(try runsInExecsPowerShell())
+        #expect(try session.run(["exec", "vm", "--", "Test-Path", "variable:command"]).text.contains("False"))
+        let prompt = try session.run(["exec", "vm", "--", "Read-Host"])
+        #expect(prompt.status == 1 && String(decoding: prompt.error, as: UTF8.self).contains("NonInteractive"), "\(prompt)")
+        #expect(try powerShell(#"Set-Content C:\Users\hobo\exits.ps1 'exit 7'"#).status == 0)
+        #expect(try session.run(["exec", "vm", "--", #"C:\Users\hobo\exits.ps1"#]).status == 7)
+        // Not where there is a profile, which exec.ps1's PowerShell has run and a new one wouldn't.
+        #expect(try powerShell("Set-Content $PROFILE.AllUsersAllHosts '# none'").status == 0)
+        #expect(try !runsInExecsPowerShell())
+        #expect(try powerShell("Remove-Item $PROFILE.AllUsersAllHosts").status == 0)
+
         // Setup has finished: hobo stays logged on past the point where an unfinished OOBE logs it
         // off (about a minute after logon) and clears the auto-login settings, here and after a restart.
         func staysLoggedOn(_ when: String) throws {

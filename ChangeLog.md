@@ -15,6 +15,7 @@ says how the file is kept).
 - hobo's connections to guests (`hobo ssh`, and the ssh and scp it runs for you) no longer use settings from your `~/.ssh/config`, and never forward your SSH agent or X11, so a global `ForwardAgent`, `RemoteForward`, `ProxyCommand` or `ControlMaster` no longer reaches a guest (#97)
 - `hobo create` and `hobo provision` stop when a recipe's steps name a file outside the recipe's folder (an absolute path, `~`, `..` or a symlink out of it), so a recipe someone else wrote can't copy your SSH keys or other files into a VM. A recipe that relies on such paths now needs `--allow-host-paths` on each command, or its files moved next to it; `hobo validate` warns about them (#96)
 - Releases are signed with hobo's Developer ID and notarized by Apple, so macOS lets a downloaded hobo run without a warning, and `codesign -dv $(which hobo)` shows who made it. Homebrew installs them as they come, without signing them again (#101)
+- `hobo exec` on a Windows guest created from now on runs a PowerShell command, such as `Get-Date` or a script, in about half a second where it took about three, and a `powershell.exe` command in about a quarter of a second where it took one: create precompiles the parts of .NET Framework that PowerShell uses, so each PowerShell starts in about 150 ms rather than half a second, and a PowerShell command runs in the PowerShell that `exec` starts rather than a second one (#106)
 
 ### Fixed
 

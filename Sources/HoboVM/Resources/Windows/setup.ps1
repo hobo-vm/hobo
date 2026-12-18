@@ -8,6 +8,16 @@ $hobo = 'C:\ProgramData\Hobo'
 # Hobo's own scripts run through hobo-agent, and provision steps as scripts, which Windows refuses by default.
 Set-ExecutionPolicy Bypass -Scope LocalMachine -Force
 
+# PowerShell's native images (precompile.ps1), under a minute's work, started now to run alongside
+# OOBE, which restarts the machine a minute or so after it logs on whatever the guest is doing.
+# Create runs it again, which finishes whatever the restart cut short.
+try {
+    Start-Process powershell.exe -NoNewWindow -RedirectStandardOutput "$hobo\precompile.log" `
+        -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File $hobo\precompile.ps1 -Timings"
+} catch {
+    "Couldn't start precompiling: $_"
+}
+
 # The host's time zone, from timezone.txt: its Windows name (or its own, if it has none), then a line
 # for each of some moments over the coming year, its Unix time and the zone's offset from UTC then, in
 # seconds. A Windows that doesn't know the name takes the first zone it has whose clock agrees at every
