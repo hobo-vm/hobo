@@ -100,6 +100,8 @@ destination = "/Users/hobo/.zshrc"
     (run as root; the default) and `env` (a table of environment variables).
   - `type = "file"` copies `source` from the host to `destination` in the guest.
   - On Windows, scripts are PowerShell.
+  - A step's `path` or `source` must be inside the recipe's folder. See
+    [Files from outside the recipe's folder](#files-from-outside-the-recipes-folder).
 - **`[security]`** (macOS only) turns off SIP and AMFI. Turning SIP off needs one command typed in
   recoveryOS, so `create` stops and opens the VM's window for it.
 - **`[gui_testing]`** (macOS only) lets SSH sessions drive the guest's UI. See
@@ -115,12 +117,36 @@ Hobo.toml: Linux, 4 CPUs, 4GB memory, 32GB disk, 1 provision step(s)
 ```
 
 It parses the recipe and checks that the files its steps name exist, and warns about an unpinned
-source. Give it a path to check another recipe: `hobo validate recipes/ci.toml`.
+source and about step files outside the recipe's folder. Give it a path to check another recipe: `hobo validate recipes/ci.toml`.
 
 ## Try steps without rebuilding
 
 A full macOS build takes a while, so `hobo provision dev` runs a recipe's steps again on a running
 VM, in order, without rebuilding. Steps run again in full, so write them to be safe to repeat.
+
+## Files from outside the recipe's folder
+
+A file step copies its `source` into the guest, and a shell step uploads its script, so a recipe
+you got from someone else could copy `~/.ssh` or `~/.aws` into a VM. To keep that from happening
+quietly, `hobo create` and `hobo provision` read only files inside the recipe's folder and its
+subfolders. A path that leads out of it, whether it's absolute, starts with `~`, climbs out with
+`..` or is a symlink to somewhere else, stops them before anything is built or copied:
+
+```console
+$ hobo create dev
+Error: recipe refers to files outside its folder: ~/.zshrc. A step copies its file into the guest, so by default hobo reads only files in the recipe's folder; pass --allow-host-paths if you trust this recipe
+```
+
+For a recipe you wrote or trust, `--allow-host-paths` lets those paths through:
+
+```console
+$ hobo create dev --allow-host-paths
+$ hobo provision dev --allow-host-paths
+```
+
+It's a flag you pass each time, and there's no recipe setting for it, so a recipe can't grant
+itself access. Copying the files next to the recipe avoids the need for it. The `[source]` image
+or installer may be anywhere, since its `sha256` pins it and it isn't copied into the guest.
 
 A recipe is an input to `hobo create`, not the VM's record: share it, and someone else builds the
 same VM. The VM keeps a copy of the recipe it was built from.

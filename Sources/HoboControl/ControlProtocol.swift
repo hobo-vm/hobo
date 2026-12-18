@@ -34,8 +34,10 @@ public enum ControlRequest: Codable, Equatable, Sendable {
     /// `hobo rm`: removes guest paths, as the guest user: what fails as `output` lines, then `exited`.
     case remove(GuestRemove)
     /// `hobo provision`: runs the `[[provision]]` steps of the recipe at this absolute host path,
-    /// streaming progress and the steps' output as `output` lines, then `exited`.
-    case provision(recipeFile: String)
+    /// streaming progress and the steps' output as `output` lines, then `exited`. `allowHostPaths`
+    /// is `--allow-host-paths` (`Recipe.checkFiles`); optional, so a request without it is refused
+    /// a step file outside the recipe's directory.
+    case provision(recipeFile: String, allowHostPaths: Bool?)
     /// Pauses the VM and saves its state, answering once the state is saved (or with what stopped
     /// it, leaving the VM running); the VM process then powers the VM off and exits.
     case suspend

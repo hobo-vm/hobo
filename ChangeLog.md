@@ -10,6 +10,8 @@ says how the file is kept).
 
 ### Changed
 
+- `hobo create` and `hobo provision` stop when a recipe's steps name a file outside the recipe's folder (an absolute path, `~`, `..` or a symlink out of it), so a recipe someone else wrote can't copy your SSH keys or other files into a VM. A recipe that relies on such paths now needs `--allow-host-paths` on each command, or its files moved next to it; `hobo validate` warns about them (#96)
+
 ### Fixed
 
 - Stopping or deleting an Android emulator no longer now and then leaves its emulator or adb server running, which happened when macOS briefly couldn't read the process's command line (#94)

@@ -173,6 +173,26 @@ public struct Recipe: Equatable, Sendable {
         if !missing.isEmpty { throw RecipeError.missingFiles(missing) }
     }
 
+    /// Host files the `[[provision]]` steps read that are outside the recipe's directory once `~`,
+    /// `..` and symlinks are resolved, as written. A step copies its file into the guest, so a
+    /// recipe someone else wrote could otherwise copy `~/.ssh` there.
+    public func hostPathsOutsideDirectory() -> [String] {
+        let root = directory.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        return provisioners.compactMap(\.hostFile).filter { path in
+            let file = resolve(path).resolvingSymlinksInPath().pathComponents
+            return !file.starts(with: root)
+        }
+    }
+
+    /// What `create` and `provision` check before they build or copy anything: the files exist and,
+    /// unless the person passed `--allow-host-paths`, stay inside the recipe's directory. A recipe
+    /// can't allow this itself, since the point is not to trust it.
+    public func checkFiles(allowHostPaths: Bool) throws {
+        try checkFilesExist()
+        let outside = hostPathsOutsideDirectory()
+        if !allowHostPaths, !outside.isEmpty { throw RecipeError.hostPathsOutside(outside) }
+    }
+
     private static func source(from raw: RawRecipe.RawSource, directory: URL) throws -> (VMConfig.OS, Source) {
         let given: [(VMConfig.OS, String?)] = [
             (.macOS, raw.ipsw), (.linux, raw.image), (.windows, raw.iso), (.iOS, raw.simulator), (.android, raw.android),
@@ -220,6 +240,8 @@ public enum RecipeError: Error, Equatable, CustomStringConvertible {
     case invalidGUITestingClient(String)
     case amfiNeedsSIPOff
     case missingFiles([String])
+    /// Step files outside the recipe's directory, as written, without `--allow-host-paths`.
+    case hostPathsOutside([String])
     /// A key or table an iOS simulator's recipe can't have.
     case notForSimulator(String)
     case invalidSimulator(String)
@@ -249,6 +271,9 @@ public enum RecipeError: Error, Equatable, CustomStringConvertible {
         case .invalidGUITestingClient(let client):
             "[gui_testing] allow entry \"\(client)\": expected an absolute path or a bundle ID"
         case .missingFiles(let paths): "recipe refers to missing files: \(paths.joined(separator: ", "))"
+        case .hostPathsOutside(let paths):
+            "recipe refers to files outside its folder: \(paths.joined(separator: ", ")). A step copies its file into the guest, "
+                + "so by default hobo reads only files in the recipe's folder; pass --allow-host-paths if you trust this recipe"
         case .notForSimulator(let key):
             "\(key) isn't available for an iOS simulator: its recipe has only [source] simulator and device"
                 + (key == "[[provision]]" ? " (set up each run instead: hobo start <name> --ephemeral, then hobo app install and hobo exec in it)" : "")
