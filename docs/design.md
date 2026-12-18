@@ -554,7 +554,9 @@ global VMs on 2026-11-01.
       removing a VM. A missing path fails it unless `-f`, and it refuses `/`, the home and what holds
       it, comparing without case.
 16. **Networking.** The system's shared NAT (`VZNATNetworkDeviceAttachment`): every VM is on the same
-    bridge (192.168.64.0/24), so VMs reach each other and the host. Each VM's MAC is fixed at create,
+    bridge (192.168.64.0/24) and reaches the host (192.168.64.1), the LAN and the internet, but
+    not another VM: macOS isolates the bridge's clients (two Linux guests on macOS 27.2.1 got
+    "Destination Host Unreachable", 2026-12-18). Each VM's MAC is fixed at create,
     so bootpd keeps giving it the same lease, and its IP is read from `/var/db/dhcpd_leases` by MAC,
     which makes `hobo ip` exact. No port forwards or private networks (decided 2026-11-01);
     bridged (`public_network`) is deferred, since it needs a restricted entitlement or a root helper.

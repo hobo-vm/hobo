@@ -8,6 +8,8 @@ says how the file is kept).
 
 ### Added
 
+- `SECURITY.md` says what hobo is for, what it protects and what it doesn't, and how to report a security problem privately. The hobo skill tells agents to treat what comes out of a guest as untrusted, keep credentials out of guests and share folders read-only, and the docs say what a guest can reach on the network (#98)
+
 ### Changed
 
 ### Fixed
