@@ -20,7 +20,8 @@ build: ## Release build
 # under an identity, which notarization needs of each: the CLI with the virtualization entitlement,
 # and the two that run in macOS guests.
 GUEST_MACHO := $(STAGE)/share/hobo/hobo-ui $(STAGE)/share/hobo/hobo-agent-darwin
-CODESIGN = codesign --force --sign "$(HOBO_SIGN_IDENTITY)" --options runtime $(if $(filter -,$(HOBO_SIGN_IDENTITY)),,--timestamp)
+# filter-out, not filter: an identity's name is several words, and one of them may be a "-".
+CODESIGN = codesign --force --sign "$(HOBO_SIGN_IDENTITY)" --options runtime $(if $(filter-out -,$(HOBO_SIGN_IDENTITY)),--timestamp)
 sign: build ## Stage .build/hobo (bin/hobo, share/hobo) and sign it: the CLI with the virtualization entitlement
 	rm -rf $(STAGE)
 	install -d $(STAGE)/bin $(STAGE)/share/hobo
