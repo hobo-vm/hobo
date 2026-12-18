@@ -1329,9 +1329,9 @@ global VMs on 2026-11-01.
       `csreq`, so a new signature on the guest binaries changes no grant.
     - The credentials stay in the release Mac's keychain: the Developer ID Application identity
       (`HOBO_SIGN_IDENTITY`, or the keychain's only one) and a `notarytool` keychain profile
-      (`HOBO_NOTARY_PROFILE`, default `hobo`). `scripts/release.sh` checks both before its tests and
-      exports the identity, so every build it tests is signed as it ships; there is no ad-hoc
-      release.
+      (`HOBO_NOTARY_PROFILE`, default `notary`, which other apps' releases can share).
+      `scripts/release.sh` checks both before its tests and exports the identity, so every build
+      it tests is signed as it ships; there is no ad-hoc release.
     - `scripts/notarize.sh` sends the Mach-O files out of the packaged tarball, so what Apple
       accepts is what ships, after `make release-test` and before the prompt to publish; a rejection
       takes the release back like any failed step. A bare binary can't be stapled (only an app,

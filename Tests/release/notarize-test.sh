@@ -99,8 +99,8 @@ reset
 run "$work/hobo.tar.gz"
 check "a signed tarball that Apple accepts notarizes" [ $? = 0 ]
 check "and it says so" said "notarize: accepted (1234-abcd)"
-check "it sends the tarball's Mach-O files and nothing else, with the profile hobo by default" \
-    [ "$(cat "$data/xcrun.log")" = "$(printf '%s\n' 'profile hobo' 'sent hobo-1.0.0/bin/hobo' \
+check "it sends the tarball's Mach-O files and nothing else, with the profile notary by default" \
+    [ "$(cat "$data/xcrun.log")" = "$(printf '%s\n' 'profile notary' 'sent hobo-1.0.0/bin/hobo' \
         'sent hobo-1.0.0/share/hobo/hobo-agent-darwin' 'sent hobo-1.0.0/share/hobo/hobo-ui')" ]
 
 reset
@@ -139,7 +139,7 @@ check "check passes with a profile that works" [ $? = 0 ]
 touch "$data/no-profile"
 run check
 check "check fails without one" [ $? = 1 ]
-check "and says how to make it" said "xcrun notarytool store-credentials hobo"
+check "and says how to make it" said "xcrun notarytool store-credentials notary"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "all checks passed"; else echo "$failures check(s) failed"; exit 1; fi

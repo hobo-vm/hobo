@@ -96,8 +96,9 @@ release Mac's login keychain, which never go in the repo:
   keychain has, or the one `HOBO_SIGN_IDENTITY` names when there are several.
 - A **notarytool profile** with the credentials for Apple's notary service. Make it once, with an
   app-specific password from appleid.apple.com:
-  `xcrun notarytool store-credentials hobo --apple-id <Apple ID> --team-id <team ID>`.
-  `HOBO_NOTARY_PROFILE` names another profile in place of `hobo`.
+  `xcrun notarytool store-credentials notary --apple-id <Apple ID> --team-id <team ID>`.
+  `HOBO_NOTARY_PROFILE` names another profile in place of `notary`. A profile holds nothing of
+  hobo's, so the one profile serves every app you notarize.
 
 `make release` checks both before its tests, and refuses without them: there is no ad-hoc release.
 

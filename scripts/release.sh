@@ -11,8 +11,8 @@
 # the local tarball (`make release-test`), all on builds signed with hobo's Developer ID, and has
 # Apple notarize the tarball's binaries (scripts/notarize.sh). The identity is HOBO_SIGN_IDENTITY,
 # or else the one Developer ID Application identity in the keychain; the notary credentials are
-# the keychain profile HOBO_NOTARY_PROFILE names (`hobo` by default). Both are checked before the
-# tests. If any of that fails, or you answer no at the prompt, the tag and the commit are deleted,
+# the keychain profile HOBO_NOTARY_PROFILE names (`notary` by default, a profile any app's release
+# can share). Both are checked before the tests. If any of that fails, or you answer no at the prompt, the tag and the commit are deleted,
 # `main` is checked out again with ChangeLog.md as it was, and nothing has left this machine.
 #
 # Ctrl-C does the same at any point before publishing: it says so at once, stops the step that is

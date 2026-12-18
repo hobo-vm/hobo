@@ -4,8 +4,9 @@
 #   notarize.sh <tarball>      notarize the Mach-O files in the tarball (scripts/package.sh's)
 #
 # The credentials are a notarytool keychain profile on the release Mac, never a file in the repo:
-# HOBO_NOTARY_PROFILE names it, `hobo` by default. Make one once with
-#   xcrun notarytool store-credentials hobo --apple-id <Apple ID> --team-id <team ID>
+# HOBO_NOTARY_PROFILE names it, `notary` by default: nothing in a profile is hobo's, so one serves
+# every app the team notarizes. Make it once with
+#   xcrun notarytool store-credentials notary --apple-id <Apple ID> --team-id <team ID>
 # and an app-specific password from appleid.apple.com.
 #
 # The files notarized are the ones the tarball holds, so what Apple accepts is what ships. Each
@@ -15,7 +16,7 @@
 # Exits non-zero, saying why, when Apple doesn't accept them, with the notary log when there is one.
 set -euo pipefail
 
-PROFILE="${HOBO_NOTARY_PROFILE:-hobo}"
+PROFILE="${HOBO_NOTARY_PROFILE:-notary}"
 
 die() { echo "notarize: $*" >&2; exit 1; }
 
