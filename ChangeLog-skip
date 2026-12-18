@@ -8,3 +8,4 @@
 #73  the Windows guest test says what hobo ssh returned when it fails
 #72  make release and the integration tests clean up after an interrupt; only for whoever cuts a release
 #84  a rule for the sessions that work on hobo: clean up what a spike starts by hand
+#103 a flaky test's disk image, made without attaching it
