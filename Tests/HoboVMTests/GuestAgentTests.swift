@@ -620,7 +620,8 @@ import Testing
     @Test func getFollowsADestinationThatIsALink() async throws {
         let dir = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let real = dir.appending(path: "real/tree")
+        // Named apart from the link, so a copy onto the link goes by the link's name.
+        let real = dir.appending(path: "real/target")
         try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
         try Data("stale".utf8).write(to: real.appending(path: "stale.txt"))
         try FileManager.default.createDirectory(at: dir.appending(path: "links"), withIntermediateDirectories: true)

@@ -96,9 +96,9 @@ enum HostLanding {
         if !intoDirectory {
             landings = arrived.first.map { [($0, destination, [])] } ?? []
         } else if copy.sources.count == 1, !copy.destination.hasSuffix("/"), arrived.count == 1,
-            arrived[0].lastPathComponent == destination.lastPathComponent, Self.kind(at: arrived[0]) == .directory {
+            arrived[0].lastPathComponent == URL(filePath: copy.destination).lastPathComponent, Self.kind(at: arrived[0]) == .directory {
             // A single directory onto a directory of its own name is that directory, as the
-            // agent's putTar takes it.
+            // agent's putTar takes it. The name is the one the user gave, not where a link points.
             landings = [(arrived[0], destination, [])]
         } else {
             landings = arrived.map { ($0, destination.appending(path: $0.lastPathComponent), [$0.lastPathComponent]) }
