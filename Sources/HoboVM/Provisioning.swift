@@ -27,14 +27,15 @@ public enum Provisioning {
     /// The rest of the recipe is ignored, and the bundle keeps the recipe it was built from. The VM
     /// process runs them (`provision(_:shell:onOutput:)`), and their output comes back here.
     public static func provision(
-        _ name: String, recipeFile: URL, store: VMStore = .standard(), log: @Sendable (String) -> Void
+        _ name: String, recipeFile: URL, allowHostPaths: Bool = false, store: VMStore = .standard(),
+        log: @Sendable (String) -> Void
     ) async throws -> ProvisionResult {
         // Checked here too, so a bad recipe fails before the VM process is asked.
         let recipe = try Recipe.load(from: recipeFile)
-        try recipe.checkFilesExist()
+        try recipe.checkFiles(allowHostPaths: allowHostPaths)
         let vm = try store.find(name)
         if recipe.provisioners.isEmpty { log("\(recipeFile.relativePath) has no [[provision]] steps") }
-        let status = try GuestChannel(store: store).provision(vm.name, recipeFile: recipeFile.absoluteURL) { stream, data in
+        let status = try GuestChannel(store: store).provision(vm.name, recipeFile: recipeFile.absoluteURL, allowHostPaths: allowHostPaths) { stream, data in
             inheritOutput(stream, data)
         }
         if status != 0 { throw VMError.commandFailed("provisioning \(vm.name)", status) }
@@ -44,10 +45,11 @@ public enum Provisioning {
     /// The VM process's side of `hobo provision`: progress lines go to the client as stderr, with
     /// the steps' own output. A failed step throws, which the client reports.
     static func provision(
-        _ recipeFile: URL, shell: any GuestShell, onOutput: @escaping @Sendable (GuestStream, Data) -> Void
+        _ recipeFile: URL, allowHostPaths: Bool, shell: any GuestShell,
+        onOutput: @escaping @Sendable (GuestStream, Data) -> Void
     ) async throws -> Int32 {
         let recipe = try Recipe.load(from: recipeFile)
-        try recipe.checkFilesExist()
+        try recipe.checkFiles(allowHostPaths: allowHostPaths)
         try await run(recipe, shell: shell, log: { onOutput(.stderr, Data("\($0)\n".utf8)) }, onOutput: onOutput)
         return 0
     }

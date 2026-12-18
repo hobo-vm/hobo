@@ -1,6 +1,7 @@
 import Foundation
 import HoboControl
 import HoboCore
+import Synchronization
 import Testing
 @testable import HoboVM
 
@@ -50,6 +51,49 @@ import Testing
               error: snap store timed out
             """)
         }
+    }
+
+    /// Records what a step copies into the guest.
+    final class CopyingShell: GuestShell, Sendable {
+        let copied = Mutex<[GuestCopy]>([])
+
+        func run(_ command: String, quiet: Bool) async throws -> Int32 { 0 }
+        func stream(_ command: String, onOutput: @escaping @Sendable (GuestStream, Data) -> Void) async throws -> Int32 { 0 }
+        func copy(_ copy: GuestCopy, onOutput: @escaping @Sendable (GuestStream, Data) -> Void) async throws -> Int32 {
+            copied.withLock { $0.append(copy) }
+            return 0
+        }
+        func upload(_ local: URL, to remote: String) async throws {}
+        func waitUntilReachable(timeout: Duration) async throws {}
+    }
+
+    /// The VM process checks the recipe again itself, so a request that doesn't allow host paths
+    /// copies nothing from outside the recipe's folder, and one that does copies it.
+    @Test func theVMProcessCopiesAFileOutsideTheRecipesFolderOnlyWhenAllowed() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "hobo-provision-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let dir = root.appending(path: "recipe", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data().write(to: root.appending(path: "secret"))
+        let recipeFile = dir.appending(path: "Hobo.toml")
+        try """
+        [source]
+        ipsw = "latest"
+        [[provision]]
+        type = "file"
+        source = "../secret"
+        destination = "/tmp/secret"
+        """.write(to: recipeFile, atomically: true, encoding: .utf8)
+
+        let refused = CopyingShell()
+        await #expect(throws: RecipeError.hostPathsOutside(["../secret"])) {
+            try await Provisioning.provision(recipeFile, allowHostPaths: false, shell: refused, onOutput: { _, _ in })
+        }
+        #expect(refused.copied.withLock { $0 }.isEmpty)
+
+        let allowed = CopyingShell()
+        #expect(try await Provisioning.provision(recipeFile, allowHostPaths: true, shell: allowed, onOutput: { _, _ in }) == 0)
+        #expect(allowed.copied.withLock { $0 }.map(\.destination) == ["/tmp/secret"])
     }
 
     @Test func aStepWithNoOutputFailsWithJustItsStatus() {
