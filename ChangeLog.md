@@ -10,6 +10,7 @@ says how the file is kept).
 
 ### Changed
 
+- hobo's connections to guests (`hobo ssh`, and the ssh and scp it runs for you) no longer use settings from your `~/.ssh/config`, and never forward your SSH agent or X11, so a global `ForwardAgent`, `RemoteForward`, `ProxyCommand` or `ControlMaster` no longer reaches a guest (#97)
 - `hobo create` and `hobo provision` stop when a recipe's steps name a file outside the recipe's folder (an absolute path, `~`, `..` or a symlink out of it), so a recipe someone else wrote can't copy your SSH keys or other files into a VM. A recipe that relies on such paths now needs `--allow-host-paths` on each command, or its files moved next to it; `hobo validate` warns about them (#96)
 - Releases are signed with hobo's Developer ID and notarized by Apple, so macOS lets a downloaded hobo run without a warning, and `codesign -dv $(which hobo)` shows who made it. Homebrew installs them as they come, without signing them again (#101)
 
