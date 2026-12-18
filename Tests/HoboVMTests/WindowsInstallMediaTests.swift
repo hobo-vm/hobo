@@ -12,10 +12,12 @@ import Testing
         try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         for (path, data) in files { try write(data, to: contents.appending(path: path)) }
-        let image = directory.appending(path: "test.dmg")
+        let image = directory.appending(path: "test.iso")
+        // An ISO, which is written without attaching it. `hdiutil create` attaches its image to format it,
+        // and now and then macOS refuses it the new disk ("Operation not permitted").
         try runQuietly("/usr/bin/hdiutil", [
-            "create", "-quiet", "-srcfolder", contents.path, "-size", "5m", "-fs", "ExFAT", "-format", "UDRW",
-            "-volname", "HOBO\(UUID().uuidString.prefix(6))", image.path,
+            "makehybrid", "-iso", "-joliet", "-default-volume-name", "HOBO\(UUID().uuidString.prefix(6))",
+            "-o", image.path, contents.path,
         ])
         try body(image)
     }
