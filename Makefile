@@ -61,6 +61,7 @@ test: readme-check windows-ui-check android-ui-check site-test ## README and hob
 	Tests/release/stop-test-vms-test.sh
 	Tests/release/release-test.sh
 	Tests/release/notarize-test.sh
+	Tests/release/sign-test.sh
 	Tests/release/install-release-test.sh
 	swift test
 	cd Agent && go test ./...
