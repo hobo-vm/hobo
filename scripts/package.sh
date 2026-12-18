@@ -12,9 +12,10 @@
 # With --test, also installs the formula with Homebrew from the local tarball (a file:// URL, in
 # a local tap, hobo-vm/release-test) and runs its test: the path a user's `brew install` takes,
 # with nothing published. It also checks that the binaries Homebrew installed are the staged ones,
-# byte for byte, so that their signature (a Developer ID's, in a release) is the one that ships. Run as `make release-test`. A hobo that Homebrew had installed already
-# is replaced by this one; otherwise the test uninstalls its own afterwards, so that it doesn't
-# shadow a `make install` build on PATH.
+# byte for byte, so that their signature (a Developer ID's, in a release) is the one that ships.
+# Run as `make release-test`. A hobo that Homebrew had installed already is replaced by this one;
+# otherwise the test uninstalls its own afterwards, so that it doesn't shadow a `make install`
+# build on PATH.
 set -euo pipefail
 
 REPO="hobo-vm/hobo"
