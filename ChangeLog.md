@@ -21,6 +21,8 @@ says how the file is kept).
 
 - Stopping or deleting an Android emulator no longer now and then leaves its emulator or adb server running, which happened when macOS briefly couldn't read the process's command line (#94)
 - `hobo cp` from a guest no longer follows links on the Mac while copying in: a link inside the destination is replaced as a file would be, and a link the copy brings that points outside the destination lands with a warning naming it (#95)
+- A new Windows VM keeps the Mac's time zone. Windows' first-run setup was putting it back to Pacific time (#107)
+- `hobo ui type` on a Linux guest no longer now and then types a character's code in place of the character, such as `2713` for ✓, or doubles an accent, when the guest is busy (#105)
 
 ## 0.10.0 - 2026-12-17
 

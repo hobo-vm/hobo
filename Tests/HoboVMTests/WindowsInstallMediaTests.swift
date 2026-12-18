@@ -140,8 +140,9 @@ import Testing
         let answerFile = try WindowsInstallMedia.answerFile(computerName: "dev-box")
         #expect(XMLParser(data: Data(answerFile.utf8)).parse())
         #expect(answerFile.contains("<ComputerName>dev-box</ComputerName>"))
-        // setup.ps1 sets it, since Setup may not know the name of a newer zone.
-        #expect(!answerFile.contains("<TimeZone>"))
+        // A zone every Windows knows, since Setup may not know the host's: setup.ps1 sets that one. With
+        // none here, Windows goes back to Pacific time after setup.ps1 (#107).
+        #expect(answerFile.contains("<TimeZone>UTC</TimeZone>"))
         #expect(!answerFile.contains("@@"))
     }
 

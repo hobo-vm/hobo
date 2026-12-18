@@ -1,8 +1,10 @@
 // hobo's GNOME Shell extension (designs/hobo-ui-linux-windows.md decision 3): on Wayland an app
 // can't learn where its windows are, so AT-SPI gives element frames relative to their window.
-// This tells hobo ui's backend each window's place on screen and stacking, and raises one, over
-// D-Bus on the shell's own connection: org.gnome.Shell, /app/gsquared/Hobo.
+// This tells hobo ui's backend each window's place on screen and stacking, raises one, and types
+// text no key has, over D-Bus on the shell's own connection: org.gnome.Shell, /app/gsquared/Hobo.
+import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
+import IBus from 'gi://IBus';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -15,6 +17,11 @@ const INTERFACE = `
     <method name="Screen"><arg type="s" direction="out" name="json"/></method>
     <method name="Activate">
       <arg type="t" direction="in" name="id"/>
+      <arg type="b" direction="out" name="done"/>
+    </method>
+    <method name="KeysDone"><arg type="b" direction="out" name="done"/></method>
+    <method name="Commit">
+      <arg type="s" direction="in" name="text"/>
       <arg type="b" direction="out" name="done"/>
     </method>
   </interface>
@@ -81,6 +88,28 @@ export default class HoboExtension extends Extension {
         const window = global.display.list_all_windows().find(w => Number(w.get_id()) === Number(id));
         if (!window) return false;
         Main.activateWindow(window);
+        return true;
+    }
+
+    // Answers once IBus is done with the keys the shell has read. The shell gives it each key, and
+    // the app only once IBus has answered, which it does in order: ask it about the release of a
+    // key that isn't one.
+    async KeysDoneAsync(_parameters, invocation) {
+        try {
+            await Main.inputMethod._context?.process_key_event_async(
+                IBus.KEY_VoidSymbol, 0, IBus.ModifierType.RELEASE_MASK, 3000, null);
+        } catch {
+            // IBus is gone or stuck, and has no keys to wait for.
+        }
+        invocation.return_value(new GLib.Variant('(b)', [true]));
+    }
+
+    // Puts text in the focused text field whole, as the shell's on-screen keyboard does. False
+    // when no field takes text from the shell's input method: none has the focus, or its app
+    // doesn't use it (an X11 one).
+    Commit(text) {
+        if (!Main.inputMethod.currentFocus) return false;
+        Main.inputMethod.commit(text);
         return true;
     }
 }
