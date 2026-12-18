@@ -52,6 +52,12 @@ make integration-test
   and runs from different checkouts queue. Inside it, before the tests and after them, it stops the
   VMs a killed run of this checkout left running (`scripts/stop-test-vms.sh`): a test that is
   killed never reaches its own `hobo stop`.
+- Before the tests it checks what would fail them whatever the change (`scripts/integration-test.sh`):
+  the screen must be unlocked (a suspended VM can't be resumed while it is locked), a macOS VM slot
+  free, counting every app's VMs, and the kept VMs there and stopped. It waits up to 10 minutes for
+  the screen, a slot or a running kept VM, saying which, and stops at once for a kept VM that is
+  missing. `HOBO_INTEGRATION_WAIT=` sets how many seconds it waits; `0` doesn't wait. It keeps the
+  display awake while it runs, and says at the end if the screen locked all the same.
 - Run it for a change that touches VMs, guests or the agent. Say in the PR which guests you ran.
 
 ### hobo ui's Windows backend

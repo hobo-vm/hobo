@@ -1457,7 +1457,9 @@ global VMs on 2026-11-01.
       by `make test-vms`) for everything else, so a run covers all three without waiting on a build
       for each, and a create bug can't hide a guest one (decided 2026-11-15). The clone goes into the
       test's own store (`VMStore.clone(from:)`), keeping its launchd job apart from real ones. A
-      missing kept VM fails its tests rather than skip them; building Windows from its ISO, which hobo
+      missing kept VM fails its tests rather than skip them, and `make integration-test` checks for
+      one before it starts, along with the screen and the macOS VM slots, which fail tests whatever
+      the change (decided 2026-12-18); building Windows from its ISO, which hobo
       can't download, stays opt-in (`HOBO_WINDOWS_ISO`).
       There is no CI, since the tests need a macOS 27 host and prepared VMs.
 24. **Repo.** `hobo-vm/hobo` (a free GitHub organization), Apache-2.0, `main`. Private until the
