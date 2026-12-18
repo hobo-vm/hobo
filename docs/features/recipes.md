@@ -130,7 +130,7 @@ A file step copies its `source` into the guest, and a shell step uploads its scr
 you got from someone else could copy `~/.ssh` or `~/.aws` into a VM. To keep that from happening
 quietly, `hobo create` and `hobo provision` read only files inside the recipe's folder and its
 subfolders. A path that leads out of it, whether it's absolute, starts with `~`, climbs out with
-`..` or is a symlink to somewhere else, stops them before anything is built or copied:
+`..`, is a symlink to somewhere else or is a folder holding one, stops them before anything is built or copied:
 
 ```console
 $ hobo create dev

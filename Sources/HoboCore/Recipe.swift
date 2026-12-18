@@ -175,12 +175,26 @@ public struct Recipe: Equatable, Sendable {
 
     /// Host files the `[[provision]]` steps read that are outside the recipe's directory once `~`,
     /// `..` and symlinks are resolved, as written. A step copies its file into the guest, so a
-    /// recipe someone else wrote could otherwise copy `~/.ssh` there.
+    /// recipe someone else wrote could otherwise copy `~/.ssh` there. A folder's contents count too,
+    /// as `path/inner`: scp copies it with `-r`, which follows the symlinks inside it.
     public func hostPathsOutsideDirectory() -> [String] {
         let root = directory.standardizedFileURL.resolvingSymlinksInPath().pathComponents
-        return provisioners.compactMap(\.hostFile).filter { path in
-            let file = resolve(path).resolvingSymlinksInPath().pathComponents
-            return !file.starts(with: root)
+        var visited: Set<String> = []
+        func outside(_ url: URL, as written: String) -> String? {
+            let file = url.resolvingSymlinksInPath()
+            if !file.pathComponents.starts(with: root) { return written }
+            // `visited` ends a symlink loop, and a folder reached twice.
+            guard visited.insert(file.path).inserted,
+                  let names = try? FileManager.default.contentsOfDirectory(atPath: file.path) else { return nil }
+            for name in names.sorted() {
+                let inner = written.hasSuffix("/") ? written + name : "\(written)/\(name)"
+                if let found = outside(file.appending(path: name), as: inner) { return found }
+            }
+            return nil
+        }
+        return provisioners.compactMap(\.hostFile).compactMap { path in
+            visited = []
+            return outside(resolve(path), as: path)
         }
     }
 

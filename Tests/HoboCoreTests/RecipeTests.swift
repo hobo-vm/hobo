@@ -289,6 +289,14 @@ import Testing
         try Data().write(to: root.appending(path: "recipe-other/x"))
         #expect(try recipe(["../recipe-other/x"]).hostPathsOutsideDirectory() == ["../recipe-other/x"])
 
+        // A folder's symlinks count, since scp -r follows them: one to outside is reported by its
+        // path in the folder, and a loop back into the folder ends.
+        try FileManager.default.createDirectory(at: dir.appending(path: "assets/deep"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: dir.appending(path: "assets/deep/up"), withDestinationURL: dir.appending(path: "assets"))
+        #expect(try recipe(["assets"]).hostPathsOutsideDirectory().isEmpty)
+        try FileManager.default.createSymbolicLink(at: dir.appending(path: "assets/deep/key"), withDestinationURL: root.appending(path: "secret"))
+        #expect(try recipe(["assets", "assets/"]).hostPathsOutsideDirectory() == ["assets/deep/key", "assets/deep/key"])
+
         // Checked whether or not the file exists, so `~` needs no particular home.
         #expect(try recipe(["~/.ssh/id_ed25519"]).hostPathsOutsideDirectory() == ["~/.ssh/id_ed25519"])
         // A missing file is reported as missing first, as before.
