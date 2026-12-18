@@ -1,4 +1,5 @@
 import Foundation
+import HoboCore
 import Testing
 @testable import HoboVM
 
@@ -11,6 +12,37 @@ import Testing
         #expect(line.hasSuffix(#" hobo@192.168.64.2 -- echo 'a;b' '$HOME' '' 'it'\''s'"#))
         #expect(line.contains(" -i '/Users/me/My Keys/id' "))
         #expect(line.contains(" -o StrictHostKeyChecking=no "))
+    }
+}
+
+/// Every ssh and scp hobo runs to a guest (`hobo ssh`, exec, rm, cp, provisioning) ignores the
+/// user's `~/.ssh/config` and forwards neither the agent nor X11.
+@Suite struct GuestSSHIgnoresUserConfigTests {
+    static let guests = [
+        GuestSSH(host: "192.168.64.2", auth: .key(URL(filePath: "/k/id"))),
+        GuestSSH(host: "192.168.64.2", auth: .password("pw")),
+    ]
+
+    func expectIsolated(_ arguments: [String]) {
+        #expect(zip(arguments, arguments.dropFirst()).contains { $0 == ("-F", "/dev/null") })
+        for option in ["ForwardAgent=no", "ForwardX11=no"] {
+            #expect(zip(arguments, arguments.dropFirst()).contains { $0 == ("-o", option) })
+        }
+    }
+
+    @Test func loginAndCommands() {
+        for ssh in Self.guests {
+            expectIsolated(ssh.sshArguments())
+            expectIsolated(ssh.sshArguments(["rm", "-rf", "/tmp/x"]))
+        }
+    }
+
+    @Test func copies() {
+        for ssh in Self.guests {
+            expectIsolated(ssh.scpArguments(GuestCopy(direction: .toGuest, sources: ["/a"], destination: "/tmp/")))
+            expectIsolated(ssh.scpArguments(GuestCopy(direction: .fromGuest, sources: ["/a"], destination: "/tmp/")))
+            expectIsolated(ssh.uploadArguments(URL(filePath: "/work/provision"), to: "/tmp/provision"))
+        }
     }
 }
 

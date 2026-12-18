@@ -10,6 +10,8 @@ says how the file is kept).
 
 ### Changed
 
+- hobo's connections to guests (`hobo ssh`, and the ssh and scp it runs for you) no longer use settings from your `~/.ssh/config`, and never forward your SSH agent or X11, so a global `ForwardAgent`, `RemoteForward`, `ProxyCommand` or `ControlMaster` no longer reaches a guest (#97)
+
 ### Fixed
 
 - Stopping or deleting an Android emulator no longer now and then leaves its emulator or adb server running, which happened when macOS briefly couldn't read the process's command line (#94)

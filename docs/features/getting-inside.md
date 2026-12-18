@@ -31,6 +31,11 @@ hobo ssh dev --print            # the ssh command line, to use elsewhere
 command behave just as plain `ssh` does. `--print` gives a command line you can paste into scripts,
 IDEs or `rsync -e`.
 
+Every connection hobo makes to a guest, `hobo ssh` included, ignores your `~/.ssh/config` and
+forwards neither your SSH agent nor X11, so a `Host *` with `ForwardAgent`, `RemoteForward`,
+`ProxyCommand` or `ControlMaster` never reaches a guest. hobo knows each guest's address, so it
+needs nothing from that file.
+
 ## Run commands
 
 ```sh
