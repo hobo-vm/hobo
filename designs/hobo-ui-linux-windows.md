@@ -36,6 +36,7 @@
     common dialog; then confirm, failing if the dialog is still there.
 11. **Linux `type`** sends keycodes for what the US layout has and IBus's Ctrl+Shift+U, hex, Space
     entry for other characters.
+    Changed by #105: see "As built".
 12. **Tests.** Integration per OS in ephemeral clones: Linux with GNOME Text Editor (type with a
     non-ASCII character, wait, click, scroll, `choose` through Save As, `menu`'s hint) and Files
     (drag a file onto a folder, checked on disk); Windows with Notepad (type, `menu "File > Save
@@ -48,6 +49,15 @@
 
 ## As built
 
+- Linux `type` gives text with a character off the US layout to GNOME Shell's input method whole,
+  through the extension's `Commit`, as the on-screen keyboard does (#105). IBus's Ctrl+Shift+U entry
+  (decision 11) takes its keys in its own time, so on a busy guest a fixed pause between them wasn't
+  always enough: "é ✓" once came out as "é", a second accent and "2713 ". The entry is still what
+  types where the shell's input method can't: in an X11 app, or on a desktop that logged in with an
+  older extension. Returns and Tabs stay keys, which committed text overtakes in the shell (it holds
+  a key until IBus has seen it) and in GTK (it keeps keys until it has drawn a frame), so before each
+  commit the extension's `KeysDone` waits for IBus, with a 0.1 s pause either side for the rest.
+  Asking the app over AT-SPI instead made it worse: the calls kept GTK from drawing the frame.
 - The driver runs in the VM process (`GuestUI`), not a separate host process; refs for Linux and
   Windows guests live in `VMJob.uiState`, kept across a resume and cleared by a fresh boot.
 - The Windows backend targets .NET Framework 4.8.1 (in every Windows 11), not NativeAOT: a
