@@ -37,6 +37,15 @@ import Testing
         }
     }
 
+    /// `-F /dev/null` also drops macOS's `/etc/ssh/ssh_config`, whose `SendEnv` gives the guest
+    /// the host's locale; without it a login to a macOS guest runs in the C locale.
+    @Test func sendsLocale() {
+        for ssh in Self.guests {
+            let arguments = ssh.sshArguments()
+            #expect(zip(arguments, arguments.dropFirst()).contains { $0 == ("-o", "SendEnv=LANG LC_*") })
+        }
+    }
+
     @Test func copies() {
         for ssh in Self.guests {
             expectIsolated(ssh.scpArguments(GuestCopy(direction: .toGuest, sources: ["/a"], destination: "/tmp/")))

@@ -84,9 +84,10 @@ public struct GuestSSH: GuestShell {
     /// forwards neither the agent nor X11: a global `Host *` with `ForwardAgent`, a
     /// `RemoteForward`, a `ProxyCommand` or a `ControlMaster` must not reach a guest, and
     /// nothing in it is needed, since guests are on a private bridge at addresses hobo knows.
+    /// `-F` drops the system-wide `/etc/ssh/ssh_config` too, so the locale it sends is sent here.
     private func options() -> [String] {
         var options = [
-            "-F", "/dev/null", "-o", "ForwardAgent=no", "-o", "ForwardX11=no",
+            "-F", "/dev/null", "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "SendEnv=LANG LC_*",
             "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
             "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=15",
         ]
