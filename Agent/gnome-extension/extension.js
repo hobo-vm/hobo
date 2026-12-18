@@ -1,7 +1,7 @@
 // hobo's GNOME Shell extension (designs/hobo-ui-linux-windows.md decision 3): on Wayland an app
 // can't learn where its windows are, so AT-SPI gives element frames relative to their window.
-// This tells hobo ui's backend each window's place on screen and stacking, and raises one, over
-// D-Bus on the shell's own connection: org.gnome.Shell, /app/gsquared/Hobo.
+// This tells hobo ui's backend each window's place on screen and stacking, raises one, and types
+// text no key has, over D-Bus on the shell's own connection: org.gnome.Shell, /app/gsquared/Hobo.
 import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
@@ -15,6 +15,10 @@ const INTERFACE = `
     <method name="Screen"><arg type="s" direction="out" name="json"/></method>
     <method name="Activate">
       <arg type="t" direction="in" name="id"/>
+      <arg type="b" direction="out" name="done"/>
+    </method>
+    <method name="Commit">
+      <arg type="s" direction="in" name="text"/>
       <arg type="b" direction="out" name="done"/>
     </method>
   </interface>
@@ -81,6 +85,14 @@ export default class HoboExtension extends Extension {
         const window = global.display.list_all_windows().find(w => Number(w.get_id()) === Number(id));
         if (!window) return false;
         Main.activateWindow(window);
+        return true;
+    }
+    // Puts text in the focused text field whole, as the shell's on-screen keyboard does. False
+    // when no field takes text from the shell's input method: none has the focus, or its app
+    // doesn't use it (an X11 one).
+    Commit(text) {
+        if (!Main.inputMethod.currentFocus) return false;
+        Main.inputMethod.commit(text);
         return true;
     }
 }

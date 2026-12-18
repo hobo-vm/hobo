@@ -9,6 +9,7 @@ import fcntl
 import glob
 import json
 import os
+import re
 import struct
 import sys
 import time
@@ -80,6 +81,24 @@ class Shell:
 
     def activate(self, window_id):
         return self.call("Activate", GLib.Variant("(t)", (window_id,)), "(b)")
+
+    def commit(self, text, timeout=1):
+        """Puts text in the focused field through the shell's input method, waiting for one to have
+        the focus: a click's may still be on its way. False when none takes it, or when the desktop
+        still runs an extension from before it could (a new one loads at the next login)."""
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                done = self.bus.call_sync(
+                    "org.gnome.Shell", "/app/gsquared/Hobo", "app.gsquared.Hobo", "Commit", GLib.Variant("(s)", (text,)),
+                    GLib.VariantType("(b)"), Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+            except GLib.Error as error:
+                if "UnknownMethod" in error.message:
+                    return False
+                raise Failure("hobo's GNOME Shell extension didn't type the text (%s)" % error.message)
+            if done or time.monotonic() >= deadline:
+                return done
+            time.sleep(0.05)
 
 
 # MARK: Input
@@ -185,8 +204,9 @@ class Input:
     """A uinput absolute pointer and keyboard, made on first use: the kernel hands their events to
     the compositor as hardware's, so Wayland apps get them as a person's."""
 
-    def __init__(self, screen):
+    def __init__(self, screen, shell):
         self.screen = screen
+        self.shell = shell
         self.pointer = None
         self.keyboard = None
 
@@ -278,26 +298,47 @@ class Input:
         self.tap(KEYS[name], mods)
 
     def type(self, text):
-        """US-layout keys for what the layout has; IBus's Unicode entry (Ctrl-Shift-U, the code
-        point in hex, Space) for the rest."""
+        """US-layout keys for text the layout has all of. Text with any other character goes in
+        through the shell's input method, whole between its Returns and Tabs, which stay keys."""
         self.devices()
         # A CRLF is one line break, as on macOS and Windows guests.
-        for character in text.replace("\r\n", "\n"):
-            if character in "\r\n":
-                self.tap(KEYS["return"])
-            elif character == " ":
-                self.tap(KEYS["space"])
-            elif character == "\t":
-                self.tap(KEYS["tab"])
-            elif character in KEYS:
-                self.tap(KEYS[character])
-            elif character.isascii() and character.isalpha():
-                self.tap(KEYS[character.lower()], ["shift"])
-            elif character in SHIFTED:
-                self.tap(KEYS[SHIFTED[character]], ["shift"])
+        text = text.replace("\r\n", "\n")
+        if all(self.strokes(character) for character in text):
+            self.type_keys(text)
+        else:
+            # In pieces, as one Wayland message holds at most 4 KB.
+            for part in re.findall(r"[\r\n\t]|[^\r\n\t]{1,500}", text):
+                if part in "\r\n\t":
+                    self.type_keys(part)
+                    # The shell handles a key and a commit apart: let it finish with this key first.
+                    time.sleep(0.15)
+                elif not self.shell.commit(part):
+                    self.type_keys(part)
+        time.sleep(0.05)
+
+    @staticmethod
+    def strokes(character):
+        """The key and modifiers that type the character on a US layout, or None."""
+        named = {"\r": "return", "\n": "return", " ": "space", "\t": "tab"}
+        if character in named:
+            return KEYS[named[character]], []
+        if character in SHIFTED:
+            return KEYS[SHIFTED[character]], ["shift"]
+        if character.isascii() and character.isupper():
+            return KEYS[character.lower()], ["shift"]
+        return (KEYS[character], []) if character in KEYS else None
+
+    def type_keys(self, text):
+        """Types with keys alone: for a character the US layout lacks, IBus's Unicode entry
+        (Ctrl-Shift-U, the code point in hex, Space)."""
+        for character in text:
+            strokes = self.strokes(character)
+            if strokes:
+                self.tap(*strokes)
             else:
                 # IBus takes these keys in turn as it gets to them; ones sent before it has
-                # started or finished the entry go astray (taken as more hex, or typed twice).
+                # started or finished the entry go astray (taken as more hex, or typed twice), as
+                # on a busy guest, so this is only for where the shell's input method can't type.
                 self.tap(KEYS["u"], ["control", "shift"])
                 time.sleep(0.1)
                 for digit in "%x" % ord(character):
@@ -306,7 +347,6 @@ class Input:
                 self.tap(KEYS["space"])
                 time.sleep(0.15)
             time.sleep(0.008)
-        time.sleep(0.05)
 
 
 # MARK: Accessibility
@@ -322,7 +362,7 @@ class Backend:
         self.scale = float(screen.get("scale", 1))
         width, height = screen.get("size", [0, 0])
         self.screen = [0, 0, width, height]
-        self.input = Input(self.screen)
+        self.input = Input(self.screen, self.shell)
 
     # Elements are numbered as they're met, the same number for the same object all session:
     # libatspi keeps one object per remote accessible, and PyGObject one wrapper per object.
