@@ -58,7 +58,7 @@ struct WindowsIntegrationTests {
         // Past what Windows allows a command line, exec.ps1 says what the limit is. Here, not in
         // WindowsGuestTests, since the kept VM has the exec.ps1 it was built with.
         let tooLong = try powerShell("'\(String(repeating: "x", count: 40000))'.Length")
-        #expect(tooLong.status == 126 && tooLong.text.contains("32767"), "\(tooLong.text)")
+        #expect(tooLong.status == 126 && String(decoding: tooLong.error, as: UTF8.self).contains("32767"), "\(tooLong)")
 
         // Create precompiled PowerShell's engine: it loads the native image, rather than compiling as it starts.
         let engine = try powerShell(#"(Get-Process -Id $PID).Modules.ModuleName -contains "System.Management.Automation.ni.dll""#)

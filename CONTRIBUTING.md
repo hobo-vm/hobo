@@ -52,6 +52,12 @@ make integration-test
   and runs from different checkouts queue. Inside it, before the tests and after them, it stops the
   VMs a killed run of this checkout left running (`scripts/stop-test-vms.sh`): a test that is
   killed never reaches its own `hobo stop`.
+- Before the tests it checks what would fail them whatever the change (`scripts/integration-test.sh`):
+  the screen must be unlocked (a suspended VM can't be resumed while it is locked), a macOS VM slot
+  free, counting every app's VMs, and the kept VMs there and stopped. It waits up to 10 minutes for
+  the screen, a slot or a running kept VM, saying which, and stops at once for a kept VM that is
+  missing. `HOBO_INTEGRATION_WAIT=` sets how many seconds it waits; `0` doesn't wait. It keeps the
+  display awake while it runs, and says at the end if the screen locked all the same.
 - Run it for a change that touches VMs, guests or the agent. Say in the PR which guests you ran.
 
 ### Tests of main
@@ -59,7 +65,8 @@ make integration-test
 Nobody has to remember to test `main`: the Mac that does hobo's testing does it, after merges and
 every night (`scripts/ci.sh`). Set it up once on that Mac, which needs everything
 `make integration-test` does (the kept VMs, Xcode's iOS runtime, the Android SDK) and `gh` signed
-in with access to the repo:
+in with access to the repo. Set it never to lock its screen, or the VM tests wait for you to
+unlock it:
 
 ```sh
 make ci-install      # clones the repo to ~/.hobo/ci/checkout and loads a LaunchAgent
@@ -85,7 +92,8 @@ make ci-uninstall    # stops it; the checkout and the logs stay
   `make integration-test` holds it, the VM tests are left for a later look, and the nightly takes
   the lock anew for each pass, so your run waits for one pass at most. While a `slot:macos-vm`
   issue is in progress, no VM test runs; a nightly that finds no VM result since the night before
-  then runs them without the macOS guest.
+  then runs them without the macOS guest. When the Mac isn't ready for the VM tests (the screen
+  is locked, or a kept VM is in use) it asks again later, and the status says what it waits for.
 - The runner's own log is `~/.hobo/ci/ci.log`. launchd doesn't wake a sleeping Mac, so on a
   laptop schedule a wake before the nightly: `sudo pmset repeat wakeorpoweron MTWRFSU 00:55:00`.
 

@@ -59,6 +59,7 @@ release-test: sign ## Package .build/dist (tarball, formula) and brew install th
 test: readme-check windows-ui-check android-ui-check site-test ## README and hobo ui backend checks, the docs site's checks, the release scripts' tests, then unit tests
 	Tests/release/changelog-test.sh
 	Tests/release/stop-test-vms-test.sh
+	Tests/release/integration-test-test.sh
 	Tests/release/release-test.sh
 	Tests/release/notarize-test.sh
 	Tests/release/sign-test.sh
@@ -104,10 +105,12 @@ site-test: ## Test of the docs site's scripts, then its check of the pages: link
 
 # The test runner can't hold the entitlement, so VM tests drive the signed binary. A host-wide
 # lock queues runs from different worktrees: only 2 macOS guests fit on a host. Inside it,
-# scripts/integration-test.sh stops the VMs a killed run left, before the tests and after them.
+# scripts/integration-test.sh stops the VMs a killed run left, before the tests and after them, and
+# first waits for an unlocked screen, a free macOS VM slot and the kept VMs, HOBO_INTEGRATION_WAIT
+# seconds at most (600).
 INTEGRATION_LOCK := $(or $(HOBO_HOME),$(HOME)/.hobo)/integration.lock
 # The kept VMs the guest tests clone, built from Tests/HoboVMTests/recipes by test-vms. Set one
-# empty to leave that guest out; a missing one fails its tests.
+# empty to leave that guest out; a missing one stops the run before its tests.
 HOBO_MACOS_VM ?= macos27
 HOBO_LINUX_VM ?= ubuntu26
 HOBO_WINDOWS_VM ?= windows11

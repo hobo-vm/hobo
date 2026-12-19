@@ -26,7 +26,9 @@
 # until NIGHTLY_END. The nightly takes the lock anew for each pass, so a worktree's own
 # `make integration-test` waits for one pass at most. While an issue labelled slot:macos-vm is
 # in progress (assigned), no VM test runs; a nightly that finds no VM result in the last
-# SLOT_WAIT_HOURS then runs them without the macOS guest.
+# SLOT_WAIT_HOURS then runs them without the macOS guest. And when make integration-test finds the
+# Mac not ready for its tests (the screen locked, no macOS VM slot, a kept VM in use), the run
+# doesn't wait inside the lock: it asks again later, as for a taken lock, and files nothing.
 #
 # ~/.hobo/ci/config, a shell file, may set:
 #   HOBO_WINDOWS_ISO    a Windows on Arm installer: without it the nightly builds no Windows VM
@@ -51,6 +53,8 @@ FRESH_LINUX="nightly-linux"
 FRESH_WINDOWS="nightly-windows"
 # lockf's status when the lock is taken (EX_TEMPFAIL).
 BUSY=75
+# vm_pass's status when make integration-test ran no test, the Mac not being ready for them.
+NOT_RUN=76
 TAB=$'\t'
 
 say() { echo "$(date '+%Y-%m-%d %H:%M:%S') ci: $*"; }
@@ -161,17 +165,42 @@ step() {
 
 # One pass of the integration tests, on the kept VMs unless the arguments name others. Without
 # the macOS guest ($MACOS empty) the kept macOS VM and the macOS build test are left out. With
-# $WINDOWS_BUILD set, the Windows build test runs too, from the ISO.
+# $WINDOWS_BUILD set, the Windows build test runs too, from the ISO. Its status is the tests', or
+# $NOT_RUN when the Mac wasn't ready for them (scripts/integration-test.sh's check, which is told
+# not to wait: it would wait inside the lock); $NOT_READY then says what for.
 vm_pass() { # vm_pass LOG [MAKE ARGUMENT...]
-    local log=$1 command=(env) status=0
+    local log=$1 command=(env HOBO_INTEGRATION_WAIT=0) status=0
     shift
     [ -z "${WINDOWS_BUILD:-}" ] || command+=(HOBO_WINDOWS_ISO="$HOBO_WINDOWS_ISO")
-    [ -n "$MACOS" ] || command+=(HOBO_TEST_SKIP=macOSBuild)
+    [ -n "$MACOS" ] || command+=(HOBO_TEST_SKIP=macOSBuild "HOBO_TEST_GUESTS=linux windows ios android")
     command+=(make integration-test)
     [ -n "$MACOS" ] || command+=(HOBO_MACOS_VM=)
     step "$log" "${command[@]}" "$@" || status=$?
+    # The two ways integration-test.sh says it ran no test, each followed by what it lacked.
+    NOT_READY=$(grep -A 1 -E "^integration-test: (no tests were run|can't run the tests)" "$LOGS/$log" |
+        sed -n -E '2s/^ +//p')
+    if [ "$status" -ne 0 ] && [ -n "$NOT_READY" ]; then
+        say "the Mac isn't ready for the VM tests: ${NOT_READY}"
+        return "$NOT_RUN"
+    fi
     date +%s > "$CI_HOME/last-vm-result"
     return "$status"
+}
+
+# vm_pass for the nightly: when the Mac isn't ready, asks again every NIGHTLY_PAUSE seconds until
+# the cut-off, as for a taken lock. A nightly started by hand has no cut-off, and doesn't wait.
+# Giving up sets $GAVE_UP, for the nightly's result to say.
+vm_pass_at_night() {
+    local status
+    while :; do
+        status=0
+        vm_pass "$@" || status=$?
+        [ "$status" -eq "$NOT_RUN" ] || return "$status"
+        if [ -z "${CI_CUTOFF:-}" ] || past_cutoff || ! { sleep "$NIGHTLY_PAUSE"; wait_for_lock; }; then
+            GAVE_UP=1
+            return "$NOT_RUN"
+        fi
+    done
 }
 
 # --- failures: issues ---------------------------------------------------------------------------
@@ -297,6 +326,10 @@ after_merge() {
     MACOS=1
     status=0
     vm_pass vm-tests.log || status=$?
+    if [ "$status" -eq "$NOT_RUN" ]; then
+        set_status hobo/vm-tests pending "waiting for the Mac: ${NOT_READY}"
+        return 0
+    fi
     single hobo/vm-tests "make integration-test" vm-tests.log "$status"
 }
 
@@ -349,9 +382,9 @@ fresh_vms() {
     if [ "$status" -eq 0 ] && ! past_cutoff && wait_for_lock; then
         status=0
         WINDOWS_BUILD=$HOBO_WINDOWS_ISO
-        vm_pass nightly-fresh.log "${names[@]}" || status=$?
+        vm_pass_at_night nightly-fresh.log "${names[@]}" || status=$?
         WINDOWS_BUILD=""
-        pass fresh nightly-fresh.log "make integration-test" "$status"
+        [ "$status" -eq "$NOT_RUN" ] || pass fresh nightly-fresh.log "make integration-test" "$status"
     fi
     delete_fresh
 }
@@ -375,6 +408,7 @@ nightly() {
     done
 
     MACOS=1
+    GAVE_UP=""
     if ! holder=$(slot_holder); then
         waiting="couldn't ask GitHub about the macOS VM slot"
     elif [ -n "$holder" ]; then
@@ -391,7 +425,8 @@ nightly() {
         for ((i = 1; i <= NIGHTLY_VM_RUNS; i++)); do
             if past_cutoff || ! wait_for_lock; then break; fi
             status=0
-            vm_pass "nightly-vm-$i.log" || status=$?
+            vm_pass_at_night "nightly-vm-$i.log" || status=$?
+            [ "$status" -ne "$NOT_RUN" ] || break
             pass vm "nightly-vm-$i.log" "make integration-test" "$status"
             if [ "$i" -eq 1 ] && [ -n "$MACOS" ] && ! final "$(state_of hobo/vm-tests)"; then
                 single hobo/vm-tests "make integration-test" "nightly-vm-$i.log" "$status" reported
@@ -401,6 +436,7 @@ nightly() {
     else
         notes+="; no VM tests (${waiting})"
     fi
+    [ -z "$GAVE_UP" ] || notes+="; Mac not ready for VM tests"
     ! past_cutoff || notes+="; stopped at ${NIGHTLY_END}:00"
 
     # An issue per test that failed, saying in how many of its kind's passes.
@@ -474,8 +510,9 @@ run() {
     INTEGRATION_LOCK=$(cd "$CHECKOUT" && make -s integration-lock) && [ -n "$INTEGRATION_LOCK" ] ||
         die "make integration-lock didn't name the integration tests' lock"
     mkdir -p "$(dirname "$INTEGRATION_LOCK")"
-    # Awake until the run ends, as far as a Mac on battery allows.
-    caffeinate -i -s -w $$ &
+    # Awake until the run ends, as far as a Mac on battery allows, and the display too: the VM
+    # tests need the screen unlocked, and it locks for want of use.
+    caffeinate -d -i -s -w $$ &
     post_kept_results
     find "$CI_HOME/logs" -mindepth 1 -maxdepth 1 -type d -mtime "+$LOG_DAYS" -exec rm -rf {} +
     case "$1" in

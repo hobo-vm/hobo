@@ -39,6 +39,7 @@ cat >"$work/bin/make" <<'EOF'
 #!/bin/bash
 [ "$*" = "-s integration-lock" ] && { echo "$CI_TEST_DATA/integration.lock"; exit 0; }
 echo "make $*${HOBO_TEST_SKIP:+ skip=$HOBO_TEST_SKIP}${HOBO_WINDOWS_ISO:+ iso=$HOBO_WINDOWS_ISO}" >>"$CI_TEST_DATA/make.log"
+echo "$1 wait=${HOBO_INTEGRATION_WAIT-unset} guests=${HOBO_TEST_GUESTS-unset}" >>"$CI_TEST_DATA/make-env.log"
 step="$CI_TEST_DATA/make-$1"
 [ -f "$step" ] && exec /bin/bash "$step"
 exit 0
@@ -201,6 +202,7 @@ check "make test's result is on the commit" [ "$(status_of hobo/test)" = "succes
 check "and the VM tests'" [ "$(status_of hobo/vm-tests)" = "success: passed" ]
 check "each said to be running first" [ "$(cut -f 2,3 "$data/posts.log" | tr '\t\n' ' |')" = "hobo/test pending|hobo/test success|hobo/vm-tests pending|hobo/vm-tests success|" ]
 check "the logs are kept under the commit" [ -f "$ci_home/logs/$sha/test.log" ]
+check "the VM tests are told not to wait for the Mac inside the lock" has "$data/make-env.log" "integration-test wait=0 guests=unset"
 rm "$data/make.log" "$data/posts.log"
 ci tick
 check "a commit that has its results isn't tested again" [ ! -e "$data/make.log" ]
@@ -312,6 +314,33 @@ check "and does nothing" [ ! -e "$data/make.log" ]
 pkill -P "$holder" sleep
 wait "$holder" 2>/dev/null
 
+# What make integration-test says, and how it ends, when its check of the Mac finds it not ready.
+not_ready() {
+    cat <<'EOF'
+echo "integration-test: no tests were run: gave up after 0s waiting (HOBO_INTEGRATION_WAIT sets how long) for" >&2
+echo "  the screen to be unlocked: a suspended VM can't be resumed while it is locked" >&2
+echo "make: *** [integration-test] Error 1" >&2
+exit 2
+EOF
+}
+
+reset
+not_ready >"$data/make-integration-test"
+ci tick
+check "VM tests that didn't run, the Mac not being ready, are waited for" \
+    [ "$(status_of hobo/vm-tests)" = "pending: waiting for the Mac: the screen to be unlocked: a suspended VM can't be resumed while it is locked" ]
+check "and no issue is filed" [ ! -e "$data/issues-open" ]
+check "nor the time of a VM result kept" [ ! -e "$ci_home/last-vm-result" ]
+rm "$data/make-integration-test"
+ci tick
+check "a later tick runs them" [ "$(status_of hobo/vm-tests)" = "success: passed" ]
+
+reset
+printf 'echo "integration-test: can%st run the tests:" >&2\necho "  there is no kept VM macos27: make test-vms builds it" >&2\nexit 2\n' "'" >"$data/make-integration-test"
+ci tick
+check "nor are VM tests that can't run on this Mac a failure of main" \
+    [ "$(status_of hobo/vm-tests)" = "pending: waiting for the Mac: there is no kept VM macos27: make test-vms builds it" ]
+
 # --- GitHub out of reach ---
 
 reset
@@ -413,8 +442,42 @@ nomac="HOBO_MACOS_VM= HOBO_LINUX_VM=nightly-linux HOBO_WINDOWS_VM="
 check "but with no VM result since the night before last, it runs them without the macOS guest or its build" \
     [ "$(made)" = "$(printf 'make %s\n' test "test-vms $nomac" "integration-test HOBO_MACOS_VM= $nomac skip=macOSBuild" "integration-test HOBO_MACOS_VM= skip=macOSBuild")" ]
 check "and says so" has "$data/statuses/$sha" "VM tests 1/1; no macOS (#7 has its slot); no Windows build (no ISO)"
+check "and tells the check of the Mac that no macOS guest is tested" has "$data/make-env.log" "integration-test wait=0 guests=linux windows ios android"
 check "leaving the commit's own VM result to a run with macOS" [ -z "$(status_of hobo/vm-tests)" ]
 check "the time of the VM result is kept" [ "$(cat "$ci_home/last-vm-result")" -gt "$day" ]
+
+reset
+at 2
+printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=2\nNIGHTLY_PAUSE=0\n' >"$ci_home/config"
+# Not ready the first two times it is asked, then ready.
+cat >"$data/make-integration-test" <<EOF
+echo x >>"\$CI_TEST_DATA/vm-passes.log"
+[ "\$(grep -c . "\$CI_TEST_DATA/vm-passes.log")" -le 2 ] || exit 0
+$(not_ready)
+EOF
+ci tick
+check "a nightly asks again when the Mac isn't ready for the VM tests, and counts only passes that ran" \
+    [ "$(status_of hobo/nightly)" = "success: passed make test 1/1, fresh builds 1/1, fresh VM tests 1/1, VM tests 2/2; no Windows build (no ISO)" ]
+check "having asked five times for three passes" [ "$(grep -c . "$data/vm-passes.log")" = 5 ]
+rm -f "$data/vm-passes.log"
+
+reset
+at 2
+printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=2\nNIGHTLY_PAUSE=0\n' >"$ci_home/config"
+not_ready >"$data/make-integration-test"
+echo 300 >"$data/now-step"
+ci tick
+check "a Mac that isn't ready all night leaves the nightly without VM tests, and says so" \
+    has "$data/statuses/$sha" "hobo/nightly	success	passed make test 1/1, fresh builds 1/1; no Windows build (no ISO); Mac not ready for VM tests; stopped at 7:00"
+check "and that is no failure to file" [ ! -e "$data/issues-open" ]
+
+reset
+at 12
+printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=2\nNIGHTLY_PAUSE=0\n' >"$ci_home/config"
+not_ready >"$data/make-integration-test"
+ci nightly
+check "a nightly started by hand has no cut-off, and doesn't wait for the Mac" \
+    has "$data/statuses/$sha" "hobo/nightly	success	passed make test 1/1, fresh builds 1/1; no Windows build (no ISO); Mac not ready for VM tests"
 
 reset
 at 2

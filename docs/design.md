@@ -1457,7 +1457,9 @@ global VMs on 2026-11-01.
       by `make test-vms`) for everything else, so a run covers all three without waiting on a build
       for each, and a create bug can't hide a guest one (decided 2026-11-15). The clone goes into the
       test's own store (`VMStore.clone(from:)`), keeping its launchd job apart from real ones. A
-      missing kept VM fails its tests rather than skip them; building Windows from its ISO, which hobo
+      missing kept VM fails its tests rather than skip them, and `make integration-test` checks for
+      one before it starts, along with the screen and the macOS VM slots, which fail tests whatever
+      the change (decided 2026-12-18); building Windows from its ISO, which hobo
       can't download, stays opt-in (`HOBO_WINDOWS_ISO`).
       No hosted CI can run them, since they need a macOS 27 host and prepared VMs: decision 30 is
       what tests `main`.
@@ -1541,7 +1543,10 @@ global VMs on 2026-11-01.
       Rejected: preempting the runner's own run when a worktree wants the lock, since killed runs
       are where leftover VMs come from. While a `slot:macos-vm` issue is in progress no VM test
       runs; such an issue can stay open for days, so a nightly that finds no VM result since the
-      night before runs them without the macOS guest and its build, and says so.
+      night before runs them without the macOS guest and its build, and says so. A run tells
+      `make integration-test` not to wait for the Mac to be ready (`HOBO_INTEGRATION_WAIT=0`),
+      which would be waiting inside the lock; a pass that ran no test is asked for again later,
+      and is not a failure, since it says nothing about `main`.
 
 ## Milestones
 
