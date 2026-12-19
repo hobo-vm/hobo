@@ -7,7 +7,7 @@ BIN := $(STAGE)/bin/hobo
 PREFIX ?= /usr/local
 
 .DEFAULT_GOAL := help
-.PHONY: help build sign install install-release release release-test test integration-test test-vms readme readme-check windows-ui windows-ui-check android-ui android-ui-check site site-preview site-deploy site-test clean
+.PHONY: help build sign install install-release release release-test test integration-test integration-lock test-vms ci-install ci-uninstall readme readme-check windows-ui windows-ui-check android-ui android-ui-check site site-preview site-deploy site-test clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -63,6 +63,8 @@ test: readme-check windows-ui-check android-ui-check site-test ## README and hob
 	Tests/release/notarize-test.sh
 	Tests/release/sign-test.sh
 	Tests/release/install-release-test.sh
+	Tests/release/ci-test.sh
+	node --test scripts/ci-scrub.test.mjs
 	swift test
 	cd Agent && go test ./...
 
@@ -118,8 +120,19 @@ integration-test: sign ## Tests that drive the signed binary
 	@mkdir -p $(dir $(INTEGRATION_LOCK))
 	$(KEPT_VMS) HOBO_IOS_SIMULATOR=$(HOBO_IOS_SIMULATOR) HOBO_ANDROID_EMULATOR=$(HOBO_ANDROID_EMULATOR) HOBO_INTEGRATION=1 HOBO_BIN=$(abspath $(BIN)) lockf $(INTEGRATION_LOCK) scripts/integration-test.sh
 
+integration-lock: ## Print the path of the integration tests' lock (scripts/ci.sh looks whether it is free)
+	@echo $(INTEGRATION_LOCK)
+
 test-vms: sign ## Build the kept VMs the guest tests clone, any that are missing (Windows needs HOBO_WINDOWS_ISO)
 	$(KEPT_VMS) HOBO_BIN=$(abspath $(BIN)) scripts/test-vms.sh
+
+# main is tested on the Mac that does hobo's testing, after merges and every night, by a
+# LaunchAgent that runs scripts/ci.sh; make release reads its results.
+ci-install: ## Test main on this Mac after merges and every night (scripts/ci.sh)
+	scripts/ci.sh install
+
+ci-uninstall: ## Stop testing main on this Mac
+	scripts/ci.sh uninstall
 
 clean: ## Remove build products
 	swift package clean

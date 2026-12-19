@@ -16,7 +16,7 @@ and update it when a decision changes.
 | Command | What it does |
 | --- | --- |
 | `swift build` | Debug build |
-| `make test` | README and Windows backend checks, the docs site's checks (`make site-test`), `swift test`, and `go test` in `Agent/` |
+| `make test` | README and Windows backend checks, the docs site's checks (`make site-test`), the scripts' own tests, `swift test`, and `go test` in `Agent/` |
 | `make sign` | Release build staged in `.build/hobo` (`bin/hobo`, `share/hobo`), signed ad hoc (or with `HOBO_SIGN_IDENTITY`), the CLI with the virtualization entitlement |
 | `make install` | `make sign`, then copies it under `/usr/local` (`PREFIX`), uninstalling a hobo Homebrew installed |
 | `make install-release` | The way back: installs the newest release with Homebrew (`brew install hobo-vm/tap/hobo`, or `brew upgrade`), then removes the `make install` copy under `PREFIX`, and says which hobo is now on `PATH` |
@@ -53,6 +53,41 @@ make integration-test
   VMs a killed run of this checkout left running (`scripts/stop-test-vms.sh`): a test that is
   killed never reaches its own `hobo stop`.
 - Run it for a change that touches VMs, guests or the agent. Say in the PR which guests you ran.
+
+### Tests of main
+
+Nobody has to remember to test `main`: the Mac that does hobo's testing does it, after merges and
+every night (`scripts/ci.sh`). Set it up once on that Mac, which needs everything
+`make integration-test` does (the kept VMs, Xcode's iOS runtime, the Android SDK) and `gh` signed
+in with access to the repo:
+
+```sh
+make ci-install      # clones the repo to ~/.hobo/ci/checkout and loads a LaunchAgent
+make ci-uninstall    # stops it; the checkout and the logs stay
+```
+
+- **After merges.** Every five minutes it looks at `origin/main`, and tests the newest commit
+  that has no result yet: `make test`, then `make integration-test`.
+- **Every night**, from 01:00 and until 07:00 at the latest: `make test` five times, then each kept VM's
+  recipe built from scratch as `nightly-macos`, `nightly-linux` and `nightly-windows`, tested
+  once and deleted, then `make integration-test` three times. A test that fails in any pass fails the
+  night. Windows is built only when `~/.hobo/ci/config` names an installer
+  (`HOBO_WINDOWS_ISO=<path>`); the top of `scripts/ci.sh` lists what else that file may set.
+- **Results** are commit statuses on the commit that ran: `hobo/test`, `hobo/vm-tests` and
+  `hobo/nightly`. `scripts/ci.sh status` prints those of `origin/main`, and the open test
+  failures. `make release` reads them too, and refuses when a test failed on the commit it is
+  about to release (`HOBO_RELEASE_UNTESTED=1` releases anyway).
+- **A failure** files an issue titled `Test failure on main: <test>`, labelled `test-failure` and
+  `P1`, with the failed test's output, or adds a comment to the open issue with that title.
+  Close it with the fix, as any issue. The full log stays on the testing Mac, in
+  `~/.hobo/ci/logs/<commit>/`, for 30 days.
+- **It gives way.** It never waits in line for the integration lock: when a worktree's
+  `make integration-test` holds it, the VM tests are left for a later look, and the nightly takes
+  the lock anew for each pass, so your run waits for one pass at most. While a `slot:macos-vm`
+  issue is in progress, no VM test runs; a nightly that finds no VM result since the night before
+  then runs them without the macOS guest.
+- The runner's own log is `~/.hobo/ci/ci.log`. launchd doesn't wake a sleeping Mac, so on a
+  laptop schedule a wake before the nightly: `sudo pmset repeat wakeorpoweron MTWRFSU 00:55:00`.
 
 ### hobo ui's Windows backend
 
@@ -107,7 +142,8 @@ No file states the version: a build takes it from the checkout's tags (`git desc
 `0.2.0-3-g1a2b3c4` three commits later.
 
 `scripts/release.sh` first refuses while a closed issue has neither a changelog entry nor a skip
-line (see [Changelog](#changelog)). It then makes `ChangeLog.md`'s Unreleased section the
+line (see [Changelog](#changelog)), and while a test failed on `main`'s commit (see
+[Tests of main](#tests-of-main)). It then makes `ChangeLog.md`'s Unreleased section the
 version's, commits that on a detached HEAD (so `main` doesn't move, and a worktree made meanwhile
 isn't based on it), tags the commit locally and runs `make test`, `make integration-test` (so it
 needs the kept VMs) and `make release-test`, every build signed with the Developer ID. It then
@@ -199,6 +235,7 @@ Work is tracked in GitHub Issues.
 | `bug`, `enhancement`, `spike` | The kind of work; a spike finds out whether something can work |
 | `deferred`, `later` | Shelved, or planned after the current milestone |
 | `slot:macos-vm` | Needs to boot macOS VMs by hand. Only one such issue is in progress at a time, since a Mac runs two macOS guests at most |
+| `test-failure` | A test that failed on `main`, filed by `scripts/ci.sh` |
 
 Assign an issue to yourself when you start on it. Blocked-by links show what has to land first.
 

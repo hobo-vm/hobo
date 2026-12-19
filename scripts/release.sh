@@ -9,7 +9,10 @@
 # the release is published, and a worktree made from `main` during the tests isn't based on it.
 # Then it runs the unit tests, the integration tests, and a Homebrew install of the formula from
 # the local tarball (`make release-test`), all on builds signed with hobo's Developer ID, and has
-# Apple notarize the tarball's binaries (scripts/notarize.sh). The identity is HOBO_SIGN_IDENTITY,
+# Apple notarize the tarball's binaries (scripts/notarize.sh). Before those tests it reads what the
+# runner that tests main found on this commit (scripts/ci.sh status), and refuses when one of its
+# tests failed there, unless HOBO_RELEASE_UNTESTED is set; a commit the runner hasn't finished
+# with is released on the strength of the tests here. The identity is HOBO_SIGN_IDENTITY,
 # or else the one Developer ID Application identity in the keychain; the notary service is signed
 # in to with the App Store Connect API key that ASC_ENV describes (scripts/notarize.sh says where
 # it lives). Both are checked before the tests. If any of that fails, or you answer no at the
@@ -131,6 +134,14 @@ grep -F -e "\"${HOBO_SIGN_IDENTITY}\"" -e " ${HOBO_SIGN_IDENTITY} " <<< "$identi
     || die "HOBO_SIGN_IDENTITY '${HOBO_SIGN_IDENTITY}' isn't a valid Developer ID Application identity in the keychain"
 export HOBO_SIGN_IDENTITY
 scripts/notarize.sh check
+# What the runner that tests main found on this commit: a failure it already knows of would fail
+# here too, an hour from now. Its other answers (not tested yet, GitHub not reached) leave it to
+# the tests below.
+main_tests=0
+scripts/ci.sh status "$(git rev-parse HEAD)" >&2 || main_tests=$?
+if [ "$main_tests" -eq 1 ] && [ -z "${HOBO_RELEASE_UNTESTED:-}" ]; then
+    die "main's tests failed at this commit: fix what the lines above name, or set HOBO_RELEASE_UNTESTED=1 to release anyway"
+fi
 
 echo "Releasing ${VERSION}${PREV_TAG:+ (previous: ${PREV_TAG#v})}, signed by ${HOBO_SIGN_IDENTITY}…"
 
