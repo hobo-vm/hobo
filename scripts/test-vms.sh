@@ -7,7 +7,7 @@ set -euo pipefail
 hobo=${HOBO_BIN:-hobo}
 recipes=$(cd "$(dirname "$0")/../Tests/HoboVMTests/recipes" && pwd)
 work=$(mktemp -d)
-trap 'safe-rm -rf "$work"' EXIT
+trap 'rm -rf "$work"' EXIT
 
 exists() { [ -d "${HOBO_VMS:-$HOME/Hobo}/$1.hobovm" ]; }
 
