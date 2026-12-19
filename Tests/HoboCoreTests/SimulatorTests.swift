@@ -290,6 +290,18 @@ let runtimesJSON = Data("""
             try fake.simctl.launch("com.example.App", arguments: [], environment: [:], stdout: "/tmp/o", stderr: "/tmp/e", on: udid, in: set)
         }
         #expect(fake.calls.withLock { $0.count } == 1)
+        // The same end reported as a failed launch, which is also what an app that can't run gets:
+        // only output shows that it ran.
+        fake.answer.withLock { $0 = { _ in Simctl.Output(status: 3, stderr: "Underlying error:\n\tProcess failed to launch.") } }
+        for ran in [true, false] {
+            #expect {
+                try fake.simctl.launch(
+                    "com.example.App", arguments: [], environment: [:], stdout: "/tmp/o", stderr: "/tmp/e", on: udid, in: set, hasOutput: { ran }
+                )
+            } throws: {
+                ($0 as? SimulatorError == .endedAtLaunch("com.example.App")) == ran
+            }
+        }
     }
 
     @Test func terminateTellsAnAppThatWasntRunningFromAFailure() throws {

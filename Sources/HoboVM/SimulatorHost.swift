@@ -112,11 +112,11 @@ struct SimulatorApps: Sendable {
             do {
                 pid = try simctl.launch(
                     bundleID, arguments: arguments, environment: environment, stdout: output.stdoutInDevice, stderr: output.stderrInDevice,
-                    on: device.udid, in: deviceSet
-                ) {
+                    on: device.udid, in: deviceSet,
                     // The last launch's output, which this one's replaces.
-                    for file in [output.stdout, output.stderr] { try? FileManager.default.removeItem(at: file) }
-                }
+                    clearOutput: { for file in [output.stdout, output.stderr] { try? FileManager.default.removeItem(at: file) } },
+                    hasOutput: { [output.stdout, output.stderr].contains { (try? Data(contentsOf: $0))?.isEmpty == false } }
+                )
             } catch SimulatorError.endedAtLaunch where wait {
                 // A run like any other, over before there was a process to follow.
                 pid = nil

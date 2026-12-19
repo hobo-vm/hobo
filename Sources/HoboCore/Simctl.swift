@@ -148,11 +148,13 @@ public struct Simctl: Sendable {
     /// error, and one a second later works, with nothing `simctl` reports telling them apart
     /// beforehand (Xcode 27.2), so that one failure is retried for a while. An app that exits at
     /// once can fail the same way, having run, and the simulator appends to the output files, so
-    /// `clearOutput` empties them before every try. It can also fail as having exited since, which
-    /// is `SimulatorError.endedAtLaunch`: the app ran, and its output is in the files.
+    /// `clearOutput` empties them before every try. It can also fail as having exited since, or as
+    /// having failed to launch, which an app that can't run at all does too, so there `hasOutput`
+    /// (whether the app wrote anything) tells them apart. Either is `SimulatorError.endedAtLaunch`:
+    /// the app ran, and its output is in the files.
     public func launch(
         _ bundleID: String, arguments: [String], environment: [String: String], stdout: String, stderr: String,
-        on udid: String, in set: URL, clearOutput: () -> Void = {}
+        on udid: String, in set: URL, clearOutput: () -> Void = {}, hasOutput: () -> Bool = { false }
     ) throws -> Int32 {
         let child = Dictionary(uniqueKeysWithValues: environment.map { ("SIMCTL_CHILD_\($0.key)", $0.value) })
         let command = ["launch", "--terminate-running-process", "--stdout=\(stdout)", "--stderr=\(stderr)", udid, bundleID] + arguments
@@ -164,7 +166,11 @@ public struct Simctl: Sendable {
             clearOutput()
             output = try run(set, command, environment: child)
         }
-        if output.status != 0, output.stderr.contains("did launch, but has since exited or crashed") { throw SimulatorError.endedAtLaunch(bundleID) }
+        if output.status != 0,
+            output.stderr.contains("did launch, but has since exited or crashed") || (output.stderr.contains("Process failed to launch") && hasOutput())
+        {
+            throw SimulatorError.endedAtLaunch(bundleID)
+        }
         guard output.status == 0 else { throw SimulatorError.failed("launching \(bundleID)", output.status, output.stderr) }
         // `<bundle ID>: <pid>`.
         guard let pid = output.text.split(separator: ":").last.flatMap({ Int32($0.trimmingCharacters(in: .whitespaces)) }) else {
