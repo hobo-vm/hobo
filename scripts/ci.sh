@@ -1,0 +1,628 @@
+#!/bin/bash
+# Tests `main` on the Mac that does hobo's testing, with nobody asking: after merges and every
+# night. Each result is a commit status on the commit it ran on (hobo/test, hobo/vm-tests,
+# hobo/nightly), which is where `make release` looks it up, and a failure files an issue, or adds
+# to the open one for that test. docs/design.md decision 30 says why it works this way.
+#
+#   ci.sh install        Clone the repo to ~/.hobo/ci/checkout and load a LaunchAgent that runs
+#                        `tick` every five minutes (make ci-install)
+#   ci.sh uninstall      Unload the LaunchAgent; the checkout and the logs stay (make ci-uninstall)
+#   ci.sh tick           What the LaunchAgent runs: `nightly` once a night, between NIGHTLY_START
+#                        and NIGHTLY_END, and `after-merge` otherwise
+#   ci.sh after-merge    `make test` and `make integration-test` on the newest main, each unless
+#                        that commit already has its result
+#   ci.sh nightly        `make test` several times, the kept VMs' recipes built from scratch and
+#                        tested, then `make integration-test` several times
+#   ci.sh status [SHA]   Print the results of a commit (default: origin/main here), and the open
+#                        test failures. Exits 0 when its tests passed, 1 when one failed, 2 when
+#                        one hasn't run yet or is running, 3 when GitHub couldn't be asked
+#
+# Runs happen in a checkout of the runner's own, which each run moves to origin/main first, and
+# the run then goes on in that commit's copy of this script. A second run while one is going does
+# nothing.
+#
+# Giving way. A run never waits in line for the integration tests' lock: when the lock is taken it
+# leaves the VM tests for a later tick, and the nightly asks again every NIGHTLY_PAUSE seconds
+# until NIGHTLY_END. The nightly takes the lock anew for each pass, so a worktree's own
+# `make integration-test` waits for one pass at most. While an issue labelled slot:macos-vm is
+# in progress (assigned), no VM test runs; a nightly that finds no VM result in the last
+# SLOT_WAIT_HOURS then runs them without the macOS guest. And when make integration-test finds the
+# Mac not ready for its tests (the screen locked, no macOS VM slot, a kept VM in use), the run
+# doesn't wait inside the lock: it asks again later, as for a taken lock, and files nothing.
+#
+# ~/.hobo/ci/config, a shell file, may set:
+#   HOBO_WINDOWS_ISO    a Windows on Arm installer: without it the nightly builds no Windows VM
+#   NIGHTLY_TEST_RUNS   passes of make test in a nightly (5)
+#   NIGHTLY_VM_RUNS     passes of make integration-test in a nightly (3)
+#   NIGHTLY_START, NIGHTLY_END   the hours a nightly may start in and must stop by (1, 7)
+#   NIGHTLY_PAUSE       seconds between passes, and between looks at a taken lock (60)
+#   SLOT_WAIT_HOURS     see above (20: the nightly before last night's had the last result)
+#   LOG_DAYS            days a commit's logs are kept (30)
+set -u
+
+REPO="hobo-vm/hobo"
+CI_HOME=${HOBO_CI_HOME:-${HOBO_HOME:-$HOME/.hobo}/ci}
+CHECKOUT="$CI_HOME/checkout"
+LABEL="com.hobo.ci"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+ISSUE_PREFIX="Test failure on main: "
+# The VMs a nightly builds from the kept VMs' recipes and deletes again. delete_fresh deletes
+# these names and no others.
+FRESH_MACOS="nightly-macos"
+FRESH_LINUX="nightly-linux"
+FRESH_WINDOWS="nightly-windows"
+# lockf's status when the lock is taken (EX_TEMPFAIL).
+BUSY=75
+# vm_pass's status when make integration-test ran no test, the Mac not being ready for them.
+NOT_RUN=76
+TAB=$'\t'
+
+say() { echo "$(date '+%Y-%m-%d %H:%M:%S') ci: $*"; }
+die() { echo "ci: $*" >&2; exit 1; }
+
+load_config() {
+    HOBO_WINDOWS_ISO=${HOBO_WINDOWS_ISO:-}
+    NIGHTLY_TEST_RUNS=5
+    NIGHTLY_VM_RUNS=3
+    NIGHTLY_START=1
+    NIGHTLY_END=7
+    NIGHTLY_PAUSE=60
+    SLOT_WAIT_HOURS=20
+    LOG_DAYS=30
+    # shellcheck disable=SC1091
+    [ ! -f "$CI_HOME/config" ] || . "$CI_HOME/config"
+}
+
+# --- results: commit statuses -------------------------------------------------------------------
+
+final() { case "$1" in success | failure | error) return 0 ;; *) return 1 ;; esac; }
+
+# statuses SHA: a line per context with a status, newest of each: context, state, description and
+# link, tab-separated. Fails when GitHub can't be asked.
+statuses() {
+    gh api "repos/${REPO}/commits/$1/status" \
+        --jq '.statuses[] | [.context, .state, (.description // ""), (.target_url // "")] | @tsv'
+}
+
+# field N: the Nth tab-separated field of standard input's first line. (`read` would drop an
+# empty field between two tabs.)
+field() { awk -F '\t' -v n="$1" 'NR == 1 { print $n }'; }
+
+# status_line CONTEXT: its line of $SHA's statuses, as read at the start of the run and kept up
+# by set_status; nothing when it has none.
+status_line() { awk -F '\t' -v c="$1" '$1 == c' "$STATUSES"; }
+state_of() { status_line "$1" | field 2; }
+
+# set_status CONTEXT STATE DESCRIPTION [LINK]: posts it on $SHA, unless that is what the context
+# says already (a tick that is still waiting says so once). A final result is also kept in the
+# commit's log folder, so that one GitHub didn't take is posted by the next run, not run again.
+set_status() {
+    local context=$1 state=$2 description=${3:0:140} link=${4:-}
+    local line="${context}${TAB}${state}${TAB}${description}${TAB}${link}"
+    if final "$state"; then
+        mkdir -p "$LOGS"
+        echo "$line" > "$LOGS/result-${context#hobo/}"
+    fi
+    [ "$(status_line "$context")" != "$line" ] || return 0
+    say "${context} on ${SHA:0:8}: ${state}, ${description}"
+    local arguments=(-f "state=$state" -f "context=$context" -f "description=$description")
+    [ -z "$link" ] || arguments+=(-f "target_url=$link")
+    if gh api -X POST "repos/${REPO}/statuses/${SHA}" "${arguments[@]}" > /dev/null; then
+        awk -F '\t' -v c="$context" '$1 != c' "$STATUSES" > "$STATUSES.new"
+        echo "$line" >> "$STATUSES.new"
+        mv "$STATUSES.new" "$STATUSES"
+    else
+        say "couldn't post ${context} on ${SHA:0:8}; the next run posts it"
+    fi
+}
+
+# Posts the results an earlier run reached on this commit and GitHub doesn't have.
+post_kept_results() {
+    local kept context
+    for kept in "$LOGS"/result-*; do
+        [ -f "$kept" ] || continue
+        context=$(field 1 < "$kept")
+        final "$(state_of "$context")" ||
+            set_status "$context" "$(field 2 < "$kept")" "$(field 3 < "$kept")" "$(field 4 < "$kept")"
+    done
+}
+
+# --- giving way ---------------------------------------------------------------------------------
+
+# The number of the issue that holds the macOS VM slot: an open one labelled slot:macos-vm with
+# an assignee. Nothing when the slot is free; fails when GitHub can't be asked.
+slot_holder() {
+    gh issue list --repo "$REPO" --label slot:macos-vm --state open --json number,assignees \
+        --jq '[.[] | select(.assignees | length > 0)][0].number // empty'
+}
+
+# Whether no run of the integration tests holds their lock right now. make integration-test takes
+# the lock itself, so this only looks: a worktree that takes it in the moment between this and
+# the run puts the run behind that one worktree.
+lock_free() { lockf -k -s -t 0 "$INTEGRATION_LOCK" true; }
+
+past_cutoff() { [ -n "${CI_CUTOFF:-}" ] && [ "$(date +%s)" -ge "$CI_CUTOFF" ]; }
+
+# Waits for the integration lock to be free, looking every NIGHTLY_PAUSE seconds. Fails at the
+# nightly's cut-off.
+wait_for_lock() {
+    until lock_free; do
+        ! past_cutoff || return 1
+        sleep "$NIGHTLY_PAUSE"
+    done
+}
+
+# --- running a step -----------------------------------------------------------------------------
+
+# step LOG COMMAND...: runs it in the checkout with its output in $LOGS/LOG.
+step() {
+    local log="$LOGS/$1"
+    shift
+    mkdir -p "$LOGS"
+    say "running: $* (${log})"
+    (cd "$CHECKOUT" && "$@") > "$log" 2>&1
+}
+
+# One pass of the integration tests, on the kept VMs unless the arguments name others. Without
+# the macOS guest ($MACOS empty) the kept macOS VM and the macOS build test are left out. With
+# $WINDOWS_BUILD set, the Windows build test runs too, from the ISO. Its status is the tests', or
+# $NOT_RUN when the Mac wasn't ready for them (scripts/integration-test.sh's check, which is told
+# not to wait: it would wait inside the lock); $NOT_READY then says what for.
+vm_pass() { # vm_pass LOG [MAKE ARGUMENT...]
+    local log=$1 command=(env HOBO_INTEGRATION_WAIT=0) status=0
+    shift
+    [ -z "${WINDOWS_BUILD:-}" ] || command+=(HOBO_WINDOWS_ISO="$HOBO_WINDOWS_ISO")
+    [ -n "$MACOS" ] || command+=(HOBO_TEST_SKIP=macOSBuild "HOBO_TEST_GUESTS=linux windows ios android")
+    command+=(make integration-test)
+    [ -n "$MACOS" ] || command+=(HOBO_MACOS_VM=)
+    step "$log" "${command[@]}" "$@" || status=$?
+    # The two ways integration-test.sh says it ran no test, each followed by what it lacked.
+    NOT_READY=$(grep -A 1 -E "^integration-test: (no tests were run|can't run the tests)" "$LOGS/$log" |
+        sed -n -E '2s/^ +//p')
+    # It goes in a public status, and can name a path (`<hobo> list failed`).
+    NOT_READY=${NOT_READY//"$HOME"/\~}
+    if [ "$status" -ne 0 ] && [ -n "$NOT_READY" ]; then
+        say "the Mac isn't ready for the VM tests: ${NOT_READY}"
+        return "$NOT_RUN"
+    fi
+    date +%s > "$CI_HOME/last-vm-result"
+    return "$status"
+}
+
+# vm_pass for the nightly: when the Mac isn't ready, asks again every NIGHTLY_PAUSE seconds until
+# the cut-off, as for a taken lock. A nightly started by hand has no cut-off, and doesn't wait.
+# Giving up sets $GAVE_UP, for the nightly's result to say.
+vm_pass_at_night() {
+    local status
+    while :; do
+        status=0
+        vm_pass "$@" || status=$?
+        [ "$status" -eq "$NOT_RUN" ] || return "$status"
+        if [ -z "${CI_CUTOFF:-}" ] || past_cutoff || ! { sleep "$NIGHTLY_PAUSE"; wait_for_lock; }; then
+            GAVE_UP=1
+            return "$NOT_RUN"
+        fi
+    done
+}
+
+# --- failures: issues ---------------------------------------------------------------------------
+
+# failed_in LOG STEP: what failed in a step's log, a name per line: each failed test (Swift
+# Testing's, go test's, and the checks of the scripts' own tests), or, when the log names none,
+# the step itself with the make target that stopped it.
+failed_in() {
+    local log=$1 name=$2 found target
+    found=$(
+        {
+            # A test with arguments fails as `Test name(x:) with 6 test cases failed after`.
+            sed -n -E 's/^.*Test (.+) failed after .*$/\1/p' "$log" | grep -v -E '^(run with|case passing) ' |
+                sed -E 's/ with [0-9]+ test cases?$//'
+            sed -n -E 's/^[[:space:]]*--- FAIL: ([^ /]+).*$/\1/p' "$log"
+            sed -n -E 's/^FAIL  (.+)$/\1/p' "$log"
+        } | sort -u
+    )
+    if [ -n "$found" ]; then
+        echo "$found"
+        return
+    fi
+    # GNU make 3.81 says `[target]`, later ones `[Makefile:12: target]`.
+    target=$(sed -n -E 's/^make(\[[0-9]+\])?: \*\*\* \[(.*: )?([^]:]+)\] Error.*$/\3/p' "$log" | head -1)
+    if [ -n "$target" ] && [ "make $target" != "$name" ]; then
+        echo "$name ($target)"
+    else
+        echo "$name"
+    fi
+}
+
+# excerpt LOG NAME: the lines of a log about a failure, 200 at most: those that name the test and
+# what follows each, or the log's end for a step.
+excerpt() {
+    local lines
+    lines=$(grep -F -A 5 -- "$2" "$1" | head -200)
+    [ -n "$lines" ] || lines=$(tail -60 "$1")
+    echo "$lines"
+}
+
+# Standard input without what must not go on a public page: scripts/ci-scrub.mjs, which shares
+# the docs site's list. Nothing comes out when it can't run.
+scrub() { node "$CHECKOUT/scripts/ci-scrub.mjs" "$HOME" "$(hostname -s)"; }
+
+# issue_number STATE TITLE: the newest issue in that state with exactly that title, if any.
+issue_number() {
+    gh issue list --repo "$REPO" --state "$1" --search "\"$2\" in:title" --json number,title \
+        --jq '.[] | [.number, .title] | @tsv' | awk -F '\t' -v t="$2" '$2 == t { print $1; exit }'
+}
+
+# report_failure NAME LOG WHAT: files an issue for a failed test or step, or comments on the open
+# one with that title, and prints the issue's URL. WHAT says which run and how often it failed.
+report_failure() {
+    local name=$1 log=$2 what=$3 title="${ISSUE_PREFIX}$1" body number earlier text
+    body=$(mktemp)
+    text=$(excerpt "$log" "$name" | scrub)
+    {
+        echo "\`${name}\` failed on \`main\` at ${SHA:0:8}, ${what}."
+        echo
+        if [ -n "$text" ]; then
+            printf '```\n%s\n```\n\n' "$text"
+        fi
+        echo "The full log is on the Mac that ran it: \`${log/#$HOME/~}\`."
+    } > "$body"
+    number=$(issue_number open "$title")
+    if [ -n "$number" ]; then
+        gh issue comment "$number" --repo "$REPO" --body-file "$body" > /dev/null &&
+            echo "https://github.com/${REPO}/issues/${number}"
+    else
+        earlier=$(issue_number closed "$title")
+        [ -z "$earlier" ] || printf '\nIt failed before: #%s.\n' "$earlier" >> "$body"
+        gh label create test-failure --repo "$REPO" --color d93f0b \
+            --description "A test that failed on main, filed by scripts/ci.sh" > /dev/null 2>&1
+        gh issue create --repo "$REPO" --title "$title" --body-file "$body" \
+            --label test-failure --label P1 --label bug | tail -1
+    fi
+    rm -f "$body"
+}
+
+# --- after a merge ------------------------------------------------------------------------------
+
+# single CONTEXT NAME LOG STATUS [REPORTED]: the result of a step that ran once: the status, and
+# an issue for each thing that failed in it, unless the caller reports those itself (the nightly).
+single() {
+    local context=$1 name=$2 log=$3 status=$4 reported=${5:-} failed count link="" url test
+    if [ "$status" -eq 0 ]; then
+        set_status "$context" success "passed"
+        return
+    fi
+    failed=$(failed_in "$LOGS/$log" "$name")
+    count=$(grep -c . <<< "$failed")
+    if [ -z "$reported" ]; then
+        while IFS= read -r test; do
+            url=$(report_failure "$test" "$LOGS/$log" "in ${name} after a merge")
+            [ -n "$link" ] || link=$url
+        done <<< "$failed"
+    fi
+    if [ "$count" -eq 1 ]; then
+        set_status "$context" failure "failed: ${failed}" "$link"
+    else
+        set_status "$context" failure "failed: ${count} tests, $(head -1 <<< "$failed") first" "$link"
+    fi
+}
+
+after_merge() {
+    local status holder
+    if ! final "$(state_of hobo/test)"; then
+        set_status hobo/test pending "running"
+        status=0
+        step test.log make test || status=$?
+        single hobo/test "make test" test.log "$status"
+    fi
+    final "$(state_of hobo/vm-tests)" && return 0
+    holder=$(slot_holder) || { say "couldn't ask GitHub who holds the macOS VM slot; no VM tests this time"; return 0; }
+    if [ -n "$holder" ]; then
+        set_status hobo/vm-tests pending "waiting for #${holder}, which holds the macOS VM slot"
+        return 0
+    fi
+    if ! lock_free; then
+        set_status hobo/vm-tests pending "waiting for the integration tests' lock"
+        return 0
+    fi
+    set_status hobo/vm-tests pending "running"
+    MACOS=1
+    status=0
+    vm_pass vm-tests.log || status=$?
+    if [ "$status" -eq "$NOT_RUN" ]; then
+        set_status hobo/vm-tests pending "waiting for the Mac: ${NOT_READY}"
+        return 0
+    fi
+    single hobo/vm-tests "make integration-test" vm-tests.log "$status"
+}
+
+# --- the nightly --------------------------------------------------------------------------------
+
+# Deletes the VMs a nightly builds, whether this one built them or a killed one left them.
+delete_fresh() {
+    local hobo="$CHECKOUT/.build/hobo/bin/hobo" name
+    [ -x "$hobo" ] || return 0
+    for name in "$FRESH_MACOS" "$FRESH_LINUX" "$FRESH_WINDOWS"; do
+        "$hobo" delete "$name" --force > /dev/null 2>&1 && say "deleted ${name}"
+    done
+    return 0
+}
+
+# pass KIND LOG NAME STATUS: notes a pass of the nightly in $PASSES, and each thing that failed in
+# it in $FAILURES.
+pass() {
+    local kind=$1 log=$2 name=$3 status=$4
+    echo "${kind}${TAB}${status}" >> "$PASSES"
+    [ "$status" -eq 0 ] && return 0
+    failed_in "$LOGS/$log" "$name" | while IFS= read -r test; do
+        echo "${kind}${TAB}${test}${TAB}${LOGS}/${log}" >> "$FAILURES"
+    done
+}
+
+# counts KIND: how many passes of a kind ran, and how many passed, as "3 2".
+counts() { awk -F '\t' -v k="$1" '$1 == k { ran++; if ($2 == 0) passed++ } END { print ran + 0, passed + 0 }' "$PASSES"; }
+
+# The kept VMs' recipes built from scratch under the nightly's own names, inside the integration
+# lock, and one pass of the tests on them, with the Windows build test when there is an ISO. The
+# VMs are deleted whatever happens. Fails when the lock stayed taken until the cut-off.
+fresh_vms() {
+    local windows="" status names build=(env)
+    if [ -n "$HOBO_WINDOWS_ISO" ]; then
+        windows=$FRESH_WINDOWS
+        build+=(HOBO_WINDOWS_ISO="$HOBO_WINDOWS_ISO")
+    fi
+    names=(HOBO_MACOS_VM="${MACOS:+$FRESH_MACOS}" HOBO_LINUX_VM="$FRESH_LINUX" HOBO_WINDOWS_VM="$windows")
+    delete_fresh
+    while :; do
+        status=0
+        step nightly-build.log "${build[@]}" \
+            lockf -k -s -t 0 "$INTEGRATION_LOCK" make test-vms "${names[@]}" || status=$?
+        [ "$status" -eq "$BUSY" ] || break
+        if past_cutoff; then return 1; fi
+        sleep "$NIGHTLY_PAUSE"
+    done
+    pass build nightly-build.log "make test-vms" "$status"
+    if [ "$status" -eq 0 ] && ! past_cutoff && wait_for_lock; then
+        status=0
+        WINDOWS_BUILD=$HOBO_WINDOWS_ISO
+        vm_pass_at_night nightly-fresh.log "${names[@]}" || status=$?
+        WINDOWS_BUILD=""
+        [ "$status" -eq "$NOT_RUN" ] || pass fresh nightly-fresh.log "make integration-test" "$status"
+    fi
+    delete_fresh
+}
+
+nightly() {
+    local i status holder waiting="" notes="" ran passed
+    date +%Y-%m-%d > "$CI_HOME/nightly-last"
+    PASSES=$(mktemp)
+    FAILURES=$(mktemp)
+    set_status hobo/nightly pending "running"
+
+    for ((i = 1; i <= NIGHTLY_TEST_RUNS; i++)); do
+        if past_cutoff; then break; fi
+        status=0
+        step "nightly-test-$i.log" make test || status=$?
+        pass test "nightly-test-$i.log" "make test" "$status"
+        # The commit's own result too, when no run after a merge got to it.
+        if [ "$i" -eq 1 ] && ! final "$(state_of hobo/test)"; then
+            single hobo/test "make test" "nightly-test-$i.log" "$status" reported
+        fi
+    done
+
+    MACOS=1
+    GAVE_UP=""
+    if ! holder=$(slot_holder); then
+        waiting="couldn't ask GitHub about the macOS VM slot"
+    elif [ -n "$holder" ]; then
+        if [ "$(($(date +%s) - $(cat "$CI_HOME/last-vm-result" 2> /dev/null || echo 0)))" -gt "$((SLOT_WAIT_HOURS * 3600))" ]; then
+            MACOS=""
+            notes="; no macOS (#${holder} has its slot)"
+        else
+            waiting="#${holder} has the macOS VM slot"
+        fi
+    fi
+    if [ -z "$waiting" ]; then
+        [ -n "$HOBO_WINDOWS_ISO" ] || notes+="; no Windows build (no ISO)"
+        past_cutoff || fresh_vms || true
+        for ((i = 1; i <= NIGHTLY_VM_RUNS; i++)); do
+            if past_cutoff || ! wait_for_lock; then break; fi
+            status=0
+            vm_pass_at_night "nightly-vm-$i.log" || status=$?
+            [ "$status" -ne "$NOT_RUN" ] || break
+            pass vm "nightly-vm-$i.log" "make integration-test" "$status"
+            if [ "$i" -eq 1 ] && [ -n "$MACOS" ] && ! final "$(state_of hobo/vm-tests)"; then
+                single hobo/vm-tests "make integration-test" "nightly-vm-$i.log" "$status" reported
+            fi
+            [ "$i" -eq "$NIGHTLY_VM_RUNS" ] || sleep "$NIGHTLY_PAUSE"
+        done
+    else
+        notes+="; no VM tests (${waiting})"
+    fi
+    [ -z "$GAVE_UP" ] || notes+="; Mac not ready for VM tests"
+    ! past_cutoff || notes+="; stopped at ${NIGHTLY_END}:00"
+
+    # An issue per test that failed, saying in how many of its kind's passes.
+    local link="" url kind test log times failures=0 summary
+    while IFS="$TAB" read -r kind test; do
+        [ -n "$test" ] || continue
+        failures=$((failures + 1))
+        log=$(awk -F '\t' -v k="$kind" -v t="$test" '$1 == k && $2 == t { print $3; exit }' "$FAILURES")
+        times=$(awk -F '\t' -v k="$kind" -v t="$test" '$1 == k && $2 == t' "$FAILURES" | grep -c .)
+        read -r ran passed <<< "$(counts "$kind")"
+        url=$(report_failure "$test" "$log" "in ${times} of ${ran} $(kind_name "$kind") in the nightly run of $(cat "$CI_HOME/nightly-last")")
+        [ -n "$link" ] || link=$url
+    done <<< "$(cut -f 1,2 "$FAILURES" | sort -u)"
+
+    summary=""
+    for kind in test build fresh vm; do
+        read -r ran passed <<< "$(counts "$kind")"
+        [ "$ran" -gt 0 ] || continue
+        summary+="${summary:+, }$(kind_name "$kind" short) ${passed}/${ran}"
+    done
+    # Short, to fit a status's 140 characters with every note: passed of run, for each kind.
+    if [ "$failures" -gt 0 ]; then
+        set_status hobo/nightly failure "failed; passed ${summary:-nothing}${notes}" "$link"
+    else
+        set_status hobo/nightly success "passed ${summary:-nothing}${notes}"
+    fi
+    rm -f "$PASSES" "$FAILURES"
+}
+
+# kind_name KIND [short]: what a kind of pass is called in an issue, or in a status.
+kind_name() {
+    case "$1${2:+ short}" in
+        test) echo "passes of make test" ;;
+        build) echo "builds of the kept VMs from scratch" ;;
+        fresh) echo "passes of the VM tests on fresh VMs" ;;
+        vm) echo "passes of the VM tests" ;;
+        "test short") echo "make test" ;;
+        "build short") echo "fresh builds" ;;
+        "fresh short") echo "fresh VM tests" ;;
+        "vm short") echo "VM tests" ;;
+    esac
+}
+
+# --- a run --------------------------------------------------------------------------------------
+
+# run tick|after-merge|nightly: everything a run needs before it tests (one run at a time, the
+# checkout at origin/main, that commit's copy of this script, the commit's statuses), then the run.
+run() {
+    mkdir -p "$CI_HOME"
+    [ -d "$CHECKOUT/.git" ] || die "no checkout in ${CHECKOUT}: run make ci-install"
+    if [ -z "${CI_RUNNING:-}" ]; then
+        local status=0
+        CI_RUNNING=1 lockf -s -t 0 "$CI_HOME/run.lock" "$0" "$@" || status=$?
+        # Another run has the lock: nothing to do, and nothing wrong.
+        [ "$status" -ne "$BUSY" ] || status=0
+        exit "$status"
+    fi
+    if [ -z "${CI_UPDATED:-}" ]; then
+        git -C "$CHECKOUT" fetch -q --tags origin main || die "couldn't fetch origin"
+        git -C "$CHECKOUT" checkout -q -f --detach origin/main || die "couldn't check out origin/main"
+        export CI_UPDATED=1
+        # A main from before this script goes on with the copy that was started.
+        [ ! -x "$CHECKOUT/scripts/ci.sh" ] || exec "$CHECKOUT/scripts/ci.sh" "$@"
+    fi
+    load_config
+    SHA=$(git -C "$CHECKOUT" rev-parse HEAD)
+    LOGS="$CI_HOME/logs/$SHA"
+    mkdir -p "$LOGS"
+    STATUSES="$LOGS/statuses"
+    statuses "$SHA" > "$STATUSES" || die "couldn't read ${SHA:0:8}'s statuses from GitHub"
+    INTEGRATION_LOCK=$(cd "$CHECKOUT" && make -s integration-lock) && [ -n "$INTEGRATION_LOCK" ] ||
+        die "make integration-lock didn't name the integration tests' lock"
+    mkdir -p "$(dirname "$INTEGRATION_LOCK")"
+    # Awake until the run ends, as far as a Mac on battery allows, and the display too: the VM
+    # tests need the screen unlocked, and it locks for want of use.
+    caffeinate -d -i -s -w $$ &
+    post_kept_results
+    # Not this commit's: a main unchanged for LOG_DAYS would lose its results and be tested again.
+    find "$CI_HOME/logs" -mindepth 1 -maxdepth 1 -type d -mtime "+$LOG_DAYS" ! -name "$SHA" -exec rm -rf {} +
+    case "$1" in
+        tick) tick ;;
+        after-merge) after_merge ;;
+        nightly) nightly ;;
+    esac
+}
+
+tick() {
+    local hour minute second now
+    read -r hour minute second now <<< "$(date '+%H %M %S %s')"
+    hour=$((10#$hour))
+    if [ "$hour" -ge "$NIGHTLY_START" ] && [ "$hour" -lt "$NIGHTLY_END" ] &&
+        [ "$(cat "$CI_HOME/nightly-last" 2> /dev/null)" != "$(date +%Y-%m-%d)" ]; then
+        CI_CUTOFF=$((now + (NIGHTLY_END - hour) * 3600 - 10#$minute * 60 - 10#$second))
+        nightly
+    else
+        after_merge
+    fi
+}
+
+# --- status -------------------------------------------------------------------------------------
+
+status() {
+    local sha=${1:-} lines context line state result=0 open
+    [ -n "$sha" ] || sha=$(git rev-parse origin/main) || die "no origin/main here: name a commit"
+    lines=$(statuses "$sha") || { echo "ci: couldn't read ${sha:0:8}'s test results from GitHub" >&2; exit 3; }
+    echo "main's tests at ${sha:0:8}:"
+    for context in hobo/test hobo/vm-tests hobo/nightly; do
+        line=$(awk -F '\t' -v c="$context" '$1 == c' <<< "$lines")
+        state=$(field 2 <<< "$line")
+        case "$state" in
+            success) ;;
+            failure | error) result=1 ;;
+            *) [ "$context" = hobo/nightly ] || [ "$result" -eq 1 ] || result=2 ;;
+        esac
+        if [ -z "$state" ]; then
+            echo "  ${context}: not run on this commit"
+        else
+            echo "  ${context}: ${state}, $(field 3 <<< "$line") $(field 4 <<< "$line")"
+        fi
+    done
+    open=$(gh issue list --repo "$REPO" --label test-failure --state open --json number,title \
+        --jq '.[] | "  #\(.number) \(.title)"' 2> /dev/null)
+    [ -z "$open" ] || printf 'Open test failures:\n%s\n' "$open"
+    exit "$result"
+}
+
+# --- the LaunchAgent ----------------------------------------------------------------------------
+
+install() {
+    local origin uid
+    command -v gh > /dev/null || die "gh not found"
+    origin=$(git remote get-url origin) || die "no origin here to clone"
+    mkdir -p "$CI_HOME" "$(dirname "$PLIST")"
+    [ -d "$CHECKOUT/.git" ] || git clone -q "$origin" "$CHECKOUT" || die "couldn't clone ${origin}"
+    # The PATH of the shell that installs it: launchd's own has no Homebrew, so no gh, go or node.
+    cat > "$PLIST" << EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>${LABEL}</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>${CHECKOUT}/scripts/ci.sh</string>
+        <string>tick</string>
+    </array>
+    <key>StartInterval</key>
+    <integer>300</integer>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>${PATH}</string>
+        <key>HOBO_CI_HOME</key>
+        <string>${CI_HOME}</string>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>${CI_HOME}/ci.log</string>
+    <key>StandardErrorPath</key>
+    <string>${CI_HOME}/ci.log</string>
+</dict>
+</plist>
+EOF
+    uid=$(id -u)
+    launchctl bootout "gui/${uid}/${LABEL}" 2> /dev/null
+    launchctl bootstrap "gui/${uid}" "$PLIST" || die "launchctl couldn't load ${PLIST}"
+    echo "ci: installed. It tests main every five minutes when there is something new, and every night."
+    echo "ci: its log is ${CI_HOME}/ci.log, and its settings go in ${CI_HOME}/config (scripts/ci.sh says which)."
+    [ -x "$CHECKOUT/scripts/ci.sh" ] || echo "ci: origin's main has no scripts/ci.sh yet: it starts once that is merged."
+}
+
+uninstall() {
+    launchctl bootout "gui/$(id -u)/${LABEL}" 2> /dev/null
+    rm -f "$PLIST"
+    echo "ci: uninstalled. ${CI_HOME} stays, with its checkout and logs."
+}
+
+case "${1:-}" in
+    install) install ;;
+    uninstall) uninstall ;;
+    status) status "${2:-}" ;;
+    tick | after-merge | nightly) run "$1" ;;
+    *) die "usage: ci.sh install | uninstall | tick | after-merge | nightly | status [SHA]" ;;
+esac

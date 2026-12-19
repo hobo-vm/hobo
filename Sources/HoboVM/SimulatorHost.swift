@@ -108,15 +108,22 @@ struct SimulatorApps: Sendable {
         case .launch(let bundleID, let arguments, let environment, let wait):
             try GuestApp.validate(bundleID: bundleID, for: .iOS)
             let output = GuestApp.Output(bundleID: bundleID, device: device, deviceSet: deviceSet)
-            // The last launch's output, which this one's replaces.
-            for file in [output.stdout, output.stderr] { try? FileManager.default.removeItem(at: file) }
-            let pid = try simctl.launch(
-                bundleID, arguments: arguments, environment: environment, stdout: output.stdoutInDevice, stderr: output.stderrInDevice,
-                on: device.udid, in: deviceSet
-            )
+            let pid: Int32?
+            do {
+                pid = try simctl.launch(
+                    bundleID, arguments: arguments, environment: environment, stdout: output.stdoutInDevice, stderr: output.stderrInDevice,
+                    on: device.udid, in: deviceSet,
+                    // The last launch's output, which this one's replaces.
+                    clearOutput: { for file in [output.stdout, output.stderr] { try? FileManager.default.removeItem(at: file) } },
+                    hasOutput: { [output.stdout, output.stderr].contains { (try? Data(contentsOf: $0))?.isEmpty == false } }
+                )
+            } catch SimulatorError.endedAtLaunch where wait {
+                // A run like any other, over before there was a process to follow.
+                pid = nil
+            }
             if wait {
                 await follow(output, pid: pid, onOutput: onOutput)
-            } else {
+            } else if let pid {
                 let launch = AppLaunch(bundleID: bundleID, pid: pid, stdout: output.stdout.path, stderr: output.stderr.path)
                 onOutput(.stdout, try JSONEncoder().encode(launch))
             }
@@ -126,8 +133,8 @@ struct SimulatorApps: Sendable {
 
     /// `launch --wait`: passes on what the app writes to its output files until its process is
     /// gone, then what is left in them. A simulator's processes are this Mac's, so the app's is
-    /// watched directly. Cancelled (the client hung up), it ends the app.
-    private func follow(_ output: GuestApp.Output, pid: Int32, onOutput: @Sendable (GuestStream, Data) -> Void) async {
+    /// watched directly; nil is one already gone. Cancelled (the client hung up), it ends the app.
+    private func follow(_ output: GuestApp.Output, pid: Int32?, onOutput: @Sendable (GuestStream, Data) -> Void) async {
         var offsets: [GuestStream: UInt64] = [:]
         func drain() {
             for (stream, file) in [(GuestStream.stdout, output.stdout), (.stderr, output.stderr)] {
@@ -139,7 +146,7 @@ struct SimulatorApps: Sendable {
                 onOutput(stream, data)
             }
         }
-        while kill(pid, 0) == 0 {
+        while let pid, kill(pid, 0) == 0 {
             if Task.isCancelled {
                 kill(pid, SIGTERM)
                 return

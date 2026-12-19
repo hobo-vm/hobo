@@ -146,18 +146,30 @@ public struct Simctl: Sendable {
     /// paths in the device's own filesystem (`GuestApp.Output`), where the app's output goes.
     /// The first launch after an app's first install on a device fails with no process and no
     /// error, and one a second later works, with nothing `simctl` reports telling them apart
-    /// beforehand (Xcode 27.2), so that one failure is retried for a while.
+    /// beforehand (Xcode 27.2), so that one failure is retried for a while. An app that exits at
+    /// once can fail the same way, having run, and the simulator appends to the output files, so
+    /// `clearOutput` empties them before every try. It can also fail as having exited since, or as
+    /// having failed to launch, which an app that can't run at all does too, so there `hasOutput`
+    /// (whether the app wrote anything) tells them apart. Either is `SimulatorError.endedAtLaunch`:
+    /// the app ran, and its output is in the files.
     public func launch(
         _ bundleID: String, arguments: [String], environment: [String: String], stdout: String, stderr: String,
-        on udid: String, in set: URL
+        on udid: String, in set: URL, clearOutput: () -> Void = {}, hasOutput: () -> Bool = { false }
     ) throws -> Int32 {
         let child = Dictionary(uniqueKeysWithValues: environment.map { ("SIMCTL_CHILD_\($0.key)", $0.value) })
         let command = ["launch", "--terminate-running-process", "--stdout=\(stdout)", "--stderr=\(stderr)", udid, bundleID] + arguments
         let deadline = Date.now.addingTimeInterval(Self.launchRetry.window)
+        clearOutput()
         var output = try run(set, command, environment: child)
         while output.status != 0, output.stderr.contains("did not return a process handle"), Date.now < deadline {
             Thread.sleep(forTimeInterval: Self.launchRetry.interval)
+            clearOutput()
             output = try run(set, command, environment: child)
+        }
+        if output.status != 0,
+            output.stderr.contains("did launch, but has since exited or crashed") || (output.stderr.contains("Process failed to launch") && hasOutput())
+        {
+            throw SimulatorError.endedAtLaunch(bundleID)
         }
         guard output.status == 0 else { throw SimulatorError.failed("launching \(bundleID)", output.status, output.stderr) }
         // `<bundle ID>: <pid>`.
@@ -208,6 +220,8 @@ public enum SimulatorError: Error, Equatable, CustomStringConvertible {
     /// The device set at `set` has no device `udid` (simctl's "Invalid device"): its files are
     /// gone, or CoreSimulator no longer knows it.
     case missingDevice(String, set: String)
+    /// The app launched, and exited or crashed before the simulator could report its process.
+    case endedAtLaunch(String)
 
     /// How to get a runtime, which hobo leaves to Xcode: its store of them isn't hobo's.
     static let installHint = "xcodebuild -downloadPlatform iOS installs the newest, and Xcode's Settings > Components has the others"
@@ -226,6 +240,8 @@ public enum SimulatorError: Error, Equatable, CustomStringConvertible {
             "\(runtime) has no device type \"\(name)\"; it has \(known.joined(separator: ", ")) (hobo images --os ios lists them all)"
         case .missingDevice(let udid, let set):
             "the simulator's device \(udid) is missing from \(set); delete the simulator and create it again"
+        case .endedAtLaunch(let bundleID):
+            "\(bundleID) launched, but exited or crashed at once (hobo app launch --wait prints what such an app writes)"
         }
     }
 }

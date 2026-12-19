@@ -1285,6 +1285,8 @@ global VMs on 2026-11-01.
       returns the app's pid and the two files its stdout and stderr go to, in the device's own
       filesystem inside the bundle. `launch --wait` follows those files until the pid is gone.
       It exits 0 however the app ended: `simctl launch --console` reports no exit status either.
+      An app that exits at once can be gone before `simctl` reports its launch, which it then calls
+      a failure: `--wait` takes that as a run that is over and passes its output on (#118).
       `hobo app` refuses a VM; an Android emulator's APKs fit here too (decision 29).
     - **Screenshots.** The simulator's process takes one itself (`simctl io screenshot`, a control
       request of its own), where a VM's is a command run in the guest. `--crop` works on the PNG
@@ -1464,7 +1466,8 @@ global VMs on 2026-11-01.
       one before it starts, along with the screen and the macOS VM slots, which fail tests whatever
       the change (decided 2026-12-18); building Windows from its ISO, which hobo
       can't download, stays opt-in (`HOBO_WINDOWS_ISO`).
-      There is no CI, since the tests need a macOS 27 host and prepared VMs.
+      No hosted CI can run them, since they need a macOS 27 host and prepared VMs: decision 30 is
+      what tests `main`.
 24. **Repo.** `hobo-vm/hobo` (a free GitHub organization), Apache-2.0, `main`. Private until the
     first release and Homebrew tap ship, then public. Maintainers have the Maintain role; once public,
     `main` takes no force-pushes or deletion, and changes from anyone but the owner come in by PR with
@@ -1508,6 +1511,47 @@ global VMs on 2026-11-01.
     private string before it goes public. Starlight over MkDocs Material, which is in
     maintenance mode, and over a hand-rolled generator, which would have to rebuild search and
     navigation. Screenshots live in `docs/images/`; regenerating them with demo VMs is issue #12.
+
+30. **Testing main.** (Decided 2026-12-18, #112.) Nothing ran after a merge, and most branches
+    skip the VM tests, so `main` met them for the first time in `make release`: of 11 release
+    attempts from 0.7.0 on, 7 failed a test. Now the Mac that does hobo's testing tests `main`
+    itself (`scripts/ci.sh`, installed by `make ci-install`).
+    - **What runs it.** A LaunchAgent that runs `ci.sh tick` every five minutes, in a clone of
+      its own (`~/.hobo/ci/checkout`) that each run moves to `origin/main`, going on in that
+      commit's copy of the script. A tick tests the newest commit that has no result (`make test`,
+      then `make integration-test`), so merges that arrive during a run are covered together by
+      the next. Once a night it runs the nightly instead: `make test` five times, the kept VMs'
+      recipes built from scratch under names of their own (`nightly-macos` and so on), tested
+      once and deleted, then the VM tests three times, because #75, #80, #94 and #105 each failed
+      only now and then. Rejected: a GitHub Actions self-hosted runner, which on a public repo
+      lets a fork's PR run code on the Mac unless that is locked down, and adds a service to
+      keep; and a scheduled Claude session, which spends model usage on every merge.
+    - **Where results go.** Commit statuses on the tested commit (`hobo/test`, `hobo/vm-tests`,
+      `hobo/nightly`), which any Mac reads with `gh` and GitHub shows beside the commit. Rejected:
+      git notes (every reader fetches another ref, and nothing shows on GitHub) and a file on the
+      testing Mac (`make release` may run elsewhere). Logs stay on the testing Mac, 30 days.
+    - **`make release`** reads them before its own tests (`ci.sh status`) and refuses when one
+      failed on `main`'s commit, unless `HOBO_RELEASE_UNTESTED` is set. It still runs its tests:
+      they are on the release's own commit, with the Developer ID build. A commit with no result
+      yet is released on the strength of those.
+    - **Failures.** One issue per failed test, found by its title (`Test failure on main:
+      <test>`), labelled `test-failure`, `P1` and `bug`; a failure with an open issue adds a
+      comment, and a closed issue is never reopened or closed by the runner. The repo is public,
+      so the issue gets only the failed test's lines, at most 200, with the home folder, the
+      host's name and whatever the docs site's check refuses taken out (`scripts/ci-scrub.mjs`
+      shares `site/scripts/check.mjs`'s list). A step that fails with no test named is filed as
+      the step.
+    - **Giving way.** The runner never waits in line for the integration lock: `lockf` has no
+      queue, so a waiting runner could take the lock ahead of a worktree that asked first. It
+      looks, and when the lock is taken leaves the VM tests for a later tick. The nightly takes
+      the lock anew for each pass, so a worktree waits for one pass at most, and stops at 07:00.
+      Rejected: preempting the runner's own run when a worktree wants the lock, since killed runs
+      are where leftover VMs come from. While a `slot:macos-vm` issue is in progress no VM test
+      runs; such an issue can stay open for days, so a nightly that finds no VM result since the
+      night before runs them without the macOS guest and its build, and says so. A run tells
+      `make integration-test` not to wait for the Mac to be ready (`HOBO_INTEGRATION_WAIT=0`),
+      which would be waiting inside the lock; a pass that ran no test is asked for again later,
+      and is not a failure, since it says nothing about `main`.
 
 ## Milestones
 

@@ -24,6 +24,7 @@ says how the file is kept).
 - A new Windows VM keeps the Mac's time zone. Windows' first-run setup was putting it back to Pacific time (#107)
 - `hobo ui type` on a Linux guest no longer now and then types a character's code in place of the character, such as `2713` for ✓, or doubles an accent, when the guest is busy (#105)
 - `hobo create` of a macOS VM no longer now and then fails with "conventions exited with status 1" on a busy Mac: it tries again for up to 5 minutes when the new VM's Spotlight is too busy to turn indexing off, and says why if it still can't (#117)
+- `hobo app launch --wait` on an iOS simulator no longer now and then fails with "has since exited or crashed", or prints the output of more than one try, for an app that exits as soon as it has run (#118)
 
 ## 0.10.0 - 2026-12-17
 

@@ -3,7 +3,8 @@
 # and a Ctrl-C take the release back, and that the next run takes back what a killed one left. A
 # copy of the script runs in a small repo of its own, with a bare repo as its origin, and
 # stand-ins for make (each step a script in the data folder), gh, brew, security (the keychain's
-# signing identities), scripts/changelog.sh, scripts/notarize.sh and scripts/stop-test-vms.sh.
+# signing identities), scripts/changelog.sh, scripts/notarize.sh, scripts/stop-test-vms.sh and
+# scripts/ci.sh (what the runner that tests main found).
 #
 # Usage: release-test.sh
 
@@ -85,7 +86,14 @@ cat >"$repo/scripts/stop-test-vms.sh" <<'EOF'
 #!/bin/bash
 echo "$*" >>"$RELEASE_TEST_DATA/stop-test-vms.log"
 EOF
-chmod +x "$repo/scripts/changelog.sh" "$repo/scripts/notarize.sh" "$repo/scripts/stop-test-vms.sh"
+# ci.sh status logs the commit it was asked about, and exits with $data/main-tests (0: they passed).
+cat >"$repo/scripts/ci.sh" <<'EOF'
+#!/bin/bash
+echo "$*" >>"$RELEASE_TEST_DATA/ci.log"
+echo "main's tests at ${2:0:8}:"
+exit "$(cat "$RELEASE_TEST_DATA/main-tests" 2>/dev/null || echo 0)"
+EOF
+chmod +x "$repo/scripts/changelog.sh" "$repo/scripts/notarize.sh" "$repo/scripts/stop-test-vms.sh" "$repo/scripts/ci.sh"
 printf '# Changelog\n\n## Unreleased\n\n- A change (#1)\n' >"$repo/ChangeLog.md"
 echo "/.build/" >"$repo/.gitignore"
 g() { git -C "$repo" "$@"; }
@@ -123,8 +131,8 @@ wait_for() {
 }
 reset() {
     rm -f "${data:?}"/make-* "$data"/gh-fails "$data"/notarize-fails-* "$data"/identities "$data"/*.log \
-        "$data"/started "$data"/during
-    unset HOBO_SIGN_IDENTITY
+        "$data"/started "$data"/during "$data"/main-tests
+    unset HOBO_SIGN_IDENTITY HOBO_RELEASE_UNTESTED
     rm -rf "$repo/.build"
 }
 # taken_back: on main as it was, the tag gone, nothing on origin but main as it was
@@ -158,6 +166,34 @@ release n
 check "no at the prompt ends the release with an error" [ $? = 1 ]
 check "and it says it was cancelled" said "release: cancelled; v1.0.0 is deleted"
 check "and takes it back" taken_back
+
+# --- what the runner found on main ---
+
+# untouched: on main's commit with no tag, and no step run
+untouched() { [ "$(g rev-parse HEAD)" = "$base" ] && [ -z "$(g tag)" ] && [ ! -e "$data/make.log" ]; }
+
+reset
+echo 1 >"$data/main-tests"
+release y
+check "a test that failed on main's commit stops the release" said "main's tests failed at this commit"
+check "after it printed what the runner found there" said "main's tests at ${base:0:8}:"
+check "having asked about main's commit" [ "$(cat "$data/ci.log")" = "status $base" ]
+check "before anything" untouched
+
+reset
+echo 1 >"$data/main-tests"
+export HOBO_RELEASE_UNTESTED=1
+release n
+check "HOBO_RELEASE_UNTESTED releases over a failure on main, with the release's own tests" \
+    grep -q "^make integration-test " "$data/make.log"
+
+for code in 2 3; do
+    reset
+    echo "$code" >"$data/main-tests"
+    release n
+    check "a commit with no result yet, or one GitHub couldn't give (status $code), is tested here" \
+        grep -q "^make integration-test " "$data/make.log"
+done
 
 # --- signing and notarization ---
 
