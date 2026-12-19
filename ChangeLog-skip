@@ -10,3 +10,4 @@
 #84  a rule for the sessions that work on hobo: clean up what a spike starts by hand
 #103 a flaky test's disk image, made without attaching it
 #109 make integration-test checks the Mac before it starts; only for whoever works on hobo
+#108 the Windows build test looks for a too-long command's message on stderr, where hobo writes it
