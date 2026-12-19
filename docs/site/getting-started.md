@@ -16,8 +16,25 @@ description: Install hobo, build a VM from a recipe, and log in.
 brew install hobo-vm/tap/hobo
 ```
 
-Homebrew installs the [latest release](https://github.com/hobo-vm/hobo/releases/latest) and signs
-it on your Mac. `brew upgrade hobo` moves to a newer one.
+Homebrew installs the [latest release](https://github.com/hobo-vm/hobo/releases/latest),
+which is signed with hobo's Developer ID and notarized by Apple. `brew upgrade hobo` moves to a
+newer one.
+
+### Upgrading
+
+`brew upgrade hobo` keeps what you have:
+
+- **Your VMs, simulators and emulators** keep working, with their disks and snapshots. Some new
+  features and fixes only reach VMs you build after upgrading; the
+  [changelog](https://github.com/hobo-vm/hobo/blob/main/ChangeLog.md) says which.
+- **Suspended VMs** usually resume, but the saved memory of one, or of a snapshot, may not fit a newer
+  hobo. hobo then tells you and keeps it until you choose to boot from the disk with
+  `hobo start --cold`. To be safe, shut down VMs with unsaved work before you upgrade.
+- **Running VMs** carry on. Now and then a new command needs a VM restarted first, and says so.
+- **Scripts and recipes** keep working. When a command, a flag, a `--json` field or a recipe key has to
+  change, the changelog says what to do, and where it can the old form works for at least one more
+  release, with a warning. Security fixes may come sooner. Scripts should read `--json` and exit
+  statuses, not the text meant for people, and ignore fields they don't know.
 
 ### From source
 

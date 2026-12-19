@@ -8,6 +8,8 @@ says how the file is kept).
 
 ### Added
 
+- The docs say what upgrading hobo keeps working (your VMs, snapshots, recipes and scripts) and what it may not, such as a suspended VM's saved memory: see Upgrading in Getting started (#92)
+
 ### Changed
 
 ### Fixed

@@ -42,6 +42,7 @@ what is in it:
 
 ## Architecture rules
 
-The rules in `CONTRIBUTING.md` ("Rules of the codebase") apply in full. In particular: all logic
-lives in `HoboCore`/`HoboVM`, VM processes never take focus, agents test inside guests via SSH and
-never by driving the host UI, and never `await` between a `Process`'s `run()` and `waitUntilExit()`.
+The rules in `CONTRIBUTING.md` ("Rules of the codebase" and "Compatibility") apply in full. In
+particular: all logic lives in `HoboCore`/`HoboVM`, VM processes never take focus, agents test inside
+guests via SSH and never by driving the host UI, and never `await` between a `Process`'s `run()` and
+`waitUntilExit()`. VMs, recipes and scripts from any released hobo keep working after an upgrade.
