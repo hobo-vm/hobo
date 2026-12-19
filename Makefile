@@ -49,9 +49,9 @@ install: sign ## Install bin/hobo and share/hobo under PREFIX (default /usr/loca
 install-release: ## Go back to the release: brew install hobo-vm/tap/hobo, then remove the make install copy under PREFIX
 	PREFIX="$(PREFIX)" scripts/install-release.sh
 
-# A release is cut from origin's main by scripts/release.sh, in a clone of its own; scripts/package.sh makes what it publishes.
-release: ## Release origin's main once its recorded tests passed: tarball, tag, GitHub release and Homebrew tap, then install-release (VERSION=x.y.z, default the next minor; FULL_TEST=1 runs the tests here)
-	VERSION="$(VERSION)" PREFIX="$(PREFIX)" FULL_TEST="$(FULL_TEST)" scripts/release.sh
+# A release is cut from origin's main (this repo's with UNPUSHED=1) by scripts/release.sh, in a clone of its own; scripts/package.sh makes what it publishes.
+release: ## Release origin's main once its recorded tests passed: tarball, tag, GitHub release and Homebrew tap, then install-release (VERSION=x.y.z, default the next minor; FULL_TEST=1 runs the tests here; UNPUSHED=1 does too, and releases main here with its unpushed commits)
+	VERSION="$(VERSION)" PREFIX="$(PREFIX)" FULL_TEST="$(FULL_TEST)" UNPUSHED="$(UNPUSHED)" scripts/release.sh
 
 release-test: sign ## Package .build/dist (tarball, formula), brew install the formula from the local tarball, and boot a macOS and a Linux guest with it
 	$(KEPT_VMS) scripts/package.sh --test

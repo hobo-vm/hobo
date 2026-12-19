@@ -7,6 +7,11 @@
 # top of it, changes only ChangeLog.md. FULL_TEST=1 doesn't ask for the recorded result, and runs
 # `make test` and `make integration-test` here instead, on the build signed for the release.
 #
+# UNPUSHED=1 releases the newest commit of this repo's own main instead, for a fix that mustn't be
+# public before the version that has it. Nothing is recorded for a commit that isn't on origin, so
+# the tests run here, as with FULL_TEST=1. It refuses when origin's main has a commit that main here
+# lacks. The commits become public with the release's tag, the first thing published.
+#
 # Everything happens in a clone of its own, ~/.hobo/release/checkout, deleted at the end. The
 # checkout this is run from, its branches and its tags are left alone, so it may be on any branch,
 # and worktrees can be made and branches merged meanwhile. Only this script itself is run from that
@@ -167,6 +172,20 @@ for key in user.name user.email todo.tracker; do
 done
 cd "$CHECKOUT"
 BASE=$(git rev-parse HEAD)
+# Counted in the clone: it has the commits of both, and this repo may not have origin's newest.
+here=$(git -C "$SOURCE" rev-parse -q --verify refs/heads/main || echo "$BASE")
+unpushed=$(git rev-list --count "${BASE}..${here}")
+FROM="origin's main"
+if [ -n "${UNPUSHED:-}" ]; then
+    git merge-base --is-ancestor "$BASE" "$here" ||
+        die "origin's main has commits that main here doesn't: pull them into it, then try again"
+    git merge -q --ff-only "$here"
+    BASE=$here
+    FROM="main here (${unpushed} commit(s) ahead of origin's)"
+    FULL_TEST=1
+elif [ "$unpushed" != 0 ]; then
+    echo "release: main here has ${unpushed} commit(s) that origin's main doesn't: they won't be in this release (UNPUSHED=1 releases them)" >&2
+fi
 
 PREV_TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
 if [ -z "${VERSION:-}" ]; then
@@ -183,11 +202,6 @@ TARBALL="${DIST}/hobo-${VERSION}.tar.gz"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must be x.y.z, got '$VERSION'"
 ! git rev-parse -q --verify "refs/tags/${TAG}" > /dev/null || die "${TAG} already exists"
 [ -z "$PREV_TAG" ] || [ -n "$(git rev-list "${PREV_TAG}..HEAD")" ] || die "nothing to release since ${PREV_TAG}"
-# Counted in the clone: it has the commits of both, and this repo may not have origin's newest.
-here=$(git -C "$SOURCE" rev-parse -q --verify refs/heads/main || echo "$BASE")
-unpushed=$(git rev-list --count "${BASE}..${here}")
-[ "$unpushed" = 0 ] ||
-    echo "release: main here has ${unpushed} commit(s) that origin's main doesn't: they won't be in this release" >&2
 
 # What publishing needs, checked before the build rather than after it.
 command -v gh > /dev/null || die "gh not found"
@@ -232,7 +246,7 @@ fi
 scripts/changelog.sh check >&2 \
     || die "give each of those an entry under Unreleased in ChangeLog.md, or a line in ChangeLog-skip if it changed nothing a user would notice"
 
-echo "Releasing ${VERSION}${PREV_TAG:+ (previous: ${PREV_TAG#v})} from main at ${BASE:0:8}, signed by ${HOBO_SIGN_IDENTITY}…"
+echo "Releasing ${VERSION}${PREV_TAG:+ (previous: ${PREV_TAG#v})} from ${FROM} at ${BASE:0:8}, signed by ${HOBO_SIGN_IDENTITY}…"
 
 # Unreleased becomes this version's section, in a commit that is tagged, so the release's own
 # checkout has its changelog. The builds that follow take their version from the tag.

@@ -1537,6 +1537,10 @@ global VMs on 2026-11-01.
       one: `make release-test` boots a macOS and a Linux guest with the hobo it installed and runs a
       command in each (`scripts/guest-check.sh`). `FULL_TEST=1` runs all the tests in the release
       instead, whatever is recorded; there is no way to release with neither.
+      `UNPUSHED=1` releases this repo's own `main` instead, also with all the tests, since the
+      runner tests only what is on origin: a security fix pushed first, to be tested, would be
+      public before the version that has it. The tag, pushed only after the yes, is what makes the
+      commits public. It refuses a `main` that lacks a commit of origin's.
     - **Failures.** One issue per failed test, found by its title (`Test failure on main:
       <test>`), labelled `test-failure`, `P1` and `bug`; a failure with an open issue adds a
       comment, and a closed issue is never reopened or closed by the runner. The repo is public,

@@ -163,7 +163,7 @@ reset() {
     rm -f "${data:?}"/make-* "$data"/gh-fails "$data"/notarize-fails-* "$data"/identities "$data"/*.log \
         "$data"/started "$data"/during "$data"/main-tests \
         "$data"/gh-release-fails "$data"/gh-release-hangs "$data"/changelog-fails "$data"/refused-pushes
-    unset HOBO_SIGN_IDENTITY FULL_TEST
+    unset HOBO_SIGN_IDENTITY FULL_TEST UNPUSHED
     rm -rf "$release_dir"
 }
 # nothing_left: this repo and origin as they were, and the clone gone
@@ -495,6 +495,57 @@ release y
 check "a push of main that is refused once is tried again" [ $? = 0 ]
 check "and main gets the release's commit" on_origin merge-base --is-ancestor v1.0.0 main
 unpublish
+
+# --- this repo's unpushed main ---
+
+# Run from another commit, with main one commit ahead of origin's.
+reset
+tarball_step
+cat >"$data/make-test" <<'EOF'
+{ git rev-parse HEAD^; git -C "$RELEASE_TEST_DATA/../origin.git" for-each-ref --format='%(objectname)'; } >"$RELEASE_TEST_DATA/during"
+EOF
+echo 2 >"$data/main-tests"
+unpushed=$(g commit-tree -p "$base" -m unpushed "$base^{tree}")
+g checkout -q -f --detach "$base"
+g update-ref refs/heads/main "$unpushed"
+export UNPUSHED=1
+release n
+check "UNPUSHED releases this repo's main" said "from main here (1 commit(s) ahead of origin's) at ${unpushed:0:8}"
+check "with the tests run here, before the package" \
+    [ "$(cut -d ' ' -f 2 "$data/make.log" | tr '\n' ' ')" = "test integration-test release-test " ]
+check "and no recorded result asked for" [ ! -e "$data/ci.log" ]
+check "on the unpushed commit, with origin having none of it" \
+    [ "$(tr '\n' '|' <"$data/during")" = "$unpushed|$base|" ]
+check "and a no leaves origin and main here as they were" \
+    [ "$(on_origin for-each-ref --format='%(objectname)') $(g rev-parse main)" = "$base $unpushed" ]
+check "and no clone" [ ! -e "$release_dir" ]
+
+reset
+tarball_step
+export UNPUSHED=1
+release y
+check "a yes publishes it" [ $? = 0 ]
+check "with the tag on a Release commit on top of the unpushed one" \
+    [ "$(on_origin rev-parse v1.0.0^)" = "$unpushed" ]
+check "and that on origin's main" on_origin merge-base --is-ancestor v1.0.0 main
+unpublish
+
+# Origin's main has a commit that main here doesn't, whether or not main here has one of its own.
+elsewhere=$(git -C "$work/other" rev-parse main)
+on_origin update-ref refs/heads/main "$elsewhere"
+for main_here in "$unpushed" "$base"; do
+    reset
+    export UNPUSHED=1
+    g update-ref refs/heads/main "$main_here"
+    release y
+    check "UNPUSHED refuses a main here that lacks a commit of origin's" \
+        said "origin's main has commits that main here doesn't"
+    check "before anything" [ ! -e "$data/make.log" ]
+    check "and leaves origin as it was, and no clone" \
+        [ "$(on_origin for-each-ref --format='%(objectname)') $(ls "$HOBO_HOME")" = "$elsewhere " ]
+done
+on_origin update-ref refs/heads/main "$base"
+g checkout -q -f main
 
 # Someone merges into origin's main while the release is being built.
 reset
