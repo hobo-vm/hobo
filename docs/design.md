@@ -321,7 +321,11 @@ global VMs on 2026-11-01.
     stops (`hobo stop`, the guest shutting down, a crash, or (hobo-r86) a lease expiring), and the
     store applies it whenever it reads a VM, so a VM whose process was killed, or went with a host
     reboot, or whose saved state was discarded, goes the next time any command looks: with no
-    daemon, nothing else could. The rule reads `config.json` then, so `hobo set --keep` keeps it.
+    daemon, nothing else could. The store asks launchd again right before it deletes (decided
+    2026-12-19, #130): the job table it read first can be older than a start by another command, and
+    a VM deleted as it boots leaves a process nothing can find. If launchd doesn't answer, the VM is
+    kept for the next look. `start --cold` removes the `started` marker before the saved state, so
+    the VM waits for that boot as a new clone does. The rule reads `config.json` then, so `hobo set --keep` keeps it.
     It deletes the bundle and the job's plist and socket, and the job's log after a clean exit;
     after a failure the log stays, so a failed `start` can still show why (an auto-named clone's
     name never comes back, so clean logs would pile up). A suspended ephemeral VM is kept, and

@@ -85,7 +85,7 @@ public struct VMLifecycle: Sendable {
             for share in shares { try share.checkFolder() }
             try VMShare.checkNames(VMShare.available(config.shares, log: log) + shares)
         }
-        if cold, try store.discard(vm.name) { log("Discarded \(vm.name)'s saved state") }
+        if cold, try store.discard(vm.name, starting: true) { log("Discarded \(vm.name)'s saved state") }
 
         // A job left loaded by the last run (exited, maybe crashed) blocks bootstrapping a new one.
         store.launchd.bootout(job.label)
@@ -383,9 +383,16 @@ public struct VMLifecycle: Sendable {
     /// launchd can list the job before its process exists.
     static let launchGrace: Duration = .seconds(10)
 
+    /// How long a VM process may go on without its bundle before `start` gives up on it. An ephemeral
+    /// VM whose boot failed deletes its own just before it exits, and that exit says more.
+    static let bundleGoneGrace: Duration = .seconds(5)
+
     func waitUntilRunning(
-        _ name: String, job: VMJob, timeout: Duration, launchGrace: Duration = VMLifecycle.launchGrace
+        _ name: String, job: VMJob, timeout: Duration, launchGrace: Duration = VMLifecycle.launchGrace,
+        bundleGoneGrace: Duration = VMLifecycle.bundleGoneGrace
     ) async throws -> VMRunStatus {
+        let bundle = store.bundle(for: name)
+        var bundleGoneSince: ContinuousClock.Instant?
         var lastDetail: String?
         var sawProcess = false
         let started = ContinuousClock.now
@@ -396,6 +403,17 @@ public struct VMLifecycle: Sendable {
             } else if sawProcess || ContinuousClock.now - started > launchGrace {
                 if entry?.lastExitStatus == Self.macVMLimitExitStatus { throw LifecycleError.macVMLimit(running: runningMacVMs()) }
                 throw LifecycleError.exited(name, entry?.lastExitStatus, Self.tail(of: job.log))
+            }
+            if entry?.pid != nil, !FileManager.default.fileExists(atPath: bundle.path) {
+                let since = bundleGoneSince ?? .now
+                bundleGoneSince = since
+                if ContinuousClock.now - since >= bundleGoneGrace {
+                    // No command could find the VM to stop it.
+                    store.launchd.bootout(job.label)
+                    throw LifecycleError.deletedWhileStarting(name)
+                }
+            } else {
+                bundleGoneSince = nil
             }
             if case .status(let status)? = try? await ControlClient.send(.status, to: job.socket) {
                 switch status.state {
@@ -427,6 +445,7 @@ public enum LifecycleError: Error, Equatable, CustomStringConvertible {
     case exited(String, Int32?, String)
     case startTimedOut(String)
     case stoppedWhileStarting(String)
+    case deletedWhileStarting(String)
     case refused(String, String)
     case unresponsive(String, String)
     case stopTimedOut(String)
@@ -452,6 +471,7 @@ public enum LifecycleError: Error, Equatable, CustomStringConvertible {
                 + (log.isEmpty ? "" : ":\n\(log)")
         case .startTimedOut(let name): "\(name) is still booting; it was left running (hobo list, or hobo stop \(name))"
         case .stoppedWhileStarting(let name): "\(name) was stopped while it was starting"
+        case .deletedWhileStarting(let name): "\(name) was deleted while it was starting, so its VM process was stopped"
         case .refused(let name, let message): "the VM process for \(name) refused: \(message)"
         case .unresponsive(let name, let reason): "the VM process for \(name) isn't answering (\(reason)); hobo stop --force \(name) kills it"
         case .stopTimedOut(let name): "\(name) is still stopping (hobo stop --force \(name) powers it off)"

@@ -338,7 +338,7 @@ public final class DeviceRunner {
     private func finish(_ code: Int32) -> Never {
         server?.close()
         // config.json is read again here, since `hobo set --keep` may have changed it meanwhile.
-        if let bundleName, store.removeIfEphemeral(bundleName, keepLog: code != 0) { log("Deleted the ephemeral \(device?.kind ?? "guest") \(bundleName)") }
+        if let bundleName, store.removeIfEphemeral(bundleName, keepLog: code != 0, exiting: true) { log("Deleted the ephemeral \(device?.kind ?? "guest") \(bundleName)") }
         log("Exiting (\(code))")
         exit(code)
     }

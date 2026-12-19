@@ -45,8 +45,13 @@ public struct Launchd: Sendable {
     private var domain: String { "gui/\(getuid())" }
 
     /// Hobo's VM jobs, by label. Empty if `launchctl` can't be run.
-    public func jobs() -> [String: Job] {
-        guard let (status, output) = try? launchctl(["list"]), status == 0 else { return [:] }
+    public func jobs() -> [String: Job] { (try? loadedJobs()) ?? [:] }
+
+    /// Hobo's VM jobs, by label, for a caller that must not take a `launchctl` that failed for a
+    /// Mac with no VM running.
+    public func loadedJobs() throws -> [String: Job] {
+        let (status, output) = try launchctl(["list"])
+        guard status == 0 else { throw LaunchdError.failed("list", status, output) }
         let jobs = Self.parseList(output).filter { $0.label.hasPrefix(Self.labelPrefix) }
         return Dictionary(jobs.map { ($0.label, $0) }) { first, _ in first }
     }

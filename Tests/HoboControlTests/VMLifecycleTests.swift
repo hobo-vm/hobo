@@ -530,6 +530,33 @@ import Testing
 
     /// `start --wait-for-slot` tries again for as long as the limit refuses, says once who holds
     /// the slots, and says again when that changes, but not when only their time left does.
+    /// Its process runs on, with nothing left that could find it to stop it.
+    @Test func aVMDeletedWhileItStartsFailsTheStartAndStopsItsProcess() async throws {
+        defer { cleanUp() }
+        launchctl.pid.withLock { $0 = 4242 }
+        try FileManager.default.removeItem(at: store.bundle(for: "dev"))
+        await #expect(throws: LifecycleError.deletedWhileStarting("dev")) {
+            _ = try await lifecycle.waitUntilRunning("dev", job: store.job(for: "dev"), timeout: .seconds(30), bundleGoneGrace: .zero)
+        }
+        #expect(launchctl.called("bootout"))
+    }
+
+    /// A failed boot deletes its ephemeral VM just before it exits, and the exit is what's reported.
+    @Test func aVMThatDeletesItselfAsItExitsReportsTheExit() async throws {
+        defer { cleanUp() }
+        launchctl.pid.withLock { $0 = 4242 }
+        launchctl.status.withLock { $0 = 1 }
+        try FileManager.default.removeItem(at: store.bundle(for: "dev"))
+        let exit = Task { [launchctl] in
+            try await Task.sleep(for: .milliseconds(200))
+            launchctl.pid.withLock { $0 = nil }
+        }
+        await #expect(throws: LifecycleError.exited("dev", 1, "")) {
+            _ = try await lifecycle.waitUntilRunning("dev", job: store.job(for: "dev"), timeout: .seconds(30), bundleGoneGrace: .seconds(20))
+        }
+        try await exit.value
+    }
+
     @Test func waitingForAMacSlotTriesUntilOneIsFree() async throws {
         defer { cleanUp() }
         let logged = Mutex<[String]>([])

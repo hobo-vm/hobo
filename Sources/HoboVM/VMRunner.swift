@@ -554,7 +554,7 @@ public final class VMRunner {
         // config.json is read again here, since `hobo set --keep` may have changed it meanwhile.
         // A clone refused for Apple's limit leaves no log: `start` reports that refusal itself, and
         // `--wait-for-slot` can make a clone every few seconds.
-        if let bundleName, store.removeIfEphemeral(bundleName, keepLog: code != 0 && code != VMLifecycle.macVMLimitExitStatus) { log("Deleted the ephemeral VM \(bundleName)") }
+        if let bundleName, store.removeIfEphemeral(bundleName, keepLog: code != 0 && code != VMLifecycle.macVMLimitExitStatus, exiting: true) { log("Deleted the ephemeral VM \(bundleName)") }
         log("Exiting (\(code))")
         exit(code)
     }

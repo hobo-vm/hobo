@@ -275,12 +275,17 @@ public struct VMStore: Sendable {
     }
 
     /// `hobo discard`: deletes a suspended VM's saved state, leaving it stopped. Returns false if
-    /// it had none.
+    /// it had none. `starting` is for a caller about to boot the VM (`start --cold`): an ephemeral
+    /// one then waits for that boot as a new clone does for its first, rather than being deleted by
+    /// whatever reads it before its process is there (`removeIfEphemeral`).
     @discardableResult
-    public func discard(_ name: String) throws -> Bool {
+    public func discard(_ name: String, starting: Bool = false) throws -> Bool {
         let vm = try find(name)
         try checkStopped(vm, allowSuspended: true)
         guard case .suspended = vm.status else { return false }
+        // Before the state goes, so that the VM is never without both.
+        let started = vm.bundle.appending(path: Self.startedMarker)
+        if starting, FileManager.default.fileExists(atPath: started.path) { try FileManager.default.removeItem(at: started) }
         try FileManager.default.removeItem(at: SavedState.directory(in: vm.bundle))
         return true
     }
@@ -386,8 +391,23 @@ public struct VMStore: Sendable {
     /// clone's name never comes back, so a clean run's log would otherwise pile up. The job stays
     /// loaded, as an exited one does, until the next start (or a stop) unloads it. Returns whether
     /// it deleted anything.
+    ///
+    /// Whether it has a process is asked of launchd here, after the bundle was read: a caller's
+    /// older job table can lack a VM that another command has started since. With `exiting`, the
+    /// caller is the VM's own process, which launchd still lists, and launchd isn't asked.
     @discardableResult
-    public func removeIfEphemeral(_ name: String, keepLog: Bool) -> Bool {
+    public func removeIfEphemeral(_ name: String, keepLog: Bool, exiting: Bool = false) -> Bool {
+        if case .removed = removeEphemeral(name, keepLog: keepLog, exiting: exiting) { true } else { false }
+    }
+
+    private enum Removal {
+        case removed
+        case kept
+        /// Kept because it has a process: its job as launchd has it now.
+        case running(Launchd.Job)
+    }
+
+    private func removeEphemeral(_ name: String, keepLog: Bool, exiting: Bool) -> Removal {
         let bundle = bundle(for: name)
         let markerFile = bundle.appending(path: Self.buildingMarker)
         if let marker = Self.readBuildingMarker(markerFile) {
@@ -396,17 +416,24 @@ public struct VMStore: Sendable {
             // stays for its owner to look at, until `hobo delete`.
             guard marker.ephemeral, !Self.isBuilder(marker.pid, markerWritten: marker.written),
                   FileManager.default.fileExists(atPath: markerFile.path)
-            else { return false }
+            else { return .kept }
         } else {
             guard let config = try? VMConfig.load(from: bundle.appending(path: Self.configFile)), config.ephemeral,
                   FileManager.default.fileExists(atPath: bundle.appending(path: Self.startedMarker).path),
                   SavedState.load(in: bundle) == nil
-            else { return false }
+            else { return .kept }
+            if !exiting {
+                // With no answer from launchd, it may be running: the next look can delete it.
+                guard let jobs = try? launchd.loadedJobs() else { return .kept }
+                if let current = jobs[job(for: name).label], current.pid != nil { return .running(current) }
+                // Its process may have suspended it and exited since the state was looked for above.
+                guard SavedState.load(in: bundle) == nil else { return .kept }
+            }
         }
         let job = job(for: name)
         try? removeBundle(bundle)
         for file in [job.plist, job.socket] + (keepLog ? [] : [job.log]) { try? FileManager.default.removeItem(at: file) }
-        return true
+        return .removed
     }
 
     static func sameVolume(_ a: URL, _ b: URL) -> Bool {
@@ -440,8 +467,8 @@ public struct VMStore: Sendable {
     /// Nil for an ephemeral VM that has stopped, which this deletes.
     private func vm(named name: String, jobs: [String: Launchd.Job]) -> VM? {
         let bundle = bundle(for: name)
-        let job = jobs[job(for: name).label]
-        let status = status(of: bundle, job: job)
+        var job = jobs[job(for: name).label]
+        var status = status(of: bundle, job: job)
         // Stopped or crashed means no process and no saved state, so an ephemeral VM that has booted
         // is deleted here, keeping a crash's log as its process would have; failed, an ephemeral
         // clone whose build died, which never ran and so has no log.
@@ -450,7 +477,16 @@ public struct VMStore: Sendable {
         case .crashed: true
         default: nil
         }
-        if let keepLog, removeIfEphemeral(name, keepLog: keepLog) { return nil }
+        if let keepLog {
+            switch removeEphemeral(name, keepLog: keepLog, exiting: false) {
+            case .removed: return nil
+            case .kept: break
+            case .running(let current):
+                // Started since `jobs` was read.
+                job = current
+                status = self.status(of: bundle, job: current)
+            }
+        }
         var vm = VM(name: name, bundle: bundle, status: status, allocatedBytes: 0, job: job)
         vm.allocatedBytes = Self.ownFiles(of: vm).reduce(0) { $0 + Self.allocatedBytes(ofFile: $1) }
         return vm

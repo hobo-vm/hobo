@@ -28,6 +28,7 @@ import Testing
     @Test func failingLaunchctlListsNothing() {
         #expect(Launchd { _ in (1, "") }.jobs().isEmpty)
         #expect(Launchd { _ in throw CocoaError(.fileNoSuchFile) }.jobs().isEmpty)
+        #expect(throws: LaunchdError.self) { try Launchd { _ in (1, "") }.loadedJobs() }
     }
 
     @Test func bootstrapReportsFailure() {

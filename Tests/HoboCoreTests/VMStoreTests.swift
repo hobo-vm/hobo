@@ -583,6 +583,69 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: downLog.path))
         #expect(FileManager.default.fileExists(atPath: crashedLog.path))
     }
+
+    /// `store`, but with `launchctl list` answering `lists` in turn, and then its last for good.
+    private func answering(_ lists: [(status: Int32, output: String)]) -> VMStore {
+        let left = Mutex(lists)
+        var store = self.store
+        store.launchd = Launchd { arguments in
+            guard arguments == ["list"] else { return (0, "") }
+            return left.withLock { $0.count > 1 ? $0.removeFirst() : $0[0] }
+        }
+        return store
+    }
+
+    /// Another command starts the VM between this one's look at launchd and its look at the bundle,
+    /// so the job table it holds has no process for a VM already marked started.
+    @Test(arguments: [false, true])
+    func anEphemeralVMStartedSinceTheJobsWereReadIsKeptAndRunning(crashedBefore: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        try madeWithDisk("dev")
+        _ = try clone("dev", to: "exp", ephemeral: true)
+        try markStarted("exp")
+        let header = "PID\tStatus\tLabel\n", label = store.job(for: "exp").label
+        let before = header + (crashedBefore ? "-\t1\t\(label)\n" : ""), after = header + "4242\t0\t\(label)\n"
+
+        let found = try answering([(0, before), (0, after)]).find("exp")
+        #expect(found.job?.pid == 4242)
+        guard case .running(_, pid: 4242) = found.status else { Issue.record("\(found.status)"); return }
+        let listed = try #require(answering([(0, before), (0, after)]).list().first { $0.name == "exp" })
+        #expect(listed.job?.pid == 4242)
+        #expect(FileManager.default.fileExists(atPath: store.bundle(for: "exp").path))
+    }
+
+    @Test func anEphemeralVMIsKeptWhileLaunchdCantSayWhetherItRuns() throws {
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        try madeWithDisk("dev")
+        _ = try clone("dev", to: "exp", ephemeral: true)
+        try markStarted("exp")
+        #expect(answering([(1, "")]).list().map(\.name) == ["dev", "exp"])
+        #expect(store.list().map(\.name) == ["dev"])
+    }
+
+    /// launchd still lists the VM process that deletes its own VM as it exits.
+    @Test func onlyItsOwnProcessDeletesARunningEphemeralVM() throws {
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        try madeWithDisk("dev")
+        _ = try clone("dev", to: "exp", ephemeral: true)
+        try markStarted("exp")
+        launchctl.list = "PID\tStatus\tLabel\n4242\t0\t\(store.job(for: "exp").label)\n"
+        #expect(!store.removeIfEphemeral("exp", keepLog: false))
+        #expect(store.removeIfEphemeral("exp", keepLog: false, exiting: true))
+        #expect(store.list().map(\.name) == ["dev"])
+    }
+
+    /// `start --cold` discards the state before the VM has a process, and another command may look
+    /// in between.
+    @Test func anEphemeralVMDiscardedToBeStartedWaitsForThatStart() throws {
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        try madeWithDisk("dev")
+        _ = try clone("dev", to: "exp", ephemeral: true)
+        try markStarted("exp")
+        try suspend("exp")
+        #expect(try store.discard("exp", starting: true))
+        guard case .stopped = try store.find("exp").status else { Issue.record("not stopped"); return }
+    }
 }
 
 /// Stands in for `launchctl`: `list` prints `list`, everything else succeeds silently, and every

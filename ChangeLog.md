@@ -12,6 +12,8 @@ says how the file is kept).
 
 ### Fixed
 
+- An ephemeral VM is no longer now and then deleted while it starts, when another hobo command runs at the same moment. If a VM's files do go while it starts, `hobo start` says so within seconds rather than after 10 minutes, and stops what was left running (#130)
+
 ## 0.11.0 - 2026-12-19
 
 ### Added
