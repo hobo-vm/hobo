@@ -514,7 +514,8 @@ run() {
     # tests need the screen unlocked, and it locks for want of use.
     caffeinate -d -i -s -w $$ &
     post_kept_results
-    find "$CI_HOME/logs" -mindepth 1 -maxdepth 1 -type d -mtime "+$LOG_DAYS" -exec rm -rf {} +
+    # Not this commit's: a main unchanged for LOG_DAYS would lose its results and be tested again.
+    find "$CI_HOME/logs" -mindepth 1 -maxdepth 1 -type d -mtime "+$LOG_DAYS" ! -name "$SHA" -exec rm -rf {} +
     case "$1" in
         tick) tick ;;
         after-merge) after_merge ;;
