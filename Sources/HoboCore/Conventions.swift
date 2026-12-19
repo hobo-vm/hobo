@@ -80,7 +80,7 @@ public enum Conventions {
         defaults write /Library/Preferences/com.apple.screensaver loginWindowIdleTime -int 0
         defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticDownload -bool false
         defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates -bool false
-        mdutil -a -i off >/dev/null
+        \(spotlightOffScript)
         install -d -m 755 \((agentPath as NSString).deletingLastPathComponent)
         install -m 755 \(agentUpload) \(agentPath)
         rm -f \(agentUpload)
@@ -99,6 +99,30 @@ public enum Conventions {
 
         """
     }
+
+    /// The part of `script` that turns Spotlight indexing off, and checks that it is. While Spotlight
+    /// is busy with a volume, as it can be on the first boot of a loaded Mac, mdutil exits 1 with
+    /// "unable to perform operation" or "unexpected indexing state" on its stdout (#117; checked on
+    /// macOS 27.2.1, 2026-12-18), so a failure is tried again for 5 minutes. mdutil's output is
+    /// printed only when that runs out.
+    static let spotlightOffScript = """
+        spotlight_off() {
+          spotlight=$(mdutil -a -i off 2>&1) || return 1
+          for volume in / /System/Volumes/Data; do
+            spotlight=$(mdutil -s "$volume" 2>&1) || return 1
+            case $spotlight in *disabled*) ;; *) return 1 ;; esac
+          done
+        }
+        spotlight_deadline=$((SECONDS + 300))
+        until spotlight_off; do
+          if [ $SECONDS -ge $spotlight_deadline ]; then
+            echo "Spotlight indexing could not be turned off within 5 minutes; mdutil said:" >&2
+            echo "$spotlight" >&2
+            exit 1
+          fi
+          sleep 5
+        done
+        """
 
     /// Run after the conventions script, whose passwordless sudo it uses: removes the cookie that
     /// makes Setup Assistant show the license agreement before the first login, and succeeds only if

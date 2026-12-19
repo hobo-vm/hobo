@@ -102,7 +102,8 @@ hobo app uninstall iphone com.example.MyApp
   its stdout and stderr go to; `--json` gives them as `pid`, `stdout` and `stderr`.
 - `launch --wait` prints the app's output as it comes and returns when the app exits. It exits 0
   however the app ended, since a simulator doesn't report an app's exit status: have the app print
-  its result.
+  its result. Use it for an app that exits at once: without `--wait`, `launch` may fail because the
+  app has already ended, and iOS may start such an app twice.
 - A simulator shares this Mac's network. A server listening on `127.0.0.1` here is at `127.0.0.1`
   for the app, and there is no address for `hobo ip` to print.
 

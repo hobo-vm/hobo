@@ -677,7 +677,56 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         #expect(try ui(["drag", file.ref, folder.ref, "--app", explorer]) == 0)
         #expect(try ui(["wait", "--ref", file.ref, "--gone", "--app", explorer]) == 0)
         #expect(try powershell(#"Test-Path C:\Users\hobo\DragTest\Folder\a.txt"#) == "True\r\n")
+
+        // Reading an app while its windows close: Windows' answer then comes back torn, which failed
+        // the drag above with a bare IndexOutOfRangeException now and then (#129). The backend is run
+        // by hand, since a hobo ui command reads the tree too few times to land on it.
+        let backend = URL(filePath: hobo).deletingLastPathComponent().appending(path: "../share/hobo/UI/hobo-ui-windows.exe").standardized
+        let script = work.appending(path: "torn-reads.ps1")
+        try Self.tornReads.write(to: script, atomically: true, encoding: .utf8)
+        #expect(try run(hobo, ["cp", backend.path, script.path, "\(vm):C:/Users/hobo/DragTest/"], in: work) == 0)
+        let reads = try output(hobo, [
+            "exec", vm, "--gui", "--", "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", #"C:\Users\hobo\DragTest\torn-reads.ps1"#,
+        ], environment: [:])
+        #expect(!reads.contains("error"), "\(reads)")
+        let closed = Int(try #require(reads.firstMatch(of: /closed (\d+) windows/)?.1, "\(reads)")) ?? 0
+        #expect(closed >= 5, "too few windows closed for the reads to land on one: \(reads)")
     }
+
+    /// Reads a folder window's tree over and over in one session of hobo ui's backend while another
+    /// thread closes the window, for 30 seconds, and prints each answer that is an error. Before
+    /// #129's fix that was 7 or 8 of them.
+    private static let tornReads = #"""
+        $start = New-Object Diagnostics.ProcessStartInfo C:\Users\hobo\DragTest\hobo-ui-windows.exe
+        $start.UseShellExecute = $false; $start.RedirectStandardInput = $true; $start.RedirectStandardOutput = $true
+        $ui = [Diagnostics.Process]::Start($start)
+        $close = { param($id, $wait) Start-Sleep -Milliseconds $wait; (Get-Process -Id $id).CloseMainWindow() }
+        $closed = 0
+        $end = (Get-Date).AddSeconds(30)
+        while ((Get-Date) -lt $end) {
+            $before = (Get-Process explorer).Id
+            Start-Process explorer C:\Users\hobo\DragTest\Folder
+            foreach ($i in 1..200) {
+                $window = Get-Process explorer | Where-Object { $before -notcontains $_.Id -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+                if ($window) { break }
+                Start-Sleep -Milliseconds 50
+            }
+            if (-not $window) { continue }
+            $thread = [PowerShell]::Create().AddScript($close).AddArgument($window.Id).AddArgument((Get-Random -Maximum 1500))
+            [void]$thread.BeginInvoke()
+            $stop = (Get-Date).AddSeconds(3)
+            while ((Get-Date) -lt $stop -and -not $window.HasExited) {
+                $ui.StandardInput.WriteLine('{"op":"tree","pid":' + $window.Id + '}')
+                $answer = $ui.StandardOutput.ReadLine()
+                if ($answer -notlike '{"ok"*') { "error: $answer" }
+            }
+            if (-not $window.HasExited) { $window.Kill() }
+            $closed++
+        }
+        $ui.StandardInput.Close()
+        "closed $closed windows"
+        """#
 
     /// Decision 18 on a real clone of the stopped VM `litest`: a renewal restarts the timeout, a request
     /// outlasting it holds it, `list` shows the countdown without renewing it, and expiry stops and

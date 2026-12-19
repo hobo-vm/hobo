@@ -67,6 +67,9 @@
   so `menu` takes whichever menu wasn't open before it expanded the item.
 - File Explorer's folder windows and its shell are both `explorer.exe`, so `--app explorer` is
   ambiguous there and a test gives the window's pid.
+- An element that goes away while Windows sends its tree leaves .NET's UI Automation client an answer it
+  indexes past the end of (`IndexOutOfRangeException`, #129). The Windows backend reads again, five times
+  at most, and leaves out an element that went in the meantime.
 - Windows' integration test (`windowsUI`) runs in an ephemeral clone of the kept VM
   `HOBO_WINDOWS_VM` names (`windows11`, built by `make test-vms`): the test can't download an ISO.
 - The Linux backend writes uinput itself (ioctls and `input_event` structs) rather than through

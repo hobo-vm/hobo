@@ -146,6 +146,24 @@ extension Recipe {
         """
     }
 
+    /// The part of `desktopScript` that installs the packages, up to three times: installing firefox
+    /// downloads snaps, which apt doesn't retry, and one of those downloads now and then breaks
+    /// ("local error: tls: bad record MAC", #124). firefox is named because the desktop only
+    /// recommends it: once a try has installed the desktop without it, apt would leave it out of the
+    /// next and succeed. `--fix-broken` lets a try start from what a broken one left half installed.
+    static let desktopInstallScript = """
+        tries=1
+        until apt-get install -y --fix-broken -o DPkg::Lock::Timeout=300 ubuntu-desktop-minimal firefox python3-gi gir1.2-atspi-2.0; do
+          if [ $tries -ge 3 ]; then
+            echo "The desktop could not be installed in $tries tries; apt's output above says why" >&2
+            exit 1
+          fi
+          tries=$((tries + 1))
+          echo "Installing the desktop failed, perhaps on a broken download; starting try $tries of 3" >&2
+          sleep 10
+        done
+        """
+
     /// Installs `ubuntu-desktop-minimal` and sets it up for unattended use: GDM logs hobo in at
     /// boot, GNOME's first-login and post-upgrade welcome wizards never run (the second ignores
     /// `gnome-initial-setup-done`), and the session never blanks or locks, so screenshots and UI
@@ -159,7 +177,7 @@ extension Recipe {
         set -eu
         export DEBIAN_FRONTEND=noninteractive
         apt-get update
-        apt-get install -y -o DPkg::Lock::Timeout=300 ubuntu-desktop-minimal python3-gi gir1.2-atspi-2.0
+        \(desktopInstallScript)
         echo uinput > /etc/modules-load.d/hobo.conf
         echo 'KERNEL=="uinput", SUBSYSTEM=="misc", OWNER="\(Conventions.username)", MODE="0600"' > /etc/udev/rules.d/70-hobo-uinput.rules
         \(CloudInit.agentPath) gnome-extension

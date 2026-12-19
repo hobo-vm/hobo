@@ -124,7 +124,12 @@ global VMs on 2026-11-01.
    `ubuntu-desktop-minimal`, has GDM log `hobo` in at boot, masks GNOME's welcome wizards
    (`gnome-initial-setup`'s first-login and post-upgrade user services), turns off screen
    blanking and lock, and turns accessibility on for GUI testing (decision 21); `--server` leaves
-   it out.
+   it out. The step tries the install up to three times (2026-12-18, #124): Ubuntu's firefox
+   package downloads snaps as it installs, which apt doesn't retry, and those downloads now and
+   then break (`local error: tls: bad record MAC`; why isn't known). The retry is in this step
+   rather than in how `create` runs any step, since a recipe's own steps may not be safe to run
+   twice. Firefox stays, as the browser UI tests use, and is named in the install: the desktop only
+   recommends it, so a second try would otherwise succeed without it.
    `--os windows` has no catalog: Microsoft offers no download Hobo could pin, so `init` takes the
    path of an ISO the user downloaded, and hashes and checks it. `--os ios` lists the iOS simulator
    runtimes Xcode has installed, and the device types of one (decision 28). `--os android` lists the
@@ -221,7 +226,10 @@ global VMs on 2026-11-01.
        Spotlight imported every app in `/System/Applications`; the hang came after hours of UI
        tests in that clone. A throwaway VM rarely needs search, and with indexing off, `mdfind`
        returns no results at once. `mdutil` keeps the setting on each volume, so clones and
-       restarts keep it. A recipe that needs Spotlight runs `mdutil -a -i on` in a provision step;
+       restarts keep it. Turning it off is tried again for up to 5 minutes, until both `/` and the
+       data volume say that indexing is off: while Spotlight is still busy with a volume, mdutil
+       exits 1 (`unable to perform operation. (-402)`, on stdout), which ended a create on a loaded
+       Mac (2026-12-18, #117). A recipe that needs Spotlight runs `mdutil -a -i on` in a provision step;
        a recipe key for it was rejected, since it would add a key and a code path for a rare need.
        The insecure key stays: a per-VM key is deferred (decided 2026-11-01, issue #33). The boot then waits (up to
        5 min) for the first auto-login to finish, signalled by the user's tccd opening its TCC.db:
@@ -1282,6 +1290,8 @@ global VMs on 2026-11-01.
       returns the app's pid and the two files its stdout and stderr go to, in the device's own
       filesystem inside the bundle. `launch --wait` follows those files until the pid is gone.
       It exits 0 however the app ended: `simctl launch --console` reports no exit status either.
+      An app that exits at once can be gone before `simctl` reports its launch, which it then calls
+      a failure: `--wait` takes that as a run that is over and passes its output on (#118).
       `hobo app` refuses a VM; an Android emulator's APKs fit here too (decision 29).
     - **Screenshots.** The simulator's process takes one itself (`simctl io screenshot`, a control
       request of its own), where a VM's is a command run in the guest. `--crop` works on the PNG

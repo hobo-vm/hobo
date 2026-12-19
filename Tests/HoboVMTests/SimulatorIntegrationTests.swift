@@ -14,6 +14,8 @@ import Testing
 @Suite(.enabled(if: integrationEnabled && environment["HOBO_IOS_SIMULATOR"] != ""), .serialized)
 struct SimulatorIntegrationTests {
     /// A command-line program in an app bundle: all a simulator needs to install and launch it.
+    /// It stays up a moment, since the simulator may start an app that exits at once a second time,
+    /// and so print its output twice; with `--quick` it is such an app (#118).
     /// With `--ui` it is a SwiftUI app instead, whose sheet's navigation bar has Cancel and Done,
     /// which VoiceOver's view of the tree leaves out (#77).
     static let probeSource = """
@@ -45,6 +47,7 @@ struct SimulatorIntegrationTests {
                 print("probe: GREETING=\\(ProcessInfo.processInfo.environment["GREETING"] ?? "unset") args=\\(Array(CommandLine.arguments.dropFirst()))")
                 FileHandle.standardError.write(Data("probe on stderr\\n".utf8))
                 if CommandLine.arguments.contains("--stay") { sleep(600) }
+                if !CommandLine.arguments.contains("--quick") { sleep(2) }
             }
         }
         """
@@ -292,6 +295,11 @@ struct SimulatorIntegrationTests {
         #expect(try session.run(["app", "terminate", "sim", "app.hobo.probe"]).status == 0, "one that isn't running is fine")
         let waited = try session.run(["app", "launch", "sim", "app.hobo.probe", "--wait", "--env", "GREETING=again"])
         #expect(waited.status == 0 && waited.text == "probe: GREETING=again args=[]\n", "\(waited.text)")
+        // One that exits at once may be gone before the simulator reports its launch: still a run.
+        for _ in 1...5 {
+            let quick = try session.run(["app", "launch", "sim", "app.hobo.probe", "--wait", "--", "--quick"])
+            #expect(quick.status == 0 && quick.text.contains("args=[\"--quick\"]\n"), "\(quick.text)")
+        }
 
         try driveTheUI(session, work: work)
 

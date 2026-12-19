@@ -381,6 +381,16 @@ import Testing
         #expect(!Recipe.template(pinnedTo: image, desktop: false).contains("ubuntu-desktop-minimal"))
     }
 
+    /// The kept Linux VM is built with the steps a user's recipe gets.
+    @Test func theKeptLinuxVMHasTheDesktopStep() throws {
+        let recipes = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "HoboVMTests/recipes")
+        let recipe = try Recipe.parse(
+            String(contentsOf: recipes.appending(path: "linux.toml"), encoding: .utf8), directory: recipes
+        )
+        #expect(recipe.provisioners.map(\.inline) == [Recipe.desktopScript])
+    }
+
     private var ubuntuImage: UbuntuCatalog.Image {
         UbuntuCatalog.Image(
             name: "Ubuntu 26.04 LTS", version: "26.04", codename: "Resolute Raccoon", lts: true, serial: "20261016",
