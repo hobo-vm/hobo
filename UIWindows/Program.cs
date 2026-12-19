@@ -115,8 +115,13 @@ namespace Hobo
         static AutomationElement Updated(AutomationElement element, CacheRequest request) =>
             Read(() => element.GetUpdatedCache(request) ?? throw new IndexOutOfRangeException());
 
+        /// What's in `root` that meets `condition`. A match whose answer is torn can come back as null too.
         static List<AutomationElement> FindAll(AutomationElement root, TreeScope scope, Condition condition) =>
-            Read(() => root.FindAll(scope, condition).Cast<AutomationElement>().ToList());
+            Read(() =>
+            {
+                var found = root.FindAll(scope, condition).Cast<AutomationElement>().ToList();
+                return found.Any(element => element == null) ? throw new IndexOutOfRangeException() : found;
+            });
 
         static AutomationElement ParentOf(AutomationElement element) => Read(() => TreeWalker.ControlViewWalker.GetParent(element));
 
