@@ -80,15 +80,28 @@ const (
 
 const maxFrame = 1 << 20
 
-// frameWriter serialises frames from several goroutines (a command's stdout and stderr).
+// frameWriter serialises frames from several goroutines (a command's stdout and stderr). After a
+// write fails it sends nothing more, whoever asks: the failed frame may have gone out in part, and
+// the host would read the next one's header out of the middle of it; or not at all, and an exit
+// frame would then call output with a hole in it a success. The connection ends without an exit
+// frame instead, which fails the request on the host.
 type frameWriter struct {
-	mu sync.Mutex
-	w  io.Writer
+	mu     sync.Mutex
+	w      io.Writer
+	failed error
 }
 
 func (f *frameWriter) write(kind byte, payload []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failed != nil {
+		return f.failed
+	}
+	f.failed = f.send(kind, payload)
+	return f.failed
+}
+
+func (f *frameWriter) send(kind byte, payload []byte) error {
 	for {
 		chunk := payload
 		if len(chunk) > maxWrite {
