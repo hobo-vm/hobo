@@ -67,7 +67,7 @@ ready() { # ready: a Mac the tests can run on
 }
 kept() { (IFS=,; echo "{\"vms\": [$*]}") >"$DATA/vms"; }
 run() { # run [VARIABLE=VALUE...]: runs the script, its exit status in $status
-    env HOBO_MACOS_VM=mac HOBO_LINUX_VM=lin HOBO_WINDOWS_VM=win HOBO_INTEGRATION_WAIT=30 "$@" \
+    env -u HOBO_TEST_GUESTS HOBO_MACOS_VM=mac HOBO_LINUX_VM=lin HOBO_WINDOWS_VM=win HOBO_INTEGRATION_WAIT=30 "$@" \
         "$work/repo/scripts/integration-test.sh" >"$work/out.log" 2>&1
     status=$?
 }
@@ -169,6 +169,40 @@ check "a screen that locks during the tests is reported, with when" \
 check "and the exit status is still the tests'" [ "$status" = 1 ]
 run HOBO_MACOS_VM= HOBO_LINUX_VM= HOBO_WINDOWS_VM=
 check "but not when no kept VM is used" silent
+run HOBO_TEST_GUESTS="android ios"
+check "nor when HOBO_TEST_GUESTS has no guest with a kept VM" silent
+
+ready
+kept
+touch "$DATA/locked"
+printf '201\n202\n' >"$DATA/guests"
+run HOBO_TEST_GUESTS="android ios" HOBO_INTEGRATION_WAIT=0
+check "guests without kept VMs need no kept VM, unlocked screen or macOS slot" passed
+check "and nothing is said" silent
+ready
+kept "$(vm lin stopped linux)"
+printf '201\n202\n' >"$DATA/guests"
+run HOBO_TEST_GUESTS="ios linux" HOBO_INTEGRATION_WAIT=0
+check "a run of Linux needs only its kept VM, and no macOS slot" passed
+touch "$DATA/locked"
+rm "$DATA/calls"
+run HOBO_TEST_GUESTS=linux HOBO_INTEGRATION_WAIT=0
+check "but an unlocked screen" refused
+check "and it says so" says "the screen to be unlocked"
+run HOBO_TEST_GUESTS=linux HOBO_LINUX_VM= HOBO_INTEGRATION_WAIT=0
+check "unless its kept VM's name is empty" passed
+ready
+kept
+run HOBO_TEST_GUESTS="macos windows"
+check "the kept VMs of the guests wanted must be there" refused
+check "macOS's" says "there is no kept VM mac:"
+check "and Windows's" says "there is no kept VM win:"
+check "but not those of the others" eval '! says "there is no kept VM lin:"'
+ready
+printf '201\n202\n' >"$DATA/guests"
+run HOBO_TEST_GUESTS=macos HOBO_MACOS_VM= HOBO_INTEGRATION_WAIT=0
+check "macOS needs a slot without a kept VM too" refused
+check "and it says so" says "a macOS VM slot"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "all checks passed"; else echo "$failures check(s) failed"; exit 1; fi

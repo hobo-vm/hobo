@@ -24,8 +24,17 @@ limit=$((10#$limit)) # 08 is eight, not a bad octal number
 poll=5
 say() { echo "integration-test: $*" >&2; }
 
+# Whether the run tests the guest $1: HOBO_TEST_GUESTS names those it does, separated by spaces, and
+# unset means all of them.
+wanted() { [[ " ${HOBO_TEST_GUESTS-macos linux windows ios android} " == *" $1 "* ]]; }
+
+# The kept VMs the run clones, each empty when its guest isn't wanted or its name is set empty.
+macos_vm="" linux_vm="" windows_vm=""
+if wanted macos; then macos_vm=${HOBO_MACOS_VM-}; fi
+if wanted linux; then linux_vm=${HOBO_LINUX_VM-}; fi
+if wanted windows; then windows_vm=${HOBO_WINDOWS_VM-}; fi
 # Only the tests on kept VMs suspend and resume a guest, which is what a locked screen breaks.
-resumes=${HOBO_MACOS_VM-}${HOBO_LINUX_VM-}${HOBO_WINDOWS_VM-}
+resumes=$macos_vm$linux_vm$windows_vm
 
 # Virtualization refuses to restore a VM's saved state ("permission denied") while the screen is
 # locked (issue #59).
@@ -77,13 +86,15 @@ check_host() {
         hopeless="  $HOBO_BIN list failed"$'\n'
         return
     fi
-    check_kept_vm "${HOBO_MACOS_VM-}" macOS
-    check_kept_vm "${HOBO_LINUX_VM-}" linux
-    check_kept_vm "${HOBO_WINDOWS_VM-}" windows
+    check_kept_vm "$macos_vm" macOS
+    check_kept_vm "$linux_vm" linux
+    check_kept_vm "$windows_vm" windows
     if [ -n "$resumes" ] && screen_locked; then
         waiting+="  the screen to be unlocked: a suspended VM can't be resumed while it is locked"$'\n'
     fi
-    # Whatever HOBO_MACOS_VM is: macOSBuild always runs. The tests run one macOS guest at a time.
+    # Whatever HOBO_MACOS_VM is: macOSBuild runs whenever macos is wanted. The tests run one macOS
+    # guest at a time.
+    wanted macos || return 0
     guests=$(macos_guests)
     if [ "$(grep -c . <<< "$guests")" -ge 2 ]; then
         waiting+="  a macOS VM slot: a Mac runs two macOS VMs at most, and these are running:"$'\n'
