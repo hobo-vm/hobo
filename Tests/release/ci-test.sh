@@ -341,6 +341,12 @@ ci tick
 check "nor are VM tests that can't run on this Mac a failure of main" \
     [ "$(status_of hobo/vm-tests)" = "pending: waiting for the Mac: there is no kept VM macos27: make test-vms builds it" ]
 
+reset
+printf 'echo "integration-test: can%st run the tests:" >&2\necho "  %s/ci/checkout/.build/hobo/bin/hobo list failed" >&2\nexit 2\n' "'" "$HOME" >"$data/make-integration-test"
+ci tick
+check "what the Mac lacks goes in the status without the home folder" \
+    [ "$(status_of hobo/vm-tests)" = "pending: waiting for the Mac: ~/ci/checkout/.build/hobo/bin/hobo list failed" ]
+
 # --- GitHub out of reach ---
 
 reset

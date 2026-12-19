@@ -179,6 +179,8 @@ vm_pass() { # vm_pass LOG [MAKE ARGUMENT...]
     # The two ways integration-test.sh says it ran no test, each followed by what it lacked.
     NOT_READY=$(grep -A 1 -E "^integration-test: (no tests were run|can't run the tests)" "$LOGS/$log" |
         sed -n -E '2s/^ +//p')
+    # It goes in a public status, and can name a path (`<hobo> list failed`).
+    NOT_READY=${NOT_READY//"$HOME"/\~}
     if [ "$status" -ne 0 ] && [ -n "$NOT_READY" ]; then
         say "the Mac isn't ready for the VM tests: ${NOT_READY}"
         return "$NOT_RUN"
