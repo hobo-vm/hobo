@@ -10,7 +10,8 @@
 # UNPUSHED=1 releases the newest commit of this repo's own main instead, for a fix that mustn't be
 # public before the version that has it. Nothing is recorded for a commit that isn't on origin, so
 # the tests run here, as with FULL_TEST=1. It refuses when origin's main has a commit that main here
-# lacks. The commits become public with the release's tag, the first thing published.
+# lacks, and when main here has none of its own. The commits become public with the release's tag,
+# the first thing published.
 #
 # Everything happens in a clone of its own, ~/.hobo/release/checkout, deleted at the end. The
 # checkout this is run from, its branches and its tags are left alone, so it may be on any branch,
@@ -179,6 +180,9 @@ FROM="origin's main"
 if [ -n "${UNPUSHED:-}" ]; then
     git merge-base --is-ancestor "$BASE" "$here" ||
         die "origin's main has commits that main here doesn't: pull them into it, then try again"
+    # Also when there is no main here. The fix is then somewhere else, and wouldn't be released.
+    [ "$unpushed" != 0 ] ||
+        die "there is no main here with commits that origin's main doesn't have: commit the fix to main, or release origin's main without UNPUSHED"
     git merge -q --ff-only "$here"
     BASE=$here
     FROM="main here (${unpushed} commit(s) ahead of origin's)"

@@ -545,6 +545,21 @@ for main_here in "$unpushed" "$base"; do
         [ "$(on_origin for-each-ref --format='%(objectname)') $(ls "$HOBO_HOME")" = "$elsewhere " ]
 done
 on_origin update-ref refs/heads/main "$base"
+
+# The fix isn't on main here: main is the same as origin's, or there is none.
+for main_here in same none; do
+    reset
+    export UNPUSHED=1
+    g update-ref refs/heads/main "$base"
+    [ "$main_here" = same ] || g update-ref -d refs/heads/main
+    release y
+    check "UNPUSHED refuses when nothing is unpushed (main here: $main_here)" \
+        said "there is no main here with commits that origin's main doesn't have"
+    check "before anything" [ ! -e "$data/make.log" ]
+    check "and leaves origin as it was, and no clone" \
+        [ "$(on_origin for-each-ref --format='%(objectname)') $(ls "$HOBO_HOME")" = "$base " ]
+done
+g update-ref refs/heads/main "$base"
 g checkout -q -f main
 
 # Someone merges into origin's main while the release is being built.

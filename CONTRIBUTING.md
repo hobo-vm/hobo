@@ -161,7 +161,7 @@ make release UNPUSHED=1      # your own main, with commits origin doesn't have y
 `UNPUSHED=1` is for a fix that mustn't be public before the version that has it. Commit it to your
 `main`, don't push, and release: the tests run here, as with `FULL_TEST=1`, and the commits become
 public with the release's tag, right after you say yes. It refuses when `origin`'s `main` has
-commits yours doesn't.
+commits yours doesn't, and when yours has none that `origin`'s doesn't.
 
 It works in a clone of its own, `~/.hobo/release/checkout`, so you can run it from any branch, and go
 on making worktrees and merging while it runs. `scripts/release.sh` does this:
