@@ -224,6 +224,42 @@ import Testing
         for await _ in hungUp { break }
     }
 
+    /// As Ctrl-C does to a `hobo create` stuck on its guest.
+    @Test(.timeLimit(.minutes(1))) func cancellingTheCallerEndsATimeLimitWhoseBodyIgnoresIt() async {
+        let (started, start) = AsyncStream<Void>.makeStream()
+        let caller = Task {
+            try await withTimeLimit(.seconds(600), "x") {
+                start.yield()
+                await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
+            }
+        }
+        for await _ in started { break }
+        caller.cancel()
+        await #expect(throws: CancellationError.self) { try await caller.value }
+    }
+
+    /// The guest must not be sent a command hobo has already reported as timed out.
+    @Test(.timeLimit(.minutes(1))) func aConnectionThatCompletesPastTheTimeLimitIsClosedUnused() async throws {
+        var fds: [Int32] = [0, 0]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+        let ours = AgentSocket(fd: fds[0]), theirs = AgentSocket(fd: fds[1])
+        defer { theirs.close() }
+        let (limitPassed, passLimit) = AsyncStream<Void>.makeStream()
+        let agent = GuestAgent(connect: {
+            // A task of its own, so that the limit's cancellation doesn't end the wait.
+            await Task { for await _ in limitPassed { break } }.value
+            return ours
+        })
+        await #expect(throws: VMError.self) {
+            try await withTimeLimit(.milliseconds(100), "x") { try await agent.run("true", quiet: true) }
+        }
+        passLimit.yield()
+        let received = await withCheckedContinuation { continuation in
+            Thread.detachNewThread { continuation.resume(returning: try? theirs.readLine()) }
+        }
+        #expect(received == nil)
+    }
+
     /// A frame longer than the agent's limit goes as several, which read back as the whole.
     @Test func aLongPayloadIsSplitIntoFramesTheAgentAccepts() throws {
         var fds: [Int32] = [0, 0]
