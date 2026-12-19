@@ -294,11 +294,12 @@ single() {
     fi
     failed=$(failed_in "$LOGS/$log" "$name")
     count=$(grep -c . <<< "$failed")
-    while IFS= read -r test; do
-        [ -z "$reported" ] || break
-        url=$(report_failure "$test" "$LOGS/$log" "in ${name} after a merge")
-        [ -n "$link" ] || link=$url
-    done <<< "$failed"
+    if [ -z "$reported" ]; then
+        while IFS= read -r test; do
+            url=$(report_failure "$test" "$LOGS/$log" "in ${name} after a merge")
+            [ -n "$link" ] || link=$url
+        done <<< "$failed"
+    fi
     if [ "$count" -eq 1 ]; then
         set_status "$context" failure "failed: ${failed}" "$link"
     else
