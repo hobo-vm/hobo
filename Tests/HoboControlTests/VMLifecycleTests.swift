@@ -528,8 +528,6 @@ import Testing
         }
     }
 
-    /// `start --wait-for-slot` tries again for as long as the limit refuses, says once who holds
-    /// the slots, and says again when that changes, but not when only their time left does.
     /// Its process runs on, with nothing left that could find it to stop it.
     @Test func aVMDeletedWhileItStartsFailsTheStartAndStopsItsProcess() async throws {
         defer { cleanUp() }
@@ -557,6 +555,8 @@ import Testing
         try await exit.value
     }
 
+    /// `start --wait-for-slot` tries again for as long as the limit refuses, says once who holds
+    /// the slots, and says again when that changes, but not when only their time left does.
     @Test func waitingForAMacSlotTriesUntilOneIsFree() async throws {
         defer { cleanUp() }
         let logged = Mutex<[String]>([])
