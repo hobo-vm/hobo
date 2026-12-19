@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -14,13 +16,14 @@ import (
 // socket calls are ws2_32's own.
 
 var (
-	ws2         = syscall.NewLazyDLL("ws2_32.dll")
-	procBind    = ws2.NewProc("bind")
-	procListen  = ws2.NewProc("listen")
-	procAccept  = ws2.NewProc("accept")
-	procConnect = ws2.NewProc("connect")
-	procRecv    = ws2.NewProc("recv")
-	procSend    = ws2.NewProc("send")
+	ws2          = syscall.NewLazyDLL("ws2_32.dll")
+	procBind     = ws2.NewProc("bind")
+	procListen   = ws2.NewProc("listen")
+	procAccept   = ws2.NewProc("accept")
+	procConnect  = ws2.NewProc("connect")
+	procRecv     = ws2.NewProc("recv")
+	procSend     = ws2.NewProc("send")
+	procShutdown = ws2.NewProc("shutdown")
 )
 
 // The most a frame carries on its way out: a whole frame, except on macOS (vsock_darwin.go).
@@ -33,7 +36,21 @@ const (
 	socketError   = -1
 	invalidSocket = ^uintptr(0)
 	cidAny        = 0xFFFFFFFF
+	sdBoth        = 2
 )
+
+// What a send fails with while the host has no room for more: viosock up to 0.1.302 fails it with
+// STATUS_BUFFER_TOO_SMALL rather than wait, even on a blocking socket (VIOSockTxEnqueue). Its
+// Winsock provider passes that on as it is, or in later builds as WSAEFAULT, which it can't mean
+// here otherwise: the buffer is always a good one.
+const (
+	statusBufferTooSmall = syscall.Errno(0xC0000023)
+	wsaEFAULT            = syscall.Errno(10014)
+)
+
+func isNoRoom(err error) bool {
+	return errors.Is(err, statusBufferTooSmall) || errors.Is(err, wsaEFAULT)
+}
 
 // struct sockaddr_vm, as viosock has it: no flags or padding after the CID.
 type sockaddrVM struct {
@@ -159,21 +176,28 @@ func (c *vsockConn) Read(b []byte) (int, error) {
 	return int(n), nil
 }
 
+// Write sends all of b, waiting while the host has no room for it. Giving up on the host ends the
+// connection both ways, so that the request's reader stops its command and the host isn't left
+// waiting for the rest.
 func (c *vsockConn) Write(b []byte) (int, error) {
-	written := 0
-	for written < len(b) {
-		chunk := b[written:]
-		if len(chunk) > 1<<30 {
-			chunk = chunk[:1<<30]
-		}
-		r, _, err := procSend.Call(uintptr(c.s), uintptr(unsafe.Pointer(&chunk[0])), uintptr(len(chunk)), 0)
-		n := int32(r)
-		if n == socketError {
-			return written, fmt.Errorf("vsock send: %w", err)
-		}
-		written += int(n)
+	n, err := sendAll(b, c.send, isNoRoom, time.Sleep)
+	if errors.Is(err, errNoRoom) {
+		procShutdown.Call(uintptr(c.s), sdBoth)
 	}
-	return written, nil
+	return n, err
+}
+
+// send sends some of b, which isn't empty, and says how much.
+func (c *vsockConn) send(b []byte) (int, error) {
+	if len(b) > 1<<30 {
+		b = b[:1<<30]
+	}
+	r, _, err := procSend.Call(uintptr(c.s), uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), 0)
+	n := int32(r)
+	if n == socketError {
+		return 0, fmt.Errorf("vsock send: %w", err)
+	}
+	return int(n), nil
 }
 
 func (c *vsockConn) Close() error {

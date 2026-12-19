@@ -475,6 +475,17 @@ global VMs on 2026-11-01.
     - A macOS guest's agent sends at most 4 KB a frame (2026-11-17): a macOS 15 guest's vsock
       loses data sent in io.Copy's 32 KB writes, and the host then reads a frame header out of the
       middle of a command's output, 1 to 2 MB in. macOS 27 guests take either.
+    - A Windows guest's agent sends again what viosock refuses (2026-12-19, #132). While the host has
+      no room for more, viosock 0.1.302 fails a send with `STATUS_BUFFER_TOO_SMALL`, on a blocking
+      socket too, where it should wait; on a Mac with 8 GB every screenshot met that, and failed. The
+      agent pauses (1 to 50 ms) and tries again, for up to 5 minutes of pauses in which the host
+      takes nothing, then ends the connection. Rejected: a 4 KB cap as on macOS, which only makes a
+      refusal rarer. virtio-win's source waits since August 2026, but no release hobo installs has
+      it, and kept VMs keep the driver they were built with.
+    - After a write to the host fails, the agent sends nothing more on that connection, in any guest
+      (2026-12-19, #132). It used to go on with the next frame, so the host read a header out of the
+      middle of the failed one, or, when the header itself was refused, missed a whole frame of
+      output and still got exit status 0. Now the request ends without an exit frame, an error.
     - `exec` runs a command line in `hobo`'s login shell, as sshd does, with a login's
       environment (`HOME`, `USER`, `SHELL`, a system `PATH`, and on Linux the user's runtime
       directory), so the commands written for SSH (`sudo -n …`, the GUI scripts) run unchanged.

@@ -12,6 +12,8 @@ says how the file is kept).
 
 ### Fixed
 
+- `hobo screenshot`, `hobo cp` and `hobo exec` no longer lose data on its way out of a Windows guest when the Mac is slow to take it. They failed with `hobo-agent sent a frame of unknown type` or `closed the connection before the request finished`, every time for a screenshot on a Mac with 8 GB, and data that still can't be sent now always ends in an error, where a gap could have passed for success. Windows VMs you already have get the fix when they next start (#132)
+
 ## 0.11.0 - 2026-12-19
 
 ### Added
