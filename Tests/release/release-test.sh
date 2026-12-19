@@ -387,9 +387,17 @@ check "the clone a killed release left is replaced" said "release: cancelled"
 check "and leaves nothing" nothing_left
 
 leftover $$
+release n
+check "also when another process has its ID by now" said "release: cancelled"
+
+(exec -a scripts/release.sh sleep 60) &
+running=$!
+leftover "$running"
 release y
-check "a release that is running stops a second" said "another release is running (process $$"
+check "a release that is running stops a second" said "another release is running (process $running"
 check "and its clone stays" [ -d "$release_dir/checkout" ]
+kill "$running"
+wait "$running" 2>/dev/null
 
 leftover "$ended"
 echo 0.9.0 >"$release_dir/publishing"

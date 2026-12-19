@@ -146,7 +146,9 @@ if ! mkdir "$RELEASE_DIR" 2> /dev/null; then
     [ ! -e "$RELEASE_DIR/publishing" ] ||
         die "$(cat "$RELEASE_DIR/publishing") was published in part, from ${CHECKOUT}: finish it by hand, then delete ${RELEASE_DIR}"
     pid=$(cat "$RELEASE_DIR/pid" 2> /dev/null || true)
-    [ -z "$pid" ] || ! kill -0 "$pid" 2> /dev/null || die "another release is running (process ${pid}, in ${RELEASE_DIR})"
+    # By its command too: after a restart, another process may have the ID of the release that died.
+    [ -z "$pid" ] || ! ps -o command= -p "$pid" 2> /dev/null | grep -F release.sh > /dev/null ||
+        die "another release is running (process ${pid}, in ${RELEASE_DIR})"
     rm -rf "$RELEASE_DIR"
     mkdir "$RELEASE_DIR"
 fi
