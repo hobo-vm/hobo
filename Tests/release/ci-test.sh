@@ -364,6 +364,19 @@ ci tick
 check "the next tick posts them" [ "$(status_of hobo/test)$(status_of hobo/vm-tests)" = "success: passedsuccess: passed" ]
 check "without running the tests again" [ ! -e "$data/make.log" ]
 
+# --- old logs ---
+
+reset
+ci tick
+other="$ci_home/logs/0123456789abcdef0123456789abcdef01234567"
+mkdir -p "$other"
+touch -t 202001010000 "$other" "$ci_home/logs/$sha"
+rm "$data/make.log"
+ci tick
+check "a commit's logs older than LOG_DAYS are deleted" [ ! -e "$other" ]
+check "but not those of the commit under test, though as old, so a main unchanged that long isn't tested again" \
+    [ ! -e "$data/make.log" ]
+
 # --- the nightly ---
 
 fresh="HOBO_MACOS_VM=nightly-macos HOBO_LINUX_VM=nightly-linux HOBO_WINDOWS_VM="
