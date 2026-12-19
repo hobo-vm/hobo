@@ -10,7 +10,7 @@ import Virtualization
 /// (`AgentFrame`) both ways. Closing the connection cancels the request, and the agent kills what
 /// it started.
 public struct GuestAgent: GuestShell {
-    /// Opens a connection to the agent's port; `GuestVM.connectToAgent`.
+    /// Opens a connection to the agent's port, within the time limit `init` gives it.
     let connect: @Sendable () async throws -> AgentSocket
     /// Whom commands run as and copies read and write as.
     var user = Conventions.username
@@ -19,6 +19,41 @@ public struct GuestAgent: GuestShell {
     public static let agentPort: UInt32 = 1101
     /// The agent's `protocolVersion`.
     static let protocolVersion = 2
+
+    /// How long the guest may take to accept a connection. It accepts or refuses one at once; this
+    /// leaves room for a busy guest.
+    static let connectionLimit: Duration = .seconds(30)
+
+    /// `connect` opens a connection (`GuestVM.connectToAgent`). VZ may never complete one, and
+    /// ignores its task's cancellation (#18), so every request's is given up on after
+    /// `connectionLimit`, not counting the time `isPaused` says the VM is paused: a provision's next
+    /// step can come during a snapshot save, and connects once the guest runs on. Only opening the
+    /// connection is limited, never the request made on it.
+    init(
+        connectionLimit: Duration = Self.connectionLimit, isPaused: @escaping @Sendable () async -> Bool = { false },
+        connect: @escaping @Sendable () async throws -> AgentSocket
+    ) {
+        self.connect = {
+            try await withTimeLimit(
+                AgentError.unreachable("the guest didn't accept the connection within \(connectionLimit)"),
+                after: {
+                    let steps = 30
+                    for _ in 0..<steps {
+                        repeat { try await Task.sleep(for: connectionLimit / steps, clock: .suspending) } while await isPaused()
+                    }
+                }
+            ) {
+                let socket = try await connect()
+                // Too late, or the caller was cancelled: nobody is left to use it. One that completes
+                // just as that happens is dropped on the way to the caller, and closed by its deinit.
+                if Task.isCancelled {
+                    socket.close()
+                    throw CancellationError()
+                }
+                return socket
+            }
+        }
+    }
 
     @discardableResult
     public func run(_ command: String, quiet: Bool) async throws -> Int32 {
@@ -625,7 +660,7 @@ extension GuestVM {
 
     /// The guest's agent, reached through this VM.
     public var agent: GuestAgent {
-        GuestAgent(connect: { @Sendable [weak self] in
+        GuestAgent(isPaused: { @Sendable [weak self] in await self?.isPaused ?? false }, connect: { @Sendable [weak self] in
             guard let self else { throw AgentError.unreachable("the VM is gone") }
             return try await self.connectToAgent()
         })

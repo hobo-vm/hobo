@@ -12,7 +12,7 @@ says how the file is kept).
 
 ### Fixed
 
-- `hobo create` of a Windows VM no longer now and then hangs for good at "Booting", once Windows is installed: when the guest doesn't answer hobo it is asked again, and if it never does, create stops with an error. `hobo stop` no longer waits for good on such a guest either, and nor does `hobo start` as the guest boots or resumes (#18)
+- `hobo create` of a Windows VM no longer now and then hangs for good at "Booting", once Windows is installed: when the guest doesn't answer hobo it is asked again, and if it never does, create stops with an error. `hobo stop` no longer waits for good on such a guest either, and nor does `hobo start` as the guest boots or resumes. When a guest doesn't accept hobo's connection within 30 seconds, `hobo exec`, `cp` and `ui` stop with an error that says so, and `hobo start` after `hobo set --disk` carries on and leaves growing the guest's filesystem to the next start; a command that has started still runs as long as it needs (#18)
 
 ## 0.11.0 - 2026-12-19
 

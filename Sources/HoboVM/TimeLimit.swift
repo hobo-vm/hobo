@@ -7,6 +7,13 @@ import Foundation
 func withTimeLimit<T: Sendable>(
     _ limit: Duration, _ what: String, _ body: @escaping @Sendable () async throws -> T
 ) async throws -> T {
+    try await withTimeLimit(VMError.timedOut(what), after: { try await Task.sleep(for: limit, clock: .suspending) }, body)
+}
+
+/// As above, with the limit reached when `expiry` returns, and `error` thrown then.
+func withTimeLimit<T: Sendable>(
+    _ error: any Error, after expiry: @escaping @Sendable () async throws -> Void, _ body: @escaping @Sendable () async throws -> T
+) async throws -> T {
     let (results, result) = AsyncThrowingStream<T, any Error>.makeStream()
     let work = Task {
         do {
@@ -17,8 +24,8 @@ func withTimeLimit<T: Sendable>(
         }
     }
     let timer = Task {
-        try await Task.sleep(for: limit, clock: .suspending)
-        result.finish(throwing: VMError.timedOut(what))
+        try await expiry()
+        result.finish(throwing: error)
     }
     defer {
         work.cancel()

@@ -482,8 +482,13 @@ global VMs on 2026-11-01.
       its failure is. `hobo stop` gives its shutdown command 2 minutes, then goes on to wait for
       the guest and force it off. Setting a resumed guest's clock and remounting its shares get a
       minute a command, then warn: `stop` waits for a snapshot save, which ends with the clock.
-      A recipe's steps have no limit, as `exec` has none: how long they take is
-      the recipe's business.
+      Opening a connection has a limit of its own, once for every request (`GuestAgent.init`): a
+      guest that hasn't accepted one after 30 s fails the request with an error that says so, be it
+      `exec`, `cp`, `ui`, the shared clipboard or growing a guest's disk at start, and one that
+      completes later is closed with nothing sent. Time the VM is paused doesn't count, since a
+      provision's next step can fall within a snapshot save. Once connected, a request runs as long
+      as it takes, above all a disk resize, which must not be cut short. A recipe's steps have no
+      other limit, as `exec` has none: how long they take is the recipe's business.
     - A macOS guest's agent sends at most 4 KB a frame (2026-11-17): a macOS 15 guest's vsock
       loses data sent in io.Copy's 32 KB writes, and the host then reads a frame header out of the
       middle of a command's output, 1 to 2 MB in. macOS 27 guests take either.
