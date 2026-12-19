@@ -124,7 +124,12 @@ global VMs on 2026-11-01.
    `ubuntu-desktop-minimal`, has GDM log `hobo` in at boot, masks GNOME's welcome wizards
    (`gnome-initial-setup`'s first-login and post-upgrade user services), turns off screen
    blanking and lock, and turns accessibility on for GUI testing (decision 21); `--server` leaves
-   it out.
+   it out. The step tries the install up to three times (2026-12-18, #124): Ubuntu's firefox
+   package downloads snaps as it installs, which apt doesn't retry, and those downloads now and
+   then break (`local error: tls: bad record MAC`; why isn't known). The retry is in this step
+   rather than in how `create` runs any step, since a recipe's own steps may not be safe to run
+   twice. Firefox stays, as the browser UI tests use, and is named in the install: the desktop only
+   recommends it, so a second try would otherwise succeed without it.
    `--os windows` has no catalog: Microsoft offers no download Hobo could pin, so `init` takes the
    path of an ISO the user downloaded, and hashes and checks it. `--os ios` lists the iOS simulator
    runtimes Xcode has installed, and the device types of one (decision 28). `--os android` lists the

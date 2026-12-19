@@ -19,7 +19,16 @@ inline = '''
 set -eu
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y -o DPkg::Lock::Timeout=300 ubuntu-desktop-minimal python3-gi gir1.2-atspi-2.0
+tries=1
+until apt-get install -y --fix-broken -o DPkg::Lock::Timeout=300 ubuntu-desktop-minimal firefox python3-gi gir1.2-atspi-2.0; do
+  if [ $tries -ge 3 ]; then
+    echo "The desktop could not be installed in $tries tries; apt's output above says why" >&2
+    exit 1
+  fi
+  tries=$((tries + 1))
+  echo "Installing the desktop failed, perhaps on a broken download; starting try $tries of 3" >&2
+  sleep 10
+done
 echo uinput > /etc/modules-load.d/hobo.conf
 echo 'KERNEL=="uinput", SUBSYSTEM=="misc", OWNER="hobo", MODE="0600"' > /etc/udev/rules.d/70-hobo-uinput.rules
 /usr/local/libexec/hobo-agent gnome-extension
