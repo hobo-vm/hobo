@@ -16,8 +16,9 @@ description: Install hobo, build a VM from a recipe, and log in.
 brew install hobo-vm/tap/hobo
 ```
 
-Homebrew installs the [latest release](https://github.com/hobo-vm/hobo/releases/latest) and signs
-it on your Mac. `brew upgrade hobo` moves to a newer one.
+Homebrew installs the [latest release](https://github.com/hobo-vm/hobo/releases/latest),
+which is signed with hobo's Developer ID and notarized by Apple. `brew upgrade hobo` moves to a
+newer one.
 
 ### Upgrading
 
