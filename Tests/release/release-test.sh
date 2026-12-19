@@ -80,10 +80,13 @@ repo="$work/repo"
 origin="$work/origin.git"
 mkdir -p "$repo/scripts"
 cp "$repo_root/scripts/release.sh" "$repo/scripts/"
+# changelog.sh check logs the tracker it would ask, and fails while $data/changelog-fails is there.
 cat >"$repo/scripts/changelog.sh" <<'EOF'
 #!/bin/bash
 case "$1" in
-    check) ;;
+    check)
+        git config --get todo.tracker >>"$RELEASE_TEST_DATA/changelog.log"
+        [ ! -e "$RELEASE_TEST_DATA/changelog-fails" ] ;;
     release) printf '\n## %s\n' "$2" >>ChangeLog.md ;;
     notes) echo "- Notes for $2" ;;
 esac
@@ -119,6 +122,7 @@ g() { git -C "$repo" "$@"; }
 g init -q -b main
 g config user.name test
 g config user.email test@example.com
+g config todo.tracker github
 g add -A
 g commit -q -m first
 git init -q --bare "$origin"
@@ -158,7 +162,7 @@ wait_for() {
 reset() {
     rm -f "${data:?}"/make-* "$data"/gh-fails "$data"/notarize-fails-* "$data"/identities "$data"/*.log \
         "$data"/started "$data"/during "$data"/main-tests \
-        "$data"/gh-release-fails "$data"/gh-release-hangs
+        "$data"/gh-release-fails "$data"/gh-release-hangs "$data"/changelog-fails "$data"/refused-pushes
     unset HOBO_SIGN_IDENTITY FULL_TEST
     rm -rf "$release_dir"
 }
@@ -239,6 +243,15 @@ check "FULL_TEST runs the tests here, before the package" \
     [ "$(cut -d ' ' -f 2 "$data/make.log" | tr '\n' ' ')" = "test integration-test release-test " ]
 check "and doesn't ask for the recorded result" [ ! -e "$data/ci.log" ]
 
+# --- closed issues with no changelog entry ---
+
+reset
+touch "$data/changelog-fails"
+release y
+check "a closed issue with no changelog entry stops the release" said "give each of those an entry under Unreleased"
+check "having asked the tracker this repo's own git config names" [ "$(cat "$data/changelog.log")" = github ]
+check "before anything" not_started
+
 # --- whatever the checkout it runs from has ---
 
 reset
@@ -268,6 +281,19 @@ check "also when origin's main has a commit this repo doesn't" said "main here h
 git -C "$origin" update-ref refs/heads/main "$base"
 g checkout -q -f -B main "$base"
 g branch -q -D topic
+
+# Origin's main is one commit past v1.2.0, and this repo has a newer tag that origin doesn't.
+reset
+g push -q origin "$base:refs/tags/v1.2.0"
+next=$(g commit-tree -p "$base" -m next "$base^{tree}")
+g push -q origin "$next:refs/heads/main"
+g tag v5.0.0 "$base"
+(unset VERSION && release n)
+check "the version is the next minor after origin's latest tag, whatever tags this repo has" \
+    said "Releasing 1.3.0 (previous: 1.2.0)"
+g tag -d v5.0.0 >/dev/null
+git -C "$origin" tag -d v1.2.0 >/dev/null
+git -C "$origin" update-ref refs/heads/main "$base"
 
 # --- signing and notarization ---
 
@@ -409,6 +435,13 @@ check "and its clone stays, to finish it from" [ -d "$release_dir/checkout" ]
 # --- publishing ---
 
 on_origin() { git -C "$origin" "$@"; }
+tap_base=$(git -C "$work/tap.git" rev-parse main)
+# unpublish: origin and the tap as they were before a release
+unpublish() {
+    on_origin tag -d v1.0.0 >/dev/null
+    on_origin update-ref refs/heads/main "$base"
+    git -C "$work/tap.git" update-ref refs/heads/main "$tap_base"
+}
 
 reset
 tarball_step
@@ -419,7 +452,7 @@ check "and says what is left to do, and where" \
     said "failed while publishing. Still to do, in $release_dir/checkout: gh release create;"
 check "and keeps the clone, marked as published in part" [ "$(cat "$release_dir/publishing")" = 1.0.0 ]
 check "with main on origin as it was" [ "$(on_origin rev-parse main)" = "$base" ]
-on_origin tag -d v1.0.0 >/dev/null
+unpublish
 
 reset
 tarball_step
@@ -432,7 +465,36 @@ check "a Ctrl-C while publishing ends the release with an error" [ $? = 1 ]
 check "and says what is left to do, and where" \
     said "interrupted while publishing. Still to do, in $release_dir/checkout: gh release create;"
 check "and keeps the clone" [ "$(cat "$release_dir/publishing")" = 1.0.0 ]
-on_origin tag -d v1.0.0 >/dev/null
+unpublish
+
+# Origin refuses as many pushes to main as $data/refused-pushes has lines, as it does when main moved
+# between the fetch and the push.
+cat >"$origin/hooks/update" <<'EOF'
+#!/bin/bash
+refused="$RELEASE_TEST_DATA/refused-pushes"
+[ "$1" = refs/heads/main ] && [ -s "$refused" ] || exit 0
+sed -i '' 1d "$refused"
+exit 1
+EOF
+chmod +x "$origin/hooks/update"
+
+reset
+tarball_step
+printf '1\n2\n3\n' >"$data/refused-pushes"
+release y
+check "a main that can't be pushed in three tries ends the release with an error" [ $? != 0 ]
+check "and says that only that is left to do" \
+    said "Still to do, in $release_dir/checkout: git pull --no-rebase origin main; git push origin HEAD:main. Then"
+check "and keeps the clone" [ "$(cat "$release_dir/publishing")" = 1.0.0 ]
+unpublish
+
+reset
+tarball_step
+echo 1 >"$data/refused-pushes"
+release y
+check "a push of main that is refused once is tried again" [ $? = 0 ]
+check "and main gets the release's commit" on_origin merge-base --is-ancestor v1.0.0 main
+unpublish
 
 # Someone merges into origin's main while the release is being built.
 reset
