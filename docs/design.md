@@ -472,6 +472,15 @@ global VMs on 2026-11-01.
       clone had waited 9h45m on a hung `mdfind`, and a running request holds an ephemeral VM's
       idle timeout, so nothing else ended it. A report on stderr after a silence was rejected,
       since such runs are unattended.
+    - **A ping is given up on after 30 s, and sent again** (2026-12-19, #18). `hobo create` of a
+      Windows VM hung three times, once for 13 hours, with the guest up and its agent running: it
+      stopped in the ping or in the first command after it, and the wait's 10 minutes were
+      checked only between pings. VZ's `connect` ignores its task's cancellation, so the limit
+      (`withTimeLimit`) leaves the request behind rather than wait for it, and a connection that
+      completes later is closed unused. Create's own steps in a Windows guest, and every create's
+      shutdown command, get 10 minutes each; precompiling that runs out of time is a warning, as
+      its failure is. A recipe's steps have no limit, as `exec` has none: how long they take is
+      the recipe's business.
     - A macOS guest's agent sends at most 4 KB a frame (2026-11-17): a macOS 15 guest's vsock
       loses data sent in io.Copy's 32 KB writes, and the host then reads a frame header out of the
       middle of a command's output, 1 to 2 MB in. macOS 27 guests take either.

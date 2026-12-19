@@ -156,6 +156,74 @@ import Testing
         #expect(await !GuestAgent(connect: { throw AgentError.unreachable("booting") }).isReachable())
     }
 
+    /// Whatever a ping is stuck on: an agent that takes it and never answers, or a connection that
+    /// never completes, which ignores its task's cancellation as VZ's does (#18).
+    enum StuckOn: CaseIterable { case answer, connection }
+
+    /// An agent that loses its first `lost` pings and answers the rest.
+    func agentLosing(_ lost: Int, on stuck: StuckOn) -> (agent: GuestAgent, pings: @Sendable () -> Int) {
+        let pings = Counter()
+        let answering = guestAgent { _, socket in
+            if stuck == .answer, pings.value <= lost {
+                // Holds the connection open until the host gives up on it.
+                _ = try socket.readFrame()
+                return
+            }
+            try sendExit(0, on: socket)
+        }
+        let agent = GuestAgent(connect: {
+            let ping = pings.increment()
+            if stuck == .connection, ping <= lost {
+                await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
+            }
+            return try await answering.connect()
+        })
+        return (agent, { pings.value })
+    }
+
+    final class Counter: Sendable {
+        private let count = Mutex(0)
+        var value: Int { count.withLock { $0 } }
+        func increment() -> Int { count.withLock { $0 += 1; return $0 } }
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: StuckOn.allCases)
+    func aLostPingIsGivenUpOnAndTheNextOneGetsThrough(stuck: StuckOn) async throws {
+        let (agent, pings) = agentLosing(1, on: stuck)
+        try await agent.waitUntilReachable(timeout: .seconds(30), pingLimit: .milliseconds(200))
+        #expect(pings() == 2)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: StuckOn.allCases)
+    func waitingForAnAgentThatNeverAnswersEndsAtTheTimeout(stuck: StuckOn) async throws {
+        let (agent, _) = agentLosing(.max, on: stuck)
+        // The ping's own limit is past the timeout, which cuts it short.
+        let error = await #expect(throws: VMError.self) {
+            try await agent.waitUntilReachable(timeout: .milliseconds(300), pingLimit: .seconds(600))
+        }
+        #expect(error.map { "\($0)" } == "timed out waiting for hobo-agent in the guest")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aTimeLimitPassesOnWhatItsBodyReturnsOrThrows() async throws {
+        #expect(try await withTimeLimit(.seconds(600), "x") { 7 } == 7)
+        await #expect(throws: AgentError.disconnected) {
+            try await withTimeLimit(.seconds(600), "x") { throw AgentError.disconnected }
+        }
+    }
+
+    /// The command must not run on in a guest hobo has given up on.
+    @Test(.timeLimit(.minutes(1))) func aCommandPastItsTimeLimitIsHungUpOn() async throws {
+        let (hungUp, hangUp) = AsyncStream<Void>.makeStream()
+        let agent = guestAgent { _, socket in
+            _ = try? socket.readFrame()
+            hangUp.yield()
+        }
+        await #expect(throws: VMError.self) {
+            try await withTimeLimit(.milliseconds(200), "x") { try await agent.run("sleep 600", quiet: true) }
+        }
+        for await _ in hungUp { break }
+    }
+
     /// A frame longer than the agent's limit goes as several, which read back as the whole.
     @Test func aLongPayloadIsSplitIntoFramesTheAgentAccepts() throws {
         var fds: [Int32] = [0, 0]

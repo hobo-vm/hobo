@@ -194,10 +194,14 @@ public struct VMCreator {
         let version = try await withVM(bundle, machine: machine) { vm, guest in
             try await precompileWindows(guest)
             if resizable { try await followWindowsDisplay(guest) }
-            let version = try await guest.output(WindowsGuest.versionCommand, what: "reading the Windows version")
+            let version = try await withTimeLimit(Self.guestStepLimit, "reading the Windows version") {
+                try await guest.output(WindowsGuest.versionCommand, what: "reading the Windows version")
+            }
             try await Provisioning.run(recipe, shell: guest, log: log)
             log("Cleaning up")
-            try await guest.check(WindowsGuest.cleanupCommand, what: "cleanup")
+            try await withTimeLimit(Self.guestStepLimit, "cleaning up in the guest") {
+                try await guest.check(WindowsGuest.cleanupCommand, what: "cleanup")
+            }
             try await shutDown(vm, shell: guest)
             return version
         }
@@ -209,26 +213,43 @@ public struct VMCreator {
         )
     }
 
+    /// How long each of create's own steps in a Windows guest, and any guest's shutdown command, may
+    /// take. They take seconds, or under a minute; a guest that never answers would otherwise hold
+    /// create for good (#18). The recipe's steps have no limit: how long they take is the recipe's business.
+    private static let guestStepLimit: Duration = .seconds(10 * 60)
+
     /// First, so that the PowerShells the recipe's steps start are quick too. `setup.ps1` has
     /// normally done it alongside OOBE, which leaves this a few seconds' check; it finishes
     /// whatever setup didn't. A VM without it works, its PowerShells only slower to start, so a
     /// failure is a warning.
     private func precompileWindows(_ guest: GuestAgent) async throws {
         log("Precompiling .NET Framework, for PowerShell")
-        let status = try await guest.run(WindowsGuest.precompileCommand)
-        if status != 0 {
-            log("warning: precompiling .NET Framework failed (\(status)), so each PowerShell takes about 350 ms longer to start in this VM")
+        let problem: String?
+        do {
+            let status = try await withTimeLimit(Self.guestStepLimit, "waiting for it to finish") {
+                try await guest.run(WindowsGuest.precompileCommand)
+            }
+            problem = status == 0 ? nil : "\(status)"
+        } catch VMError.timedOut(let what) {
+            problem = "timed out \(what)"
+        }
+        if let problem {
+            log("warning: precompiling .NET Framework failed (\(problem)), so each PowerShell takes about 350 ms longer to start in this VM")
         }
     }
 
     /// Windows starts at 1024×768 whatever the display offers, and remembers the size it's set to. From
     /// the next logon, `display-follower.ps1` keeps it at the display's size, which follows the window.
     private func followWindowsDisplay(_ guest: GuestAgent) async throws {
-        let status = try await guest.exec(WindowsGuest.setDisplayCommand, gui: true, platform: WindowsVMBundle.self) { [log] _, data in
-            log(String(decoding: data, as: UTF8.self))
+        let status = try await withTimeLimit(Self.guestStepLimit, "setting the display size") { [log] in
+            try await guest.exec(WindowsGuest.setDisplayCommand, gui: true, platform: WindowsVMBundle.self) { _, data in
+                log(String(decoding: data, as: UTF8.self))
+            }
         }
         if status != 0 { throw VMError.commandFailed("setting the display size", status) }
-        try await guest.check(WindowsGuest.followDisplayCommand, what: "registering the display follower")
+        try await withTimeLimit(Self.guestStepLimit, "registering the display follower") {
+            try await guest.check(WindowsGuest.followDisplayCommand, what: "registering the display follower")
+        }
     }
 
     private func fetchWindowsPackages(resizableDisplay: Bool) async throws -> WindowsInstallMedia.PackageFiles {
@@ -473,7 +494,8 @@ public struct VMCreator {
     private func shutDown(_ vm: GuestVM, shell guest: any GuestShell, command: String? = nil) async throws {
         log("Shutting down")
         // The connection usually drops mid-command here; the VM state is what matters.
-        _ = try? await guest.run(command ?? type(of: vm.bundle).shutdownCommand, quiet: true)
+        let command = command ?? type(of: vm.bundle).shutdownCommand
+        _ = try? await withTimeLimit(Self.guestStepLimit, "shutting down") { try await guest.run(command, quiet: true) }
         if try await !vm.waitForPowerOffOrForce(timeout: .seconds(5 * 60)) {
             log("warning: guest did not power off within 5 minutes; forced it off")
         }

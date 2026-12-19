@@ -97,20 +97,33 @@ public struct GuestAgent: GuestShell {
         if status != 0 { throw VMError.commandFailed("copying \(local.path) → \(remote)", status) }
     }
 
+    /// How long a ping may go unanswered. An agent that is up answers at once; this leaves room for a
+    /// busy guest, which `hobo stop` would otherwise take for one that can't shut itself down.
+    public static let pingLimit: Duration = .seconds(30)
+
     /// Pings the agent until it answers. A guest that is still booting refuses the connection at
-    /// once, so this costs nothing while it waits.
+    /// once, so this costs nothing while it waits. One that is never answered, as a
+    /// Windows guest's first seems to be now and then (#18), is given up on after `pingLimit`, and
+    /// another sent.
     public func waitUntilReachable(timeout: Duration) async throws {
+        try await waitUntilReachable(timeout: timeout, pingLimit: Self.pingLimit)
+    }
+
+    func waitUntilReachable(timeout: Duration, pingLimit: Duration) async throws {
         let deadline = ContinuousClock.now + timeout
         while ContinuousClock.now < deadline {
-            if await isReachable() { return }
+            if await isReachable(within: min(pingLimit, deadline - ContinuousClock.now)) { return }
             try await Task.sleep(for: .seconds(1))
         }
         throw VMError.timedOut("waiting for hobo-agent in the guest")
     }
 
-    /// Whether the agent answers a ping now.
-    public func isReachable() async -> Bool {
-        (try? await perform(AgentRequest(op: "ping")) { kind, _ in throw AgentError.unexpectedFrame(kind) }) == 0
+    /// Whether the agent answers a ping now, or at least within `limit`.
+    public func isReachable(within limit: Duration = pingLimit) async -> Bool {
+        let status = try? await withTimeLimit(limit, "waiting for hobo-agent to answer a ping") {
+            try await perform(AgentRequest(op: "ping")) { kind, _ in throw AgentError.unexpectedFrame(kind) }
+        }
+        return status == 0
     }
 
     // MARK: Clipboard
