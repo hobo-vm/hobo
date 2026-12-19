@@ -31,8 +31,9 @@ hobo stop dev                      # clean shutdown; --force powers off
 brew install hobo-vm/tap/hobo
 ```
 
-Homebrew installs the [latest release](https://github.com/hobo-vm/hobo/releases/latest) and signs
-it on your Mac. To build it yourself, see [Build from source](#build-from-source).
+Homebrew installs the [latest release](https://github.com/hobo-vm/hobo/releases/latest),
+which is signed with hobo's Developer ID and notarized by Apple. To build it yourself, see
+[Build from source](#build-from-source).
 
 ## Features
 

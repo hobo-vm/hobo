@@ -215,7 +215,42 @@ next release overwrites.
   thread other than the one that launched the process can block for good. Wait on a
   `terminationHandler` instead (`spikes/waituntilexit`).
 - **macOS 27 is the minimum** (`Package.swift`), so macOS 27 APIs need no availability checks.
-- hobo hasn't shipped, so there are no older VMs or builds to stay compatible with yet.
+- **An upgrade keeps what people have.** hobo is public, and people run it with VMs, recipes and
+  scripts they made with earlier releases. See [Compatibility](#compatibility).
+
+## Compatibility
+
+What an upgrade promises, counting from any released version (decision 31 in `docs/design.md` says
+why). [Getting started](docs/site/getting-started.md#upgrading) tells users the same, so change both
+together.
+
+- **Kept VMs, simulators and emulators keep working.** One made by any release still lists, starts,
+  clones, snapshots and deletes as it did, with its disk and its snapshots' disks, and nobody has to
+  build it again to keep it. A field added to a stored file (`config.json`, `snapshot.json`,
+  `run.json`) is optional or has a default (`MissingAs`), and hobo converts a format that has to
+  change. A new feature or a fix inside the guest may need a newly built VM; its changelog line says
+  so.
+- **Saved memory is best effort.** A suspended VM or a live snapshot may not resume after an upgrade.
+  hobo then says so, keeps the saved state and points to `hobo start --cold`. It never discards
+  memory by itself.
+- **Running VMs may need a restart, never a power cut.** An upgrade doesn't disturb a running VM. A
+  new command may refuse one that an older hobo started, with an error that says to restart it, and
+  the changelog says when a release needs that. `hobo list` and a plain `hobo stop` must keep working
+  on it, so a change that bumps `ControlProtocol.version` has to keep `status` and `stop` working
+  with VM processes that speak the older versions.
+- **Commands, flags, exit statuses and `--json`.** Additions are free in any release. Removing or
+  renaming one, or changing what it means, needs a line under Changed that says what to do instead,
+  and where the old form can cheaply keep working it does for at least one more release, with a
+  warning on stderr. A security fix may skip that release. Text for people (tables, messages, the
+  wording of errors) isn't covered.
+- **Recipes.** One that was valid for a release stays valid and means the same. New keys are
+  optional, and a change to an existing key follows the rule for flags. What hobo sets up in every
+  new VM may change, with a changelog line. What a recipe downloads is outside hobo's control.
+- **The host and the guest agent need no compatibility.** A guest fetches the agent from its host at
+  every boot, so their protocol may change freely, with a bump of its version (decided 2026-12-17,
+  #85). Only a resumed VM can still run an older agent, which then says to restart the VM. What can
+  never change is the stub's fetch and the vsock ports, since a VM keeps the stub it was created
+  with (`Agent/stub.go`, `Agent/protocol.go`).
 
 ## Docs
 

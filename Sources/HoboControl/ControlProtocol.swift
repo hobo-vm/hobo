@@ -11,6 +11,9 @@ public enum ControlProtocol {
     /// a VM process started by an older `hobo` can both be around after an upgrade.
     /// Adding a request or an optional field isn't incompatible: an older VM process answers a
     /// request it doesn't know with an error.
+    /// A bump must keep `status` and `stop` working with VM processes that speak the older versions,
+    /// so a running VM can be listed and cleanly stopped after any upgrade (CONTRIBUTING.md,
+    /// "Compatibility"): they refuse this version, so those requests have to be sent in theirs.
     public static let version = 2
 }
 

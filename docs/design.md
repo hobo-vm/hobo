@@ -322,7 +322,12 @@ global VMs on 2026-11-01.
     store applies it whenever it reads a VM, so a VM whose process was killed, or went with a host
     reboot, or whose saved state was discarded, goes the next time any command looks: with no
     daemon, nothing else could. The rule reads `config.json` then, so `hobo set --keep` keeps it.
-    It deletes the bundle and the job's plist and socket, and the job's log after a clean exit;
+    The store asks launchd again right before it deletes (decided 2026-12-19, #130): the job table
+    it read first can be older than a start by another command, and a VM deleted as it boots leaves
+    a process nothing can find. If launchd doesn't answer, the VM is kept for the next look.
+    `start --cold` removes the `started` marker before the saved state, so the VM waits for that
+    boot as a new clone does.
+    The rule deletes the bundle and the job's plist and socket, and the job's log after a clean exit;
     after a failure the log stays, so a failed `start` can still show why (an auto-named clone's
     name never comes back, so clean logs would pile up). A suspended ephemeral VM is kept, and
     `hobo discard` deletes it. `hobo stop` and `hobo discard` report the deletion
@@ -492,6 +497,17 @@ global VMs on 2026-11-01.
     - A macOS guest's agent sends at most 4 KB a frame (2026-11-17): a macOS 15 guest's vsock
       loses data sent in io.Copy's 32 KB writes, and the host then reads a frame header out of the
       middle of a command's output, 1 to 2 MB in. macOS 27 guests take either.
+    - A Windows guest's agent sends again what viosock refuses (2026-12-19, #132). While the host has
+      no room for more, viosock 0.1.302 fails a send with `STATUS_BUFFER_TOO_SMALL`, on a blocking
+      socket too, where it should wait; on a Mac with 8 GB every screenshot met that, and failed. The
+      agent pauses (1 to 50 ms) and tries again, for up to 5 minutes of pauses in which the host
+      takes nothing, then ends the connection. Rejected: a 4 KB cap as on macOS, which only makes a
+      refusal rarer. virtio-win's source waits since August 2026, but no release hobo installs has
+      it, and kept VMs keep the driver they were built with.
+    - After a write to the host fails, the agent sends nothing more on that connection, in any guest
+      (2026-12-19, #132). It used to go on with the next frame, so the host read a header out of the
+      middle of the failed one, or, when the header itself was refused, missed a whole frame of
+      output and still got exit status 0. Now the request ends without an exit frame, an error.
     - `exec` runs a command line in `hobo`'s login shell, as sshd does, with a login's
       environment (`HOME`, `USER`, `SHELL`, a system `PATH`, and on Linux the user's runtime
       directory), so the commands written for SSH (`sudo -n …`, the GUI scripts) run unchanged.
@@ -1586,6 +1602,24 @@ global VMs on 2026-11-01.
       `make integration-test` not to wait for the Mac to be ready (`HOBO_INTEGRATION_WAIT=0`),
       which would be waiting inside the lock; a pass that ran no test is asked for again later,
       and is not a failure, since it says nothing about `main`.
+
+31. **Compatibility across an upgrade.** (Decided 2026-12-19, #92.) hobo is public and people beyond
+    its author keep VMs, recipes and scripts made with earlier releases, so an upgrade now makes
+    promises, listed under "Compatibility" in `CONTRIBUTING.md`:
+    - Kept VMs, simulators and emulators work on, disks and snapshots included. The disk holds what
+      people can't recreate. Their saved memory is best effort: losing it costs about what a power
+      cut does, and promising it would freeze the virtual hardware hobo gives a VM, with Apple's
+      framework still able to refuse the state.
+    - An upgrade may ask for running VMs to be restarted, but `list` and a plain `stop` work on them
+      whatever `ControlProtocol.version` they speak. A VM process refuses other versions, so without
+      that rule only `stop --force`, a power cut, would end it. No release has bumped the version yet.
+    - Commands, flags, `--json` and recipes: additions are free, a breaking change needs a changelog
+      line and, where cheap, one more release of the old form with a warning. Rejected: a changelog
+      line alone, which breaks scripts the day of `brew upgrade`, and a fixed deprecation period, too
+      much to carry for a 0.x tool that releases every few days.
+    - The host and the guest agent promise each other nothing, since a guest fetches the host's agent
+      at every boot (decided 2026-12-17, #85). Only the stub's fetch and the vsock ports are fixed
+      (decision 15). A resumed VM can still run an older agent, which says to restart the VM.
 
 ## Milestones
 
