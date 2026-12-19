@@ -85,6 +85,22 @@ func TestSendGivesUpOnAHostThatNeverMakesRoom(t *testing.T) {
 	}
 }
 
+// A send that takes nothing without an error must not be tried again at once, forever.
+func TestSendGivesUpOnSendsThatTakeNothing(t *testing.T) {
+	var waited time.Duration
+	sends := 0
+	sent, err := sendAll([]byte("abc"), func([]byte) (int, error) {
+		sends++
+		if sends > 1 && waited == 0 {
+			t.Fatal("sent again without a pause")
+		}
+		return 0, nil
+	}, isRefused, func(d time.Duration) { waited += d })
+	if sent != 0 || !errors.Is(err, errNoRoom) {
+		t.Fatalf("sent %d, %v", sent, err)
+	}
+}
+
 // The limit is on a host that takes nothing, not on how long a slow one takes altogether.
 func TestSendKeepsGoingWhileAHostTakesSomething(t *testing.T) {
 	var waited, sinceSent time.Duration
@@ -136,7 +152,7 @@ func (f *failingOnce) Write(b []byte) (int, error) {
 // out of the middle of the data: it gets whole frames, then the end of the connection.
 func TestNothingIsSentAfterAFailedWrite(t *testing.T) {
 	// Each frame is two writes, its header and its payload: these are "one"'s, "two"'s and the exit's.
-	for failAt := 3; failAt <= 6; failAt++ {
+	for failAt := 1; failAt <= 6; failAt++ {
 		for _, partial := range []int{0, 2} {
 			w := &failingOnce{failAt: failAt, partial: partial}
 			frames := &frameWriter{w: w}
