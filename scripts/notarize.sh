@@ -70,7 +70,9 @@ for f in "${machos[@]}"; do
 done
 
 zip="$work/hobo.zip"
-ditto -c -k "$work/submit" "$zip"
+# --norsrc --noextattr keep ditto from adding ._ files for extended attributes, which macOS can put
+# on every file a session makes (com.apple.provenance). A Mach-O file's signature is inside it.
+ditto -c -k --norsrc --noextattr "$work/submit" "$zip"
 echo "notarize: sending ${machos[*]} to Apple's notary service (key ${ASC_KEY_ID}); this takes a few minutes"
 # notarytool exits non-zero for an Invalid or Rejected submission too; its status says which.
 xcrun notarytool submit "$zip" "${key[@]}" --wait --output-format json \

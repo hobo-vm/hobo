@@ -74,12 +74,15 @@ esac
 EOF
 chmod +x "$work/bin/xcrun" "$work/bin/codesign"
 
-# tarball [WITHOUT]: makes $work/hobo.tar.gz as package.sh lays it out, leaving WITHOUT out
+# tarball [WITHOUT]: makes $work/hobo.tar.gz as package.sh lays it out, leaving WITHOUT out. Its
+# bin/hobo has an extended attribute, as files can have in some sessions (com.apple.provenance),
+# which the zip sent to Apple must not turn into a ._hobo file.
 tarball() {
     local t="$work/tree/hobo-1.0.0"
     rm -rf "$work/tree"
     mkdir -p "$t/bin" "$t/share/hobo/Signs"
     cp /usr/bin/true "$t/bin/hobo"
+    xattr -w dev.hobo.test value "$t/bin/hobo"
     cp /usr/bin/true "$t/share/hobo/hobo-ui"
     cp /usr/bin/true "$t/share/hobo/hobo-agent-darwin"
     echo linux >"$t/share/hobo/hobo-agent-linux"
