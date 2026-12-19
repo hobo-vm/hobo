@@ -75,6 +75,7 @@ tested() { grep -qx 'swift test --filter HoboVMTests' "$DATA/calls"; }
 passed() { [ "$status" = 0 ] && tested; }
 refused() { [ "$status" != 0 ] && ! tested; }
 says() { grep -qF -- "$1" "$work/out.log"; }
+never_waited() { ! says waiting; }
 silent() { [ ! -s "$work/out.log" ]; }
 
 ready
@@ -125,8 +126,12 @@ ready
 kept "$(vm mac stopped macOS)" "$(vm win stopped windows)"
 run
 check "a missing kept VM stops the run" refused
-check "at once" [ ! "$(grep -c waiting "$work/out.log")" != 0 ]
+check "at once" never_waited
 check "and it says how to build it" says "there is no kept VM lin: make test-vms builds it"
+touch "$DATA/locked"
+run
+check "at once too when there is something to wait for" never_waited
+rm "$DATA/locked"
 run HOBO_LINUX_VM=
 check "but not when its guest is left out" passed
 ready
@@ -162,6 +167,8 @@ run
 check "a screen that locks during the tests is reported, with when" \
     grep -Eq "during the tests: locked at [0-9:]+, unlocked at [0-9:]+\.$" "$work/out.log"
 check "and the exit status is still the tests'" [ "$status" = 1 ]
+run HOBO_MACOS_VM= HOBO_LINUX_VM= HOBO_WINDOWS_VM=
+check "but not when no kept VM is used" silent
 
 echo
 if [ "$failures" -eq 0 ]; then echo "all checks passed"; else echo "$failures check(s) failed"; exit 1; fi
