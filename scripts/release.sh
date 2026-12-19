@@ -108,7 +108,8 @@ KEEP_CHECKOUT=""
 remove_checkout() {
     trap '' INT HUP TERM
     [ -z "$KEEP_CHECKOUT" ] || return 0
-    cd "$SOURCE" && rm -rf "$RELEASE_DIR"
+    # By its path alone: the worktree this was run from may have been removed meanwhile.
+    rm -rf "$RELEASE_DIR"
 }
 
 # Ends a release that has published nothing: stops the running step, and leaves the clone to

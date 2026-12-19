@@ -200,6 +200,14 @@ check "no at the prompt ends the release with an error" [ $? = 1 ]
 check "and it says it was cancelled" said "release: cancelled; nothing was published"
 check "and leaves nothing" nothing_left
 
+# The worktree it was run from is merged and removed while it runs.
+reset
+g worktree add -q --detach "$work/worktree"
+echo 'git -C "$RELEASE_TEST_DATA/../repo" worktree remove ../worktree; exit 1' >"$data/make-release-test"
+(cd "$work/worktree" && scripts/release.sh </dev/null >"$work/out.log" 2>&1)
+check "a release whose worktree is removed meanwhile still deletes its clone" \
+    sh -c "[ ! -e '$work/worktree' ] && [ ! -e '$release_dir' ]"
+
 # --- what the runner found on main ---
 
 # not_started: it stopped before the release's commit, with no step run
