@@ -102,9 +102,9 @@ public struct GuestAgent: GuestShell {
     public static let pingLimit: Duration = .seconds(30)
 
     /// Pings the agent until it answers. A guest that is still booting refuses the connection at
-    /// once, so this costs nothing while it waits. One that is never answered, as a
-    /// Windows guest's first seems to be now and then (#18), is given up on after `pingLimit`, and
-    /// another sent.
+    /// once, so this costs nothing while it waits. A ping that is never answered, as a Windows
+    /// guest's first seems to be now and then (#18), is given up on after `pingLimit`, and another
+    /// is sent.
     public func waitUntilReachable(timeout: Duration) async throws {
         try await waitUntilReachable(timeout: timeout, pingLimit: Self.pingLimit)
     }
