@@ -263,9 +263,30 @@ let runtimesJSON = Data("""
         fake.answer.withLock { $0 = { _ in tries.withLock { $0 += 1; return $0 } < 3 ? notYet : FakeSimctl.text("com.example.App: 4242\n") } }
         #expect(try fake.simctl.launch("com.example.App", arguments: [], environment: [:], stdout: "/tmp/o", stderr: "/tmp/e", on: udid, in: set) == 4242)
         #expect(tries.withLock { $0 } == 3)
+        // An app that exits at once can fail this way having run, so each try starts its output afresh.
+        tries.withLock { $0 = 0 }
+        var cleared: [Int] = []
+        _ = try fake.simctl.launch("com.example.App", arguments: [], environment: [:], stdout: "/tmp/o", stderr: "/tmp/e", on: udid, in: set) {
+            cleared.append(tries.withLock { $0 })
+        }
+        #expect(cleared == [0, 1, 2], "before every try")
         fake.calls.withLock { $0 = [] }
         fake.answer.withLock { $0 = { _ in Simctl.Output(status: 4, stderr: "The request to open \"com.example.App\" failed.") } }
         #expect(throws: SimulatorError.self) {
+            try fake.simctl.launch("com.example.App", arguments: [], environment: [:], stdout: "/tmp/o", stderr: "/tmp/e", on: udid, in: set)
+        }
+        #expect(fake.calls.withLock { $0.count } == 1)
+    }
+
+    /// An app that exits at once can be gone before `simctl` reports its launch, which it then
+    /// calls a failure (#118). It ran, so it isn't launched again.
+    @Test func launchTellsAnAppThatAlreadyEndedFromAFailure() {
+        fake.answer.withLock { $0 = { _ in Simctl.Output(status: 3, stderr: """
+            An error was encountered processing the command (domain=FBSOpenApplicationServiceErrorDomain, code=3):
+            Simulator device failed to launch com.example.App.
+            The process did launch, but has since exited or crashed.
+            """) } }
+        #expect(throws: SimulatorError.endedAtLaunch("com.example.App")) {
             try fake.simctl.launch("com.example.App", arguments: [], environment: [:], stdout: "/tmp/o", stderr: "/tmp/e", on: udid, in: set)
         }
         #expect(fake.calls.withLock { $0.count } == 1)

@@ -1282,6 +1282,8 @@ global VMs on 2026-11-01.
       returns the app's pid and the two files its stdout and stderr go to, in the device's own
       filesystem inside the bundle. `launch --wait` follows those files until the pid is gone.
       It exits 0 however the app ended: `simctl launch --console` reports no exit status either.
+      An app that exits at once can be gone before `simctl` reports its launch, which it then calls
+      a failure: `--wait` takes that as a run that is over and passes its output on (#118).
       `hobo app` refuses a VM; an Android emulator's APKs fit here too (decision 29).
     - **Screenshots.** The simulator's process takes one itself (`simctl io screenshot`, a control
       request of its own), where a VM's is a command run in the guest. `--crop` works on the PNG

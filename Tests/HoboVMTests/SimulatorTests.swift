@@ -73,8 +73,9 @@ import Testing
     }
 
     /// `simctl` standing in: records its calls, and for `launch` runs `app` as the app's process,
-    /// with the output files where a simulator would put them.
-    private func apps(calls: SimulatorTests.Calls, app script: String = "true") -> SimulatorApps {
+    /// with the output files where a simulator would put them. With `endsAtLaunch` the app is gone
+    /// before `simctl` can report its process, which it calls a failure.
+    private func apps(calls: SimulatorTests.Calls, app script: String = "true", endsAtLaunch: Bool = false) -> SimulatorApps {
         let set = work.appending(path: "devices")
         let output = GuestApp.Output(bundleID: "com.example.App", device: device, deviceSet: set)
         let simctl = Simctl { arguments, environment in
@@ -86,6 +87,10 @@ import Testing
             process.arguments = ["-c", script]
             process.environment = ["OUT": output.stdout.path, "ERR": output.stderr.path]
             try process.run()
+            if endsAtLaunch {
+                process.waitUntilExit()
+                return Simctl.Output(status: 3, stderr: "The process did launch, but has since exited or crashed.")
+            }
             return Simctl.Output(status: 0, stdout: Data("com.example.App: \(process.processIdentifier)\n".utf8))
         }
         return SimulatorApps(simctl: simctl, device: device, deviceSet: set)
@@ -131,6 +136,21 @@ import Testing
         let script = #"echo one > "$OUT"; sleep 0.5; echo two >> "$OUT"; echo oops > "$ERR""#
         #expect(try await apps(calls: Calls(), app: script).run(.launch(bundleID: "com.example.App", wait: true), onOutput: collected.onOutput) == 0)
         #expect(collected.text(.stdout) == "one\ntwo\n" && collected.text(.stderr) == "oops\n")
+    }
+
+    /// An app that exits at once can be over before `simctl` has its process: waited for, that is a
+    /// run like any other, with its output (#118). Without `--wait` there is no process to report.
+    @Test func aWaitedLaunchOfAnAppThatEndsAtOncePassesOnItsOutput() async throws {
+        defer { cleanUp() }
+        let calls = Calls()
+        let collected = Collected()
+        let apps = apps(calls: calls, app: #"echo done > "$OUT"; echo oops > "$ERR""#, endsAtLaunch: true)
+        #expect(try await apps.run(.launch(bundleID: "com.example.App", wait: true), onOutput: collected.onOutput) == 0)
+        #expect(collected.text(.stdout) == "done\n" && collected.text(.stderr) == "oops\n")
+        #expect(calls.commands.count == 1, "it ran, so it isn't launched again")
+        await #expect(throws: SimulatorError.endedAtLaunch("com.example.App")) {
+            try await apps.run(.launch(bundleID: "com.example.App", wait: false)) { _, _ in }
+        }
     }
 
     /// A client that hangs up on `launch --wait` ends the app it was waiting for.
