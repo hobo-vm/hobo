@@ -31,7 +31,7 @@
 #
 # After you confirm, it publishes, in this order: the v<version> tag, a GitHub release with the
 # tarball and the version's section of ChangeLog.md as its notes, the formula in the tap, and last
-# the release's commit to `main`, merged with whatever main got meanwhile. If one of these fails it
+# the release's commit to `main`, merged with whatever main got meanwhile. If one fails or you press Ctrl-C, it
 # says what is left to do by hand, and keeps the clone for that; the next release refuses until
 # the clone is deleted. It then installs the release as a user would (`brew install
 # hobo-vm/tap/hobo`, replacing any hobo Homebrew had) and checks that its `hobo --version` prints
@@ -271,7 +271,10 @@ KEEP_CHECKOUT=1
 echo "$VERSION" > "$RELEASE_DIR/publishing"
 left_main="git pull --no-rebase origin main; git push origin HEAD:main"
 left="git push origin ${TAG}; gh release create; ${TAP}'s Formula/hobo.rb; ${left_main}"
-trap 'echo "release: failed while publishing. Still to do, in ${CHECKOUT}: ${left}. Then delete ${RELEASE_DIR}" >&2' ERR
+still_to_do() { echo "release: $1 while publishing. Still to do, in ${CHECKOUT}: ${left}. Then delete ${RELEASE_DIR}" >&2; }
+trap 'still_to_do failed' ERR
+# A Ctrl-C too says what is left, the step it cut short included: that one may have gone through.
+trap 'trap "" INT HUP TERM; trap - ERR; still_to_do interrupted; exit 1' INT HUP TERM
 
 git push -q origin "$TAG"
 left="gh release create; ${TAP}'s Formula/hobo.rb; ${left_main}"
@@ -299,6 +302,7 @@ for attempt in 1 2 3; do
     [ "$attempt" -lt 3 ] || false
 done
 # Out: nothing is left that needs the clone.
+trap - INT HUP TERM
 KEEP_CHECKOUT=""
 rm -f "$RELEASE_DIR/publishing"
 # The site and the install are the release's, not the merge's.

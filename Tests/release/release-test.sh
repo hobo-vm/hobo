@@ -49,6 +49,7 @@ case "$*" in
     *viewerPermission*) echo WRITE ;;
     "release create"*)
         [ -e "$RELEASE_TEST_DATA/gh-release-fails" ] && exit 1
+        [ -e "$RELEASE_TEST_DATA/gh-release-hangs" ] && { touch "$RELEASE_TEST_DATA/started"; exec sleep 2; }
         echo "$*" >>"$RELEASE_TEST_DATA/gh.log" ;;
     # The tap, a bare repo here.
     "repo clone"*) git clone -q "$RELEASE_TEST_DATA/../tap.git" "$4" ;;
@@ -138,11 +139,11 @@ export VERSION=1.0.0
 release() {
     (cd "$repo" && printf '%s\n' "${1:-}" | scripts/release.sh >"$work/out.log" 2>&1)
 }
-# start_release: runs it in the background as a terminal would, with SIGINT not ignored, so that
-# its trap takes; its process is $release_pid
+# start_release [ANSWER]: runs it in the background as a terminal would, with SIGINT not ignored, so
+# that its trap takes; its process is $release_pid
 start_release() {
     (cd "$repo" && exec perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' scripts/release.sh \
-        </dev/null >"$work/out.log" 2>&1) &
+        <<<"${1:-}" >"$work/out.log" 2>&1) &
     release_pid=$!
 }
 # wait_for FILE: until FILE is there, for up to 10 seconds
@@ -157,7 +158,7 @@ wait_for() {
 reset() {
     rm -f "${data:?}"/make-* "$data"/gh-fails "$data"/notarize-fails-* "$data"/identities "$data"/*.log \
         "$data"/started "$data"/during "$data"/main-tests \
-        "$data"/gh-release-fails
+        "$data"/gh-release-fails "$data"/gh-release-hangs
     unset HOBO_SIGN_IDENTITY FULL_TEST
     rm -rf "$release_dir"
 }
@@ -418,6 +419,19 @@ check "and says what is left to do, and where" \
     said "failed while publishing. Still to do, in $release_dir/checkout: gh release create;"
 check "and keeps the clone, marked as published in part" [ "$(cat "$release_dir/publishing")" = 1.0.0 ]
 check "with main on origin as it was" [ "$(on_origin rev-parse main)" = "$base" ]
+on_origin tag -d v1.0.0 >/dev/null
+
+reset
+tarball_step
+touch "$data/gh-release-hangs"
+start_release y
+wait_for "$data/started"
+kill -INT "$release_pid"
+wait "$release_pid"
+check "a Ctrl-C while publishing ends the release with an error" [ $? = 1 ]
+check "and says what is left to do, and where" \
+    said "interrupted while publishing. Still to do, in $release_dir/checkout: gh release create;"
+check "and keeps the clone" [ "$(cat "$release_dir/publishing")" = 1.0.0 ]
 on_origin tag -d v1.0.0 >/dev/null
 
 # Someone merges into origin's main while the release is being built.
