@@ -50,8 +50,8 @@ macos_guests() {
         END { flush() }'
 }
 
-# Adds to $waiting or $hopeless if the kept VM $1, for the guest OS $2, can't be cloned now. Empty
-# leaves that guest out.
+# Adds to $waiting or $hopeless if the kept VM $1, for the guest OS $2, can't be cloned now, going
+# by check_host's $vms. An empty $1 leaves that guest out.
 check_kept_vm() {
     local name=$1 os=$2 found state actual
     [ -n "$name" ] || return 0

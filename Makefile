@@ -108,7 +108,7 @@ site-test: ## Test of the docs site's scripts, then its check of the pages: link
 # seconds at most (600).
 INTEGRATION_LOCK := $(or $(HOBO_HOME),$(HOME)/.hobo)/integration.lock
 # The kept VMs the guest tests clone, built from Tests/HoboVMTests/recipes by test-vms. Set one
-# empty to leave that guest out; a missing one fails its tests.
+# empty to leave that guest out; a missing one stops the run before its tests.
 HOBO_MACOS_VM ?= macos27
 HOBO_LINUX_VM ?= ubuntu26
 HOBO_WINDOWS_VM ?= windows11
