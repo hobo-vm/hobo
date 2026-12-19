@@ -479,7 +479,8 @@ global VMs on 2026-11-01.
       (`withTimeLimit`) leaves the request behind rather than wait for it, and a connection that
       completes later is closed unused. Create's own steps in a Windows guest, and every create's
       shutdown command, get 10 minutes each; precompiling that runs out of time is a warning, as
-      its failure is. A recipe's steps have no limit, as `exec` has none: how long they take is
+      its failure is. `hobo stop` gives its shutdown command 2 minutes, then goes on to wait for
+      the guest and force it off. A recipe's steps have no limit, as `exec` has none: how long they take is
       the recipe's business.
     - A macOS guest's agent sends at most 4 KB a frame (2026-11-17): a macOS 15 guest's vsock
       loses data sent in io.Copy's 32 KB writes, and the host then reads a frame header out of the

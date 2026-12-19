@@ -505,8 +505,10 @@ public final class VMRunner {
             _ = await snapshotSave?.value
             if await guest.agent.isReachable() {
                 status.detail = "shutting down the guest"
-                // The connection usually drops mid-command here; the VM state is what matters.
-                _ = try? await guest.agent.run(type(of: guest.bundle).shutdownCommand, quiet: true)
+                // The connection usually drops mid-command here; the VM state is what matters. A guest
+                // can answer the ping and still never answer this (#18), so it has a limit too.
+                let agent = guest.agent, command = type(of: guest.bundle).shutdownCommand
+                _ = try? await withTimeLimit(Self.guestShutdownTimeout, "shutting down") { try await agent.run(command, quiet: true) }
                 if await stopped(guest, within: Self.guestShutdownTimeout) { finish(0) }
             } else {
                 status.detail = "asking the guest to shut down"
