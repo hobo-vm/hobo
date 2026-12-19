@@ -60,6 +60,8 @@ suspended VM rather than doing this for you.
 - A suspended VM's configuration is fixed until it resumes: `hobo set` and `start --share` refuse
   it, since the saved state fits only the configuration it was saved with. `rename` and `delete`
   work.
+- Saved memory may not survive an upgrade of hobo. If a VM can't resume, hobo says so and keeps the
+  saved state until you discard it; the disk is safe either way.
 - A suspended [ephemeral VM](./clones.md) is kept until it is resumed and stopped, or discarded.
 - To keep a running moment to come back to again and again, use a
   [snapshot](./snapshots.md) instead.

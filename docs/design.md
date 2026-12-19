@@ -1570,6 +1570,24 @@ global VMs on 2026-11-01.
       which would be waiting inside the lock; a pass that ran no test is asked for again later,
       and is not a failure, since it says nothing about `main`.
 
+31. **Compatibility across an upgrade.** (Decided 2026-12-19, #92.) hobo is public and people beyond
+    its author keep VMs, recipes and scripts made with earlier releases, so an upgrade now makes
+    promises, listed under "Compatibility" in `CONTRIBUTING.md`:
+    - Kept VMs, simulators and emulators work on, disks and snapshots included. The disk holds what
+      people can't recreate. Their saved memory is best effort: losing it costs about what a power
+      cut does, and promising it would freeze the virtual hardware hobo gives a VM, with Apple's
+      framework still able to refuse the state.
+    - An upgrade may ask for running VMs to be restarted, but `list` and a plain `stop` work on them
+      whatever `ControlProtocol.version` they speak. A VM process refuses other versions, so without
+      that rule only `stop --force`, a power cut, would end it. No release has bumped the version yet.
+    - Commands, flags, `--json` and recipes: additions are free, a breaking change needs a changelog
+      line and, where cheap, one more release of the old form with a warning. Rejected: a changelog
+      line alone, which breaks scripts the day of `brew upgrade`, and a fixed deprecation period, too
+      much to carry for a 0.x tool that releases every few days.
+    - The host and the guest agent promise each other nothing, since a guest fetches the host's agent
+      at every boot (decided 2026-12-17, #85). Only the stub's fetch and the vsock ports are fixed
+      (decision 15). A resumed VM can still run an older agent, which says to restart the VM.
+
 ## Milestones
 
 The 2026-11-01 pivot removed `hobo box build/validate-recipe`, packaging, `BoxMetadata`, roundhouse
