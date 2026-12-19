@@ -19,8 +19,9 @@ var errNoRoom = errors.New("the host made no room for more data")
 // sendAll sends all of b through send, which sends some of what it is given and says how much. A
 // socket that refuses a send while its peer has no room, rather than wait as a blocking one should,
 // fails it with an error that isNoRoom knows: nothing was sent then, so it is sent again after a
-// pause. The limit is on the pauses since anything was last sent, added up rather than read off a
-// clock, which can jump when the VM is paused for a snapshot.
+// pause. So is a send that says it sent nothing, without an error. The limit is on the pauses since
+// anything was last sent, added up rather than read off a clock, which can jump when the VM is
+// paused for a snapshot.
 func sendAll(b []byte, send func([]byte) (int, error), isNoRoom func(error) bool, pause func(time.Duration)) (int, error) {
 	sent := 0
 	next, waited := time.Millisecond, time.Duration(0)
