@@ -26,6 +26,7 @@ says how the file is kept).
 - `hobo create` of a macOS VM no longer now and then fails with "conventions exited with status 1" on a busy Mac: it tries again for up to 5 minutes when the new VM's Spotlight is too busy to turn indexing off, and says why if it still can't (#117)
 - `hobo app launch --wait` on an iOS simulator no longer now and then fails with "has since exited or crashed", or prints the output of more than one try, for an app that exits as soon as it has run (#118)
 - `hobo create` of a Linux VM with a desktop no longer fails when one of the downloads breaks while Ubuntu installs Firefox: the desktop step that `hobo init --os linux` writes now tries the install up to three times. A recipe you already have keeps its old step; `hobo init --os linux -o new.toml` writes one with the new step to copy from (#124)
+- `hobo ui` on a Windows guest no longer now and then fails with `IndexOutOfRangeException` when something in the app goes away while hobo reads its elements, such as in File Explorer: it reads them again, and an error it can't avoid says in words what failed (#129)
 
 ## 0.10.0 - 2026-12-17
 

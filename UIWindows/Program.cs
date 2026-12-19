@@ -34,10 +34,12 @@ namespace Hobo
             while ((line = input.ReadLine()) != null)
             {
                 object answer;
+                var op = "a request";
                 try
                 {
                     var request = json.DeserializeObject(line) as Dictionary<string, object>;
                     if (request == null) throw new Failure("not a JSON object");
+                    op = request.GetValueOrDefault("op") as string ?? op;
                     answer = new Dictionary<string, object> { ["ok"] = backend.Handle(request) };
                 }
                 catch (Failure error)
@@ -50,7 +52,7 @@ namespace Hobo
                 }
                 catch (Exception error)
                 {
-                    answer = new Dictionary<string, object> { ["error"] = error.GetType().Name + ": " + error.Message };
+                    answer = new Dictionary<string, object> { ["error"] = "hobo ui's backend in the guest failed at " + op + ": " + error.Message + " (" + error.GetType().Name + ")" };
                 }
                 output.WriteLine(json.Serialize(answer));
             }
@@ -88,6 +90,35 @@ namespace Hobo
                 request.Add(property);
             return request;
         }
+
+        // MARK: Reading
+
+        /// Runs a read of UI Automation, again when the answer comes back torn. An element that goes
+        /// away while Windows sends its tree leaves a description of the tree with parts missing, and
+        /// .NET's client indexes past its end (CacheHelper.ParseTreeDescription) rather than say so (#129).
+        /// Only for reads: an action would be done twice.
+        static T Read<T>(Func<T> read)
+        {
+            const int attempts = 5;
+            for (var attempt = 1; ; attempt++)
+            {
+                try { return read(); }
+                catch (IndexOutOfRangeException)
+                {
+                    if (attempt == attempts) throw new Failure("the app's elements kept changing while Windows read them; try again");
+                }
+                Thread.Sleep(50 * attempt);
+            }
+        }
+
+        /// `element` with what `request` asks for, fetched now. A torn answer can also come back as null.
+        static AutomationElement Updated(AutomationElement element, CacheRequest request) =>
+            Read(() => element.GetUpdatedCache(request) ?? throw new IndexOutOfRangeException());
+
+        static List<AutomationElement> FindAll(AutomationElement root, TreeScope scope, Condition condition) =>
+            Read(() => root.FindAll(scope, condition).Cast<AutomationElement>().ToList());
+
+        static AutomationElement ParentOf(AutomationElement element) => Read(() => TreeWalker.ControlViewWalker.GetParent(element));
 
         // MARK: Elements
 
@@ -173,14 +204,16 @@ namespace Hobo
             catch (InvalidOperationException)
             {
                 // A live element: fetch its subtree with everything cached, once.
-                try { children = element.GetUpdatedCache(SubtreeRequest()).CachedChildren; }
+                try { children = Updated(element, SubtreeRequest()).CachedChildren; }
                 catch (ElementNotAvailableException) { return found; }
             }
             if (children == null) return found;
             foreach (AutomationElement child in children)
             {
                 if (budget[0]-- <= 0) break;
-                found.Add(Node(child, true, budget));
+                // What the tree came without is asked of the app now, and the child can have gone since.
+                try { found.Add(Node(child, true, budget)); }
+                catch (ElementNotAvailableException) { }
             }
             return found;
         }
@@ -195,7 +228,7 @@ namespace Hobo
         static IEnumerable<AutomationElement> TopWindows(int pid)
         {
             var condition = new PropertyCondition(AutomationElement.ProcessIdProperty, pid);
-            return AutomationElement.RootElement.FindAll(TreeScope.Children, condition).Cast<AutomationElement>();
+            return FindAll(AutomationElement.RootElement, TreeScope.Children, condition);
         }
 
         Dictionary<string, object> AppTree(AppNode app, bool withChildren, int[] budget)
@@ -206,10 +239,8 @@ namespace Hobo
                 var windows = new List<object>();
                 foreach (var window in TopWindows(app.Pid))
                 {
-                    AutomationElement cached;
-                    try { cached = window.GetUpdatedCache(SubtreeRequest()); }
-                    catch (ElementNotAvailableException) { continue; }
-                    windows.Add(Node(cached, true, budget));
+                    try { windows.Add(Node(Updated(window, SubtreeRequest()), true, budget)); }
+                    catch (ElementNotAvailableException) { }
                 }
                 node["children"] = windows;
             }
@@ -267,7 +298,7 @@ namespace Hobo
         object Apps()
         {
             var pids = new List<int>();
-            foreach (AutomationElement window in AutomationElement.RootElement.FindAll(TreeScope.Children, Condition.TrueCondition))
+            foreach (var window in FindAll(AutomationElement.RootElement, TreeScope.Children, Condition.TrueCondition))
             {
                 int pid;
                 try { pid = window.Current.ProcessId; }
@@ -286,11 +317,10 @@ namespace Hobo
 
         static AutomationElement TopLevel(AutomationElement element)
         {
-            var walker = TreeWalker.ControlViewWalker;
             var current = element;
             for (var i = 0; i < 200; i++)
             {
-                var parent = walker.GetParent(current);
+                var parent = ParentOf(current);
                 if (parent == null || parent == AutomationElement.RootElement) return current;
                 current = parent;
             }
@@ -299,7 +329,7 @@ namespace Hobo
 
         object Parent(AutomationElement element)
         {
-            var parent = TreeWalker.ControlViewWalker.GetParent(element);
+            var parent = ParentOf(element);
             if (parent == null) return null;
             if (parent == AutomationElement.RootElement) return Node(new AppNode { Pid = element.Current.ProcessId });
             return Node(parent);
@@ -383,10 +413,10 @@ namespace Hobo
         {
             foreach (var window in TopWindows(app.Pid))
             {
-                var bars = window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuBar));
+                var bars = FindAll(window, TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuBar));
                 // Win32 windows have the system menu's bar too, named System (System Menu Bar on Windows 11).
-                foreach (AutomationElement bar in bars)
-                    if (!bar.Current.Name.StartsWith("System")) return Node(bar.GetUpdatedCache(Properties));
+                foreach (var bar in bars)
+                    if (!bar.Current.Name.StartsWith("System")) return Node(Updated(bar, Properties));
             }
             return null;
         }
@@ -397,9 +427,8 @@ namespace Hobo
         object MenuItems(AutomationElement element)
         {
             var itemCondition = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem);
-            List<object> Items(AutomationElementCollection items) =>
-                items.Cast<AutomationElement>().Select(e => (object)Node(e.GetUpdatedCache(Properties))).ToList();
-            if (element.Current.ControlType == ControlType.MenuBar) return Items(element.FindAll(TreeScope.Children, itemCondition));
+            List<object> Items(List<AutomationElement> items) => items.Select(e => (object)Node(Updated(e, Properties))).ToList();
+            if (element.Current.ControlType == ControlType.MenuBar) return Items(FindAll(element, TreeScope.Children, itemCondition));
             var window = TopLevel(element);
             var before = new HashSet<string>(OpenMenus(window).Select(Key));
             if (element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out var pattern))
@@ -411,12 +440,12 @@ namespace Hobo
             var deadline = DateTime.Now.AddSeconds(2);
             while (DateTime.Now < deadline)
             {
-                var under = element.FindAll(TreeScope.Descendants, itemCondition);
+                var under = FindAll(element, TreeScope.Descendants, itemCondition);
                 if (under.Count > 0) return Items(under);
                 var opened = OpenMenus(window).FirstOrDefault(menu => !before.Contains(Key(menu)));
                 if (opened != null)
                 {
-                    var items = opened.FindAll(TreeScope.Descendants, itemCondition);
+                    var items = FindAll(opened, TreeScope.Descendants, itemCondition);
                     if (items.Count > 0) return Items(items);
                 }
                 Thread.Sleep(50);
@@ -430,7 +459,7 @@ namespace Hobo
             var menuCondition = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Menu);
             IEnumerable<AutomationElement> Find(AutomationElement root, TreeScope scope)
             {
-                try { return root.FindAll(scope, menuCondition).Cast<AutomationElement>().ToList(); }
+                try { return FindAll(root, scope, menuCondition); }
                 catch (ElementNotAvailableException) { return Enumerable.Empty<AutomationElement>(); }
             }
             return Find(window, TreeScope.Descendants).Concat(Find(AutomationElement.RootElement, TreeScope.Children))
@@ -475,19 +504,19 @@ namespace Hobo
                 case "children":
                     var parent = Get(request);
                     if (parent is AppNode app) return AppTree(app, true, new[] { TreeLimit })["children"];
-                    return Children(((AutomationElement)parent).GetUpdatedCache(SubtreeRequest()), new[] { TreeLimit });
+                    return Children(Updated((AutomationElement)parent, SubtreeRequest()), new[] { TreeLimit });
                 case "node":
                     var element = Get(request);
                     if (element is AppNode) return Node(element);
-                    try { return Node(((AutomationElement)element).GetUpdatedCache(Properties)); }
+                    try { return Node(Updated((AutomationElement)element, Properties)); }
                     catch (ElementNotAvailableException) { return null; }
                 case "parent":
                     if (Get(request) is AppNode) return null;
                     try { return Parent(GetElement(request)); }
                     catch (ElementNotAvailableException) { return null; }
                 case "at":
-                    var hit = AutomationElement.FromPoint(new System.Windows.Point(Number(request, "x"), Number(request, "y")));
-                    return hit == null ? null : Node(hit.GetUpdatedCache(Properties));
+                    var hit = Read(() => AutomationElement.FromPoint(new System.Windows.Point(Number(request, "x"), Number(request, "y"))));
+                    return hit == null ? null : Node(Updated(hit, Properties));
                 case "app_of":
                     var of = Get(request);
                     return Identity(of is AppNode a ? a.Pid : ((AutomationElement)of).Current.ProcessId);
