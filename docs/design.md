@@ -221,7 +221,10 @@ global VMs on 2026-11-01.
        Spotlight imported every app in `/System/Applications`; the hang came after hours of UI
        tests in that clone. A throwaway VM rarely needs search, and with indexing off, `mdfind`
        returns no results at once. `mdutil` keeps the setting on each volume, so clones and
-       restarts keep it. A recipe that needs Spotlight runs `mdutil -a -i on` in a provision step;
+       restarts keep it. Turning it off is tried again for up to 5 minutes, until both `/` and the
+       data volume say that indexing is off: while Spotlight is still busy with a volume, mdutil
+       exits 1 (`unable to perform operation. (-402)`, on stdout), which ended a create on a loaded
+       Mac (2026-12-18, #117). A recipe that needs Spotlight runs `mdutil -a -i on` in a provision step;
        a recipe key for it was rejected, since it would add a key and a code path for a rare need.
        The insecure key stays: a per-VM key is deferred (decided 2026-11-01, issue #33). The boot then waits (up to
        5 min) for the first auto-login to finish, signalled by the user's tccd opening its TCC.db:
