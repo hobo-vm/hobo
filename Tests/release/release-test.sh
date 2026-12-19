@@ -247,6 +247,16 @@ check "and releases origin's main" [ "$(cat "$data/ci.log")" = "status $base" ]
 check "and says which of main's commits here aren't in it" said "main here has 1 commit(s) that origin's main doesn't"
 check "and leaves the branch and the changes" sh -c "cd '$repo' && [ \"\$(git branch --show-current)\" = topic ] && grep -qx dirty other"
 g tag -d v5.0.0 >/dev/null
+
+# Origin's main has a commit this repo hasn't fetched.
+reset
+tarball_step
+git clone -q "$origin" "$work/other"
+git -C "$work/other" commit -q --allow-empty -m elsewhere
+git -C "$work/other" push -q origin main
+release n
+check "also when origin's main has a commit this repo doesn't" said "main here has 1 commit(s) that origin's main doesn't"
+git -C "$origin" update-ref refs/heads/main "$base"
 g checkout -q -f -B main "$base"
 g branch -q -D topic
 

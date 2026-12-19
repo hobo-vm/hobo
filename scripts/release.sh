@@ -180,7 +180,9 @@ TARBALL="${DIST}/hobo-${VERSION}.tar.gz"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must be x.y.z, got '$VERSION'"
 ! git rev-parse -q --verify "refs/tags/${TAG}" > /dev/null || die "${TAG} already exists"
 [ -z "$PREV_TAG" ] || [ -n "$(git rev-list "${PREV_TAG}..HEAD")" ] || die "nothing to release since ${PREV_TAG}"
-unpushed=$(git -C "$SOURCE" rev-list --count "${BASE}..main" 2> /dev/null || echo 0)
+# Counted in the clone: it has the commits of both, and this repo may not have origin's newest.
+here=$(git -C "$SOURCE" rev-parse -q --verify refs/heads/main || echo "$BASE")
+unpushed=$(git rev-list --count "${BASE}..${here}")
 [ "$unpushed" = 0 ] ||
     echo "release: main here has ${unpushed} commit(s) that origin's main doesn't: they won't be in this release" >&2
 
