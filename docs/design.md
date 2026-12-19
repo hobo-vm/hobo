@@ -1399,7 +1399,7 @@ global VMs on 2026-11-01.
       it checks is signed as it ships; there is no ad-hoc release.
     - `scripts/notarize.sh` sends the Mach-O files out of the packaged tarball, so what Apple
       accepts is what ships, after `make release-test` and before the prompt to publish; a rejection
-      takes the release back like any failed step. A bare binary can't be stapled (only an app,
+      ends the release like any failed step. A bare binary can't be stapled (only an app,
       `.pkg` or `.dmg` can), so Gatekeeper looks the ticket up online on first run; a stapled
       package was left out.
     - The formula installs the files as they come and doesn't re-sign: an ad-hoc signature in

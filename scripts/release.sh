@@ -31,9 +31,9 @@
 #
 # After you confirm, it publishes, in this order: the v<version> tag, a GitHub release with the
 # tarball and the version's section of ChangeLog.md as its notes, the formula in the tap, and last
-# the release's commit to `main`, merged with whatever main got meanwhile. If one fails or you press Ctrl-C, it
-# says what is left to do by hand, and keeps the clone for that; the next release refuses until
-# the clone is deleted. It then installs the release as a user would (`brew install
+# the release's commit to `main`, merged with whatever main got meanwhile. If one fails or you press
+# Ctrl-C, it says what is left to do by hand, and keeps the clone for that; the next release refuses
+# until the clone is deleted. It then installs the release as a user would (`brew install
 # hobo-vm/tap/hobo`, replacing any hobo Homebrew had) and checks that its `hobo --version` prints
 # the version. Between the two, it publishes the docs site, hobo.gsquared.app, from the release's
 # commit (scripts/site.sh deploy), so the site describes the hobo people install; the release
@@ -55,8 +55,8 @@ die() { echo "release: $*" >&2; exit 1; }
 # it, and what it is called in messages.
 STEP_PID=""
 STEP_NAME=""
-# Set by an interrupt that arrives while a step runs: run_step then stops the step and takes the
-# release back, outside the trap's handler. /bin/bash (3.2) runs no INT trap while it is in one,
+# Set by an interrupt that arrives while a step runs: run_step then stops the step and ends
+# the release, outside the trap's handler. /bin/bash (3.2) runs no INT trap while it is in one,
 # so a step stopped from the handler couldn't be killed with a second Ctrl-C.
 INTERRUPTED=""
 
