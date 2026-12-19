@@ -176,12 +176,13 @@ func (c *vsockConn) Read(b []byte) (int, error) {
 	return int(n), nil
 }
 
-// Write sends all of b, waiting while the host has no room for it. Giving up on the host ends the
-// connection both ways, so that the request's reader stops its command and the host isn't left
-// waiting for the rest.
+// Write sends all of b, waiting while the host has no room for it. Any failure ends the connection
+// both ways, since nothing is sent on it again (frameWriter): the request's reader then stops its
+// command, and the host isn't left waiting for the rest. A send can fail with the connection still
+// up, as when Windows is short of memory.
 func (c *vsockConn) Write(b []byte) (int, error) {
 	n, err := sendAll(b, c.send, isNoRoom, time.Sleep)
-	if errors.Is(err, errNoRoom) {
+	if err != nil {
 		procShutdown.Call(uintptr(c.s), sdBoth)
 	}
 	return n, err
