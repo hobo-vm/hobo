@@ -11,3 +11,4 @@
 #103 a flaky test's disk image, made without attaching it
 #109 make integration-test checks the Mac before it starts; only for whoever works on hobo
 #108 the Windows build test looks for a too-long command's message on stderr, where hobo writes it
+#116 the notarization test passes where macOS puts an attribute on every file; only for whoever cuts a release
