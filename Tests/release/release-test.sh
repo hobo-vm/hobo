@@ -1,10 +1,9 @@
 #!/bin/bash
-# Test of what scripts/release.sh does before it publishes: that a failed step, a no at the prompt
-# and a Ctrl-C take the release back, and that the next run takes back what a killed one left. A
-# copy of the script runs in a small repo of its own, with a bare repo as its origin, and
-# stand-ins for make (each step a script in the data folder), gh, brew, security (the keychain's
-# signing identities), scripts/changelog.sh, scripts/notarize.sh, scripts/stop-test-vms.sh and
-# scripts/ci.sh (what the runner that tests main found).
+# Test of scripts/release.sh: that it releases only a commit whose recorded tests passed, that a
+# failed step, a no at the prompt and a Ctrl-C leave nothing behind, what it publishes, and what it
+# does about the clone another run left. A copy of the script runs in a small repo of its own, with
+# a bare repo as its origin, and stand-ins for make (each step a script in the data folder), gh,
+# brew, security (the keychain's signing identities) and the other scripts it calls.
 #
 # Usage: release-test.sh
 
@@ -30,6 +29,8 @@ check() { # check NAME COMMAND...
 data="$work/data"
 mkdir -p "$work/bin" "$data"
 export RELEASE_TEST_DATA="$data"
+export HOBO_HOME="$work/home"
+release_dir="$HOBO_HOME/release"
 export PATH="$work/bin:$PATH"
 # make STEP runs $data/make-STEP, if there is one.
 cat >"$work/bin/make" <<'EOF'
@@ -46,10 +47,22 @@ cat >"$work/bin/gh" <<'EOF'
 case "$*" in
     *visibility*) echo PUBLIC ;;
     *viewerPermission*) echo WRITE ;;
+    "release create"*)
+        [ -e "$RELEASE_TEST_DATA/gh-release-fails" ] && exit 1
+        echo "$*" >>"$RELEASE_TEST_DATA/gh.log" ;;
+    # The tap, a bare repo here.
+    "repo clone"*) git clone -q "$RELEASE_TEST_DATA/../tap.git" "$4" ;;
     *) echo "stand-in gh: unexpected arguments: $*" >&2; exit 2 ;;
 esac
 EOF
-printf '#!/bin/bash\nexit 0\n' >"$work/bin/brew"
+# brew's prefix has a hobo of the version released.
+cat >"$work/bin/brew" <<'EOF'
+#!/bin/bash
+[ "$1" != --prefix ] || echo "$RELEASE_TEST_DATA/../brew"
+EOF
+mkdir -p "$work/brew/bin"
+printf '#!/bin/bash\necho 1.0.0\n' >"$work/brew/bin/hobo"
+chmod +x "$work/brew/bin/hobo"
 # security find-identity prints $data/identities, or else one Developer ID among other identities.
 cat >"$work/bin/security" <<'EOF'
 #!/bin/bash
@@ -93,9 +106,14 @@ echo "$*" >>"$RELEASE_TEST_DATA/ci.log"
 echo "main's tests at ${2:0:8}:"
 exit "$(cat "$RELEASE_TEST_DATA/main-tests" 2>/dev/null || echo 0)"
 EOF
-chmod +x "$repo/scripts/changelog.sh" "$repo/scripts/notarize.sh" "$repo/scripts/stop-test-vms.sh" "$repo/scripts/ci.sh"
+for script in site install-release; do
+    printf '#!/bin/bash\necho "%s $* $(git log -1 --format=%%s)" >>"$RELEASE_TEST_DATA/published.log"\n' "$script" \
+        >"$repo/scripts/$script.sh"
+done
+chmod +x "$repo"/scripts/*.sh
 printf '# Changelog\n\n## Unreleased\n\n- A change (#1)\n' >"$repo/ChangeLog.md"
 echo "/.build/" >"$repo/.gitignore"
+echo "ChangeLog.md merge=union" >"$repo/.gitattributes"
 g() { git -C "$repo" "$@"; }
 g init -q -b main
 g config user.name test
@@ -106,6 +124,13 @@ git init -q --bare "$origin"
 g remote add origin "$origin"
 g push -q origin main
 base=$(g rev-parse HEAD)
+git init -q --bare -b main "$work/tap.git"
+git clone -q "$work/tap.git" "$work/tap" 2>/dev/null
+git -C "$work/tap" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m first
+git -C "$work/tap" push -q origin HEAD:main
+# The tap's clone is made with no config of its own.
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 changelog=$(cat "$repo/ChangeLog.md")
 
 export VERSION=1.0.0
@@ -131,81 +156,106 @@ wait_for() {
 }
 reset() {
     rm -f "${data:?}"/make-* "$data"/gh-fails "$data"/notarize-fails-* "$data"/identities "$data"/*.log \
-        "$data"/started "$data"/during "$data"/main-tests
-    unset HOBO_SIGN_IDENTITY HOBO_RELEASE_UNTESTED
-    rm -rf "$repo/.build"
+        "$data"/started "$data"/during "$data"/main-tests \
+        "$data"/gh-release-fails
+    unset HOBO_SIGN_IDENTITY FULL_TEST
+    rm -rf "$release_dir"
 }
-# taken_back: on main as it was, the tag gone, nothing on origin but main as it was
-taken_back() {
+# nothing_left: this repo and origin as they were, and the clone gone
+nothing_left() {
     [ "$(g branch --show-current)" = main ] && [ "$(g rev-parse HEAD)" = "$base" ] &&
         [ -z "$(g tag)" ] && [ -z "$(g status --porcelain)" ] &&
-        [ "$(cat "$repo/ChangeLog.md")" = "$changelog" ] &&
+        [ "$(cat "$repo/ChangeLog.md")" = "$changelog" ] && [ ! -e "$release_dir" ] &&
         [ -z "$(git -C "$origin" tag)" ] && [ "$(git -C "$origin" rev-parse main)" = "$base" ]
 }
 said() { grep -qF -- "$1" "$work/out.log" || { cat "$work/out.log"; return 1; }; }
 
+tarball_step() {
+    cat >"$data/make-release-test" <<'STEP'
+mkdir -p .build/dist && touch .build/dist/hobo-1.0.0.tar.gz .build/dist/hobo.rb
+STEP
+}
+
 # --- a step that fails ---
 
 reset
-cat >"$data/make-test" <<'EOF'
-{ echo "branch:$(git branch --show-current)"; git rev-parse main; git tag; git log -1 --format=%s; } >"$RELEASE_TEST_DATA/during"
+cat >"$data/make-release-test" <<'EOF'
+{ pwd; git rev-parse HEAD^; git tag; git log -1 --format=%s; } >"$RELEASE_TEST_DATA/during"
+git -C "$RELEASE_TEST_DATA/../repo" tag >>"$RELEASE_TEST_DATA/during"
 exit 1
 EOF
 release
 check "a step that fails ends the release with an error" [ $? = 1 ]
-check "and it says the release was taken back" said "release: failed; v1.0.0 is deleted"
-check "and takes the commit and the tag back, with main and ChangeLog.md as they were" taken_back
-during() { [ "$(tr '\n' '|' <"$data/during")" = "branch:|$base|v1.0.0|Release 1.0.0|" ]; }
-check "the steps run detached on the tagged Release commit, with main where it was" during
+check "and it says nothing was published" said "release: failed; nothing was published"
+check "and the clone is deleted, with this repo and origin as they were" nothing_left
+during() { [ "$(tr '\n' '|' <"$data/during")" = "$release_dir/checkout|$base|v1.0.0|Release 1.0.0|" ]; }
+check "the steps run in the clone, on the tagged Release commit, whose tag this repo never has" during
 
 # --- no at the prompt ---
 
 reset
-echo 'mkdir -p .build/dist && touch .build/dist/hobo-1.0.0.tar.gz' >"$data/make-release-test"
+tarball_step
 release n
 check "no at the prompt ends the release with an error" [ $? = 1 ]
-check "and it says it was cancelled" said "release: cancelled; v1.0.0 is deleted"
-check "and takes it back" taken_back
+check "and it says it was cancelled" said "release: cancelled; nothing was published"
+check "and leaves nothing" nothing_left
 
 # --- what the runner found on main ---
 
-# untouched: on main's commit with no tag, and no step run
-untouched() { [ "$(g rev-parse HEAD)" = "$base" ] && [ -z "$(g tag)" ] && [ ! -e "$data/make.log" ]; }
+# not_started: it stopped before the release's commit, with no step run
+not_started() { nothing_left && [ ! -e "$data/make.log" ]; }
 
 reset
-echo 1 >"$data/main-tests"
-release y
-check "a test that failed on main's commit stops the release" said "main's tests failed at this commit"
-check "after it printed what the runner found there" said "main's tests at ${base:0:8}:"
-check "having asked about main's commit" [ "$(cat "$data/ci.log")" = "status $base" ]
-check "before anything" untouched
-
-reset
-echo 1 >"$data/main-tests"
-export HOBO_RELEASE_UNTESTED=1
+tarball_step
 release n
-check "HOBO_RELEASE_UNTESTED releases over a failure on main, with the release's own tests" \
-    grep -q "^make integration-test " "$data/make.log"
+check "a commit whose tests passed is released with no test run here" \
+    [ "$(cut -d ' ' -f 2 "$data/make.log")" = release-test ]
+check "having asked about origin's main" [ "$(cat "$data/ci.log")" = "status $base" ]
 
-for code in 2 3; do
+for refusal in "1 main's tests failed at" "2 main's tests haven't passed at" "3 couldn't find out whether main's tests passed at"; do
     reset
-    echo "$code" >"$data/main-tests"
-    release n
-    check "a commit with no result yet, or one GitHub couldn't give (status $code), is tested here" \
-        grep -q "^make integration-test " "$data/make.log"
+    echo "${refusal%% *}" >"$data/main-tests"
+    release y
+    check "a commit with no recorded pass is refused (status ${refusal%% *})" said "${refusal#* } ${base:0:8}"
+    check "after it printed what the runner found there" said "main's tests at ${base:0:8}:"
+    check "before anything" not_started
 done
+
+reset
+tarball_step
+echo 1 >"$data/main-tests"
+export FULL_TEST=1
+release n
+check "FULL_TEST runs the tests here, before the package" \
+    [ "$(cut -d ' ' -f 2 "$data/make.log" | tr '\n' ' ')" = "test integration-test release-test " ]
+check "and doesn't ask for the recorded result" [ ! -e "$data/ci.log" ]
+
+# --- whatever the checkout it runs from has ---
+
+reset
+tarball_step
+g checkout -q -b topic
+echo more >"$repo/other"
+g add other
+g commit -q -m topic
+g branch -q -f main topic
+echo dirty >>"$repo/other"
+g tag v5.0.0
+release n
+check "it runs from any branch, with changes, and asks to publish" said "release: cancelled"
+check "and releases origin's main" [ "$(cat "$data/ci.log")" = "status $base" ]
+check "and says which of main's commits here aren't in it" said "main here has 1 commit(s) that origin's main doesn't"
+check "and leaves the branch and the changes" sh -c "cd '$repo' && [ \"\$(git branch --show-current)\" = topic ] && grep -qx dirty other"
+g tag -d v5.0.0 >/dev/null
+g checkout -q -f -B main "$base"
+g branch -q -D topic
 
 # --- signing and notarization ---
 
 dev_id="Developer ID Application: Someone (BBBBBBBBBB)"
-# nothing_done: it stopped before the release's commit, with no step run
-nothing_done() { taken_back && [ ! -e "$data/make.log" ]; }
-tarball_step() {
-    echo 'mkdir -p .build/dist && touch .build/dist/hobo-1.0.0.tar.gz' >"$data/make-release-test"
-}
-
 reset
 tarball_step
+export FULL_TEST=1
 release n
 check "every step is signed with the keychain's one Developer ID" \
     [ "$(cat "$data/make.log")" = "$(printf 'make %s HOBO_SIGN_IDENTITY=%s\n' test "$dev_id" integration-test "$dev_id" release-test "$dev_id")" ]
@@ -218,50 +268,50 @@ touch "$data/notarize-fails-tarball"
 release y
 check "a notarization Apple doesn't accept ends the release with an error" [ $? = 1 ]
 check "before the prompt" sh -c "! grep -q 'Publish 1.0.0' '$work/out.log'"
-check "and it says the release was taken back" said "release: failed; v1.0.0 is deleted"
-check "and takes it back" taken_back
+check "and it says nothing was published" said "release: failed; nothing was published"
+check "and leaves nothing" nothing_left
 
 reset
 touch "$data/notarize-fails-check"
 release y
 check "notary credentials that don't work end the release with an error" [ $? = 1 ]
-check "before anything" nothing_done
+check "before anything" not_started
 
 reset
 printf '  1) B214007CA01CD582C5B72276D5DE9981E9C58157 "Apple Development: Someone (AAAAAAAAAA)"\n' >"$data/identities"
 release y
 check "no Developer ID in the keychain stops the release" said "no Developer ID Application identity in the keychain"
-check "before anything" nothing_done
+check "before anything" not_started
 
 reset
 printf '  1) AAAA "Developer ID Application: One (A)"\n  2) BBBB "Developer ID Application: Two (B)"\n' >"$data/identities"
 release y
 check "two Developer IDs in the keychain stop it, to be named" said "name one in HOBO_SIGN_IDENTITY"
-check "before anything" nothing_done
+check "before anything" not_started
 
 reset
 export HOBO_SIGN_IDENTITY=-
 release y
 check "an ad-hoc HOBO_SIGN_IDENTITY is refused" said "not ad hoc"
-check "before anything" nothing_done
+check "before anything" not_started
 
 reset
 export HOBO_SIGN_IDENTITY="Apple Development: Someone (AAAAAAAAAA)"
 release y
 check "a HOBO_SIGN_IDENTITY that isn't a Developer ID is refused" said "isn't a valid Developer ID Application identity"
-check "before anything" nothing_done
+check "before anything" not_started
 
 reset
 tarball_step
 export HOBO_SIGN_IDENTITY=0ED052026A99D8D931B6C66768ABA83254070431
 release n
 check "a HOBO_SIGN_IDENTITY given by its SHA-1 is used as it is" \
-    grep -qx "make test HOBO_SIGN_IDENTITY=0ED052026A99D8D931B6C66768ABA83254070431" "$data/make.log"
+    grep -qx "make release-test HOBO_SIGN_IDENTITY=0ED052026A99D8D931B6C66768ABA83254070431" "$data/make.log"
 
 # --- Ctrl-C during a step ---
 
 reset
-cat >"$data/make-test" <<'EOF'
+cat >"$data/make-release-test" <<'EOF'
 trap 'echo stopped >"$RELEASE_TEST_DATA/step.log"; exit 130' INT
 touch "$RELEASE_TEST_DATA/started"
 while :; do sleep 0.1; done
@@ -272,14 +322,14 @@ kill -INT "$release_pid"
 wait "$release_pid"
 check "Ctrl-C during a step ends the release with an error" [ $? = 1 ]
 check "and the step gets a SIGINT" grep -qx stopped "$data/step.log"
-check "and the test VMs are stopped" grep -qx "$repo/.build/hobo/bin/hobo" "$data/stop-test-vms.log"
-check "and it says it was interrupted" said "release: interrupted; v1.0.0 is deleted"
-check "and takes it back" taken_back
+check "and the test VMs are stopped" grep -qx "$release_dir/checkout/.build/hobo/bin/hobo" "$data/stop-test-vms.log"
+check "and it says it was interrupted" said "release: interrupted; nothing was published"
+check "and leaves nothing" nothing_left
 
 # --- a second Ctrl-C, at a step that ignores the first ---
 
 reset
-cat >"$data/make-test" <<'EOF'
+cat >"$data/make-release-test" <<'EOF'
 trap '' INT
 echo $$ >"$RELEASE_TEST_DATA/started"
 while :; do sleep 0.1; done
@@ -296,61 +346,76 @@ status=$?
 check "a second Ctrl-C kills a step that ignores the first, well before the 30 seconds are up" [ "$SECONDS" -lt 15 ]
 check "and the release ends with an error" [ "$status" = 1 ]
 check "and the step is gone" sh -c "! kill -0 $step_pid 2>/dev/null"
-check "and it takes the release back" taken_back
+check "and it leaves nothing" nothing_left
 kill -KILL "$step_pid" 2>/dev/null
 
-# --- what a killed release left ---
+# --- what another run left ---
 
-# leftover: the state a release killed after its commit and tag leaves
+# leftover PID: the clone of a release that process PID runs or ran
 leftover() {
     reset
-    touch "$data/gh-fails"
-    g checkout -q --detach
-    printf '\n## 1.0.0\n' >>"$repo/ChangeLog.md"
-    g commit -q -m "Release 1.0.0" -- ChangeLog.md
-    g tag -a v1.0.0 -m "hobo 1.0.0"
+    tarball_step
+    mkdir -p "$release_dir/checkout"
+    echo "$1" >"$release_dir/pid"
 }
-still_left() { [ -z "$(g branch --show-current)" ] && [ "$(g tag)" = v1.0.0 ]; }
-# restore: takes back by hand what a check left, and puts origin back
-restore() {
-    g tag -d v1.0.0 >/dev/null 2>&1
-    g checkout -q -f main
-    g remote set-url origin "$origin"
-    git -C "$origin" tag -d v1.0.0 >/dev/null 2>&1
-}
+# A process that has ended.
+sh -c 'exit 0' &
+ended=$!
+wait "$ended"
 
-leftover
-release y
-check "the next release takes back an unpublished Release commit and its tag, at a yes" taken_back
-check "and says so" said "release: taken back; on main"
-
-leftover
+leftover "$ended"
 release n
-check "a no leaves them" still_left
-check "and says so" said "release: left as it is"
-restore
+check "the clone a killed release left is replaced" said "release: cancelled"
+check "and leaves nothing" nothing_left
 
-leftover
-g push -q origin v1.0.0
+leftover $$
 release y
-check "a tag that is on origin is left, as a release published in part" still_left
-check "and it says to finish it by hand" said "v1.0.0 is on origin, so 1.0.0 was published in part"
-restore
+check "a release that is running stops a second" said "another release is running (process $$"
+check "and its clone stays" [ -d "$release_dir/checkout" ]
 
-leftover
-g remote set-url origin "$work/no-such-origin.git"
+leftover "$ended"
+echo 0.9.0 >"$release_dir/publishing"
 release y
-check "a tag is left when origin can't be reached to ask whether it has it" still_left
-check "and it says so" said "couldn't ask origin whether it has v1.0.0"
-restore
+check "a release published in part stops the next" said "0.9.0 was published in part"
+check "and its clone stays, to finish it from" [ -d "$release_dir/checkout" ]
 
-leftover
-echo more >"$repo/other"
+# --- publishing ---
+
+on_origin() { git -C "$origin" "$@"; }
+
+reset
+tarball_step
+touch "$data/gh-release-fails"
 release y
-check "a leftover with other changes is left" still_left
-check "and it says to check out main by hand" said "and has other changes: check out main by hand"
-rm "$repo/other"
-restore
+check "a step of publishing that fails ends the release with an error" [ $? != 0 ]
+check "and says what is left to do, and where" \
+    said "failed while publishing. Still to do, in $release_dir/checkout: gh release create;"
+check "and keeps the clone, marked as published in part" [ "$(cat "$release_dir/publishing")" = 1.0.0 ]
+check "with main on origin as it was" [ "$(on_origin rev-parse main)" = "$base" ]
+on_origin tag -d v1.0.0 >/dev/null
+
+# Someone merges into origin's main while the release is being built.
+reset
+cat >"$data/make-release-test" <<'EOF'
+mkdir -p .build/dist && touch .build/dist/hobo-1.0.0.tar.gz
+echo "formula" >.build/dist/hobo.rb
+other=$(mktemp -d)
+git clone -q "$RELEASE_TEST_DATA/../origin.git" "$other"
+cd "$other" && echo "- Another (#2)" >>ChangeLog.md && git commit -q -a -m meanwhile && git push -q origin main
+rm -rf "$other"
+EOF
+release y
+check "a release that is confirmed succeeds" [ $? = 0 ]
+check "with its tag on origin, on the Release commit" [ "$(on_origin log -1 --format=%s v1.0.0)" = "Release 1.0.0" ]
+check "whose parent is the commit that was tested" [ "$(on_origin rev-parse v1.0.0^)" = "$base" ]
+check "and that commit on main" on_origin merge-base --is-ancestor v1.0.0 main
+check "with what main got meanwhile" sh -c "git -C '$origin' show main:ChangeLog.md | grep -qF 'Another (#2)'"
+check "and a GitHub release of the tarball" grep -qF "release create v1.0.0 .build/dist/hobo-1.0.0.tar.gz" "$data/gh.log"
+check "and the formula in the tap" [ "$(git -C "$work/tap.git" show main:Formula/hobo.rb)" = formula ]
+check "and the site and the install, from the Release commit" \
+    [ "$(cat "$data/published.log")" = "$(printf 'site deploy Release 1.0.0\ninstall-release  Release 1.0.0')" ]
+check "and the clone is deleted" [ ! -e "$release_dir" ]
+check "and this repo is as it was" [ "$(g rev-parse main) $(g tag)" = "$base " ]
 
 echo
 if [ "$failures" -eq 0 ]; then echo "all checks passed"; else echo "$failures check(s) failed"; exit 1; fi

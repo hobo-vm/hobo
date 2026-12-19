@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests `main` on the Mac that does hobo's testing, with nobody asking: after merges and every
 # night. Each result is a commit status on the commit it ran on (hobo/test, hobo/vm-tests,
-# hobo/nightly), which is where `make release` looks it up, and a failure files an issue, or adds
+# hobo/nightly), which `make release` goes by instead of testing, and a failure files an issue, or adds
 # to the open one for that test. docs/design.md decision 30 says why it works this way.
 #
 #   ci.sh install        Clone the repo to ~/.hobo/ci/checkout and load a LaunchAgent that runs

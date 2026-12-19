@@ -1395,8 +1395,8 @@ global VMs on 2026-11-01.
       default `~/.config/gsquared-beta/app-store-connect.env`, with the `.p8` beside it). Not a
       notarytool keychain profile: one can't be read while the screen is locked (user's call,
       2026-12-18).
-      `scripts/release.sh` checks both before its tests and exports the identity, so every build
-      it tests is signed as it ships; there is no ad-hoc release.
+      `scripts/release.sh` checks both before it builds and exports the identity, so the build
+      it checks is signed as it ships; there is no ad-hoc release.
     - `scripts/notarize.sh` sends the Mach-O files out of the packaged tarball, so what Apple
       accepts is what ships, after `make release-test` and before the prompt to publish; a rejection
       takes the release back like any failed step. A bare binary can't be stapled (only an app,
@@ -1416,16 +1416,20 @@ global VMs on 2026-11-01.
     URL and SHA-256, so the one that ships is the one that was tested: `make release-test` installs
     it with Homebrew from the local tarball and runs its test (the version, and the entitlement on
     the installed binary).
-    **Releases.** There is no CI, so a maintainer cuts a release on `main` with `make release`
+    **Releases.** A maintainer cuts a release from `origin`'s `main` with `make release`
     (`scripts/release.sh`). No source file states the version: a build tool plugin
     (`HoboVersionPlugin`, `scripts/version.sh`) generates `Hobo.version` from `git describe` against
     the `v<version>` tags before every build, so a release is a tag and no commit. A build at the tag
     reports `0.2.0`, one three commits later `0.2.0-3-g1a2b3c4`, and one with no tags to read (a
-    source archive) `0.0.0-dev`. The script tags `HEAD` locally, the next minor unless `VERSION` says
-    otherwise, runs the unit tests, the integration tests and `make release-test`, and asks before
-    publishing; a failure or a no deletes the tag. Publishing pushes the tag, creates the GitHub
-    release, commits the formula to the tap and pushes `main` last, so docs on `main` that say
-    `brew install` go live only once it works. It then deploys the docs site (decision 27), and
+    source archive) `0.0.0-dev`. The script tags the release, the next minor unless `VERSION` says
+    otherwise, runs `make release-test`, and asks before publishing. `main`'s tests have passed
+    already (decision 30). It works in a clone of its own (`~/.hobo/release/checkout`, #113), which
+    a failure or a no deletes: in the maintainer's checkout, its commit ended up in worktrees made
+    during a release (#71, #81, #103, #106), and merges had to stop while one ran. A clone rather
+    than a worktree, which would share its tags and branches with the maintainer's repo. If `main`
+    moves meanwhile, the release's commit is merged with it rather than the release refused.
+    Publishing pushes the tag, creates the GitHub release, commits the formula to the tap and pushes
+    the release's commit to `main` last. It then deploys the docs site (decision 27), and
     a failure there leaves the release standing and says to run `make site-deploy`. Last, the script installs the release from the tap
     with Homebrew, in place of any hobo Homebrew had (the one `make release-test` leaves is from its
     local tap, and Homebrew refuses the same name from a second tap), and fails unless that
@@ -1525,10 +1529,14 @@ global VMs on 2026-11-01.
       `hobo/nightly`), which any Mac reads with `gh` and GitHub shows beside the commit. Rejected:
       git notes (every reader fetches another ref, and nothing shows on GitHub) and a file on the
       testing Mac (`make release` may run elsewhere). Logs stay on the testing Mac, 30 days.
-    - **`make release`** reads them before its own tests (`ci.sh status`) and refuses when one
-      failed on `main`'s commit, unless `HOBO_RELEASE_UNTESTED` is set. It still runs its tests:
-      they are on the release's own commit, with the Developer ID build. A commit with no result
-      yet is released on the strength of those.
+    - **`make release`** (#113) goes by them (`ci.sh status`) instead of running the tests again,
+      which took 26 of a release's 33 minutes and started it over at any failure. It releases
+      `origin/main`'s newest commit, the only one the runner tests, and refuses without a pass. The
+      release's own commit changes only `ChangeLog.md`, so its parent's result counts for it.
+      What the recorded tests didn't cover is the Developer ID build, they having run on an ad-hoc
+      one: `make release-test` boots a macOS and a Linux guest with the hobo it installed and runs a
+      command in each (`scripts/guest-check.sh`). `FULL_TEST=1` runs all the tests in the release
+      instead, whatever is recorded; there is no way to release with neither.
     - **Failures.** One issue per failed test, found by its title (`Test failure on main:
       <test>`), labelled `test-failure`, `P1` and `bug`; a failure with an open issue adds a
       comment, and a closed issue is never reopened or closed by the runner. The repo is public,

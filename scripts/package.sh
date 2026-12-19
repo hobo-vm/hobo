@@ -12,7 +12,8 @@
 # With --test, also installs the formula with Homebrew from the local tarball (a file:// URL, in
 # a local tap, hobo-vm/release-test) and runs its test: the path a user's `brew install` takes,
 # with nothing published. It also checks that the binaries Homebrew installed are the staged ones,
-# byte for byte, so that their signature (a Developer ID's, in a release) is the one that ships.
+# byte for byte, so that their signature (a Developer ID's, in a release) is the one that ships, and
+# that the installed hobo boots a macOS and a Linux guest (scripts/guest-check.sh, on the kept VMs).
 # Run as `make release-test`. A hobo that Homebrew had installed already is replaced by this one;
 # otherwise the test uninstalls its own afterwards, so that it doesn't shadow a `make install`
 # build on PATH.
@@ -82,5 +83,6 @@ cellar="$(brew --prefix "$TEST_TAP/hobo")"
 for f in bin/hobo share/hobo/hobo-ui share/hobo/hobo-agent-darwin; do
     cmp -s "$STAGE/$f" "$cellar/$f" || die "Homebrew's $f isn't the one packaged: it changed it, or its signature"
 done
+scripts/guest-check.sh "$cellar/bin/hobo"
 echo "package: brew installed and tested hobo $version from $tarball"
 [ $had_hobo = 0 ] || echo "package: the hobo Homebrew had installed is now this build"

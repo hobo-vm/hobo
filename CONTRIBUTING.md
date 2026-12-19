@@ -82,8 +82,8 @@ make ci-uninstall    # stops it; the checkout and the logs stay
   (`HOBO_WINDOWS_ISO=<path>`); the top of `scripts/ci.sh` lists what else that file may set.
 - **Results** are commit statuses on the commit that ran: `hobo/test`, `hobo/vm-tests` and
   `hobo/nightly`. `scripts/ci.sh status` prints those of `origin/main`, and the open test
-  failures. `make release` reads them too, and refuses when a test failed on the commit it is
-  about to release (`HOBO_RELEASE_UNTESTED=1` releases anyway).
+  failures. `make release` goes by them instead of running the tests, and releases only a commit
+  that passed (see [Releasing](#releasing)).
 - **A failure** files an issue titled `Test failure on main: <test>`, labelled `test-failure` and
   `P1`, with the failed test's output, or adds a comment to the open issue with that title.
   Close it with the fix, as any issue. The full log stays on the testing Mac, in
@@ -125,7 +125,7 @@ Give a new spike's cleanup steps in its README, next to the commands that start 
 
 A release is a `v<version>` tag, a GitHub release with a tarball of the staged tree, and the
 formula in [`hobo-vm/homebrew-tap`](https://github.com/hobo-vm/homebrew-tap), which is what
-`brew install hobo-vm/tap/hobo` installs. A maintainer cuts one on `main`:
+`brew install hobo-vm/tap/hobo` installs. A maintainer cuts one from `main`:
 
 ```sh
 make release                 # the next minor after the latest tag
@@ -143,39 +143,53 @@ release Mac, which never go in the repo:
   file. It is a file and not a notarytool keychain profile, which can't be read while the screen
   is locked.
 
-`make release` checks both before its tests, and refuses without them: there is no ad-hoc release.
+`make release` checks both before it builds, and refuses without them: there is no ad-hoc release.
 
 No file states the version: a build takes it from the checkout's tags (`git describe`, in
 `scripts/version.sh`), so `hobo --version` prints `0.2.0` when built at `v0.2.0` and
 `0.2.0-3-g1a2b3c4` three commits later.
 
-`scripts/release.sh` first refuses while a closed issue has neither a changelog entry nor a skip
-line (see [Changelog](#changelog)), and while a test failed on `main`'s commit (see
-[Tests of main](#tests-of-main)). It then makes `ChangeLog.md`'s Unreleased section the
-version's, commits that on a detached HEAD (so `main` doesn't move, and a worktree made meanwhile
-isn't based on it), tags the commit locally and runs `make test`, `make integration-test` (so it
-needs the kept VMs) and `make release-test`, every build signed with the Developer ID. It then
-sends the tarball's Mach-O files (`bin/hobo`, and `hobo-ui` and `hobo-agent-darwin`, which run in
-macOS guests) to Apple's notary service and waits for it to accept them (`scripts/notarize.sh`,
-a few minutes); a rejection prints the notary log. It then shows what it would publish and asks. If you
-say no, or anything failed, the tag and the commit are deleted, `main` is checked out again with
-`ChangeLog.md` as it was, and nothing has left your machine. Ctrl-C does the same: it stops the
-running step (killing it if it hasn't stopped after 30 seconds, or at a second Ctrl-C) and the
-test VMs a killed run left. A run killed outright (`kill -9`) can't clean up, so the next
-`make release` finds the detached commit and its tag and offers to take them back. If you say
-yes, it pushes the tag, creates the GitHub release with the version's changelog section as its
-notes, commits the formula to the tap, and pushes the commit to `main` last, then moves your
-`main` to it. It then publishes the docs site from the release's commit (`scripts/site.sh deploy`;
-see [Docs](#docs)), so the site describes the hobo people install. The release stands if that
-fails, and it prints `run: make site-deploy`. Last, it runs `make install-release`, which installs
-the release as a user would, with `brew install hobo-vm/tap/hobo`, and removes a `make install`
-build, so your Mac runs what was just published, and it checks that Homebrew's `hobo --version`
-prints the new version.
+What it releases is the newest commit of `origin`'s `main`, and only once that commit's tests have
+passed on the Mac that tests `main` (see [Tests of main](#tests-of-main)): push, wait for the
+result (`scripts/ci.sh status`), then release. It runs no tests itself, unless you ask:
+
+```sh
+make release FULL_TEST=1     # make test and make integration-test here, whatever is recorded
+```
+
+It works in a clone of its own, `~/.hobo/release/checkout`, so you can run it from any branch, and go
+on making worktrees and merging while it runs. `scripts/release.sh` does this:
+
+1. It refuses while `main`'s tests failed or haven't finished on the commit, and while a closed
+   issue has neither a changelog entry nor a skip line (see [Changelog](#changelog)).
+2. It makes `ChangeLog.md`'s Unreleased section the version's, and commits and tags that in the
+   clone.
+3. `make release-test` builds it signed with the Developer ID, packages it, installs it with
+   Homebrew, and boots a macOS and a Linux guest with it, so it needs those two kept VMs.
+4. `scripts/notarize.sh` sends the tarball's Mach-O files (`bin/hobo`, and `hobo-ui` and
+   `hobo-agent-darwin`, which run in macOS guests) to Apple's notary service and waits for it to
+   accept them, which takes a few minutes. A rejection prints the notary log.
+5. It shows what it would publish and asks. If you say no, or anything failed, the clone is deleted
+   and nothing has left your machine. Ctrl-C does the same: it stops the running step (killing it
+   if it hasn't stopped after 30 seconds, or at a second Ctrl-C). What a run killed outright
+   (`kill -9`) leaves, the next `make release` deletes.
+6. If you say yes, it pushes the tag, creates the GitHub release with the version's changelog
+   section as its notes, commits the formula to the tap, and pushes the release's commit to `main`
+   last, merged with whatever `main` got meanwhile. `git pull` brings it to your `main`. If one of
+   these fails, it says what is left to do by hand and keeps the clone for it.
+7. It publishes the docs site from the release's commit (`scripts/site.sh deploy`; see
+   [Docs](#docs)), so the site describes the hobo people install. The release stands if that fails,
+   and it prints `run: make site-deploy`.
+8. It runs `make install-release`, which installs the release as a user would, with `brew install
+   hobo-vm/tap/hobo`, and removes a `make install` build, so your Mac runs what was just published.
+   It checks that Homebrew's `hobo --version` prints the new version.
 
 `make release-test` is the part to run when you change the packaging. It writes the tarball and
 the formula to `.build/dist`, installs the formula with Homebrew from the local tarball (through
 a local tap, `hobo-vm/release-test`) and runs `brew test`, then checks that the binaries Homebrew
-installed are the packaged ones byte for byte, so their signature survives. Nothing is published. If Homebrew
+installed are the packaged ones byte for byte, so their signature survives, and boots throwaway
+clones of the kept macOS and Linux VMs with the installed hobo and runs a command in each
+(`scripts/guest-check.sh`; `HOBO_MACOS_VM=` or `HOBO_LINUX_VM=` set empty leaves one out). Nothing is published. If Homebrew
 already had a hobo installed, this build replaces it; otherwise the test uninstalls its own, so
 it doesn't shadow a `make install` build.
 
