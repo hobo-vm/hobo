@@ -418,22 +418,28 @@ public struct VMStore: Sendable {
                   FileManager.default.fileExists(atPath: markerFile.path)
             else { return .kept }
         } else {
-            guard let config = try? VMConfig.load(from: bundle.appending(path: Self.configFile)), config.ephemeral,
-                  FileManager.default.fileExists(atPath: bundle.appending(path: Self.startedMarker).path),
-                  SavedState.load(in: bundle) == nil
-            else { return .kept }
+            guard Self.isSpentEphemeral(bundle) else { return .kept }
             if !exiting {
                 // With no answer from launchd, it may be running: the next look can delete it.
                 guard let jobs = try? launchd.loadedJobs() else { return .kept }
                 if let current = jobs[job(for: name).label], current.pid != nil { return .running(current) }
-                // Its process may have suspended it and exited since the state was looked for above.
-                guard SavedState.load(in: bundle) == nil else { return .kept }
+                // Before its process exited, it may have been suspended, or kept (`hobo set --keep`),
+                // since the bundle was read above.
+                guard Self.isSpentEphemeral(bundle) else { return .kept }
             }
         }
         let job = job(for: name)
         try? removeBundle(bundle)
         for file in [job.plist, job.socket] + (keepLog ? [] : [job.log]) { try? FileManager.default.removeItem(at: file) }
         return .removed
+    }
+
+    /// Whether the bundle is of an ephemeral VM that has booted and has no saved state, and so goes
+    /// once it has no process.
+    private static func isSpentEphemeral(_ bundle: URL) -> Bool {
+        guard let config = try? VMConfig.load(from: bundle.appending(path: configFile)) else { return false }
+        return config.ephemeral && FileManager.default.fileExists(atPath: bundle.appending(path: startedMarker).path)
+            && SavedState.load(in: bundle) == nil
     }
 
     static func sameVolume(_ a: URL, _ b: URL) -> Bool {
@@ -480,7 +486,9 @@ public struct VMStore: Sendable {
         if let keepLog {
             switch removeEphemeral(name, keepLog: keepLog, exiting: false) {
             case .removed: return nil
-            case .kept: break
+            case .kept:
+                // Maybe because it was suspended or kept since its status was read.
+                status = self.status(of: bundle, job: job)
             case .running(let current):
                 // Started since `jobs` was read.
                 job = current

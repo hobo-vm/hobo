@@ -623,6 +623,39 @@ import Testing
         #expect(store.list().map(\.name) == ["dev"])
     }
 
+    /// Between this command's look at the bundle and launchd's answer, the VM is suspended, or kept
+    /// with `hobo set --keep`, and its process exits.
+    @Test(arguments: [false, true])
+    func anEphemeralVMSuspendedOrKeptWhileLaunchdIsAskedIsNotDeleted(suspended: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        try madeWithDisk("dev")
+        _ = try clone("dev", to: "exp", ephemeral: true)
+        try markStarted("exp")
+        let configFile = store.bundle(for: "exp").appending(path: VMStore.configFile)
+        let state = SavedState.directory(in: store.bundle(for: "exp"))
+        let lists = Mutex(0)
+        var store = self.store
+        store.launchd = Launchd { arguments in
+            guard arguments == ["list"] else { return (0, "") }
+            let count = lists.withLock { $0 += 1; return $0 }
+            if count == 2 {
+                if suspended {
+                    try FileManager.default.createDirectory(at: state, withIntermediateDirectories: false)
+                } else {
+                    var config = try VMConfig.load(from: configFile)
+                    config.ephemeral = false
+                    try config.write(to: configFile)
+                }
+            }
+            return (0, "PID\tStatus\tLabel\n")
+        }
+        switch try store.find("exp").status {
+        case .suspended: #expect(suspended)
+        case .stopped(let config): #expect(!suspended && !config.ephemeral)
+        case let status: Issue.record("\(status)")
+        }
+    }
+
     /// launchd still lists the VM process that deletes its own VM as it exits.
     @Test func onlyItsOwnProcessDeletesARunningEphemeralVM() throws {
         defer { try? FileManager.default.removeItem(at: store.directory) }
