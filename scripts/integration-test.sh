@@ -10,6 +10,9 @@
 # itself is waited for, HOBO_INTEGRATION_WAIT seconds at most (600; 0 doesn't wait); what won't
 # stops the run at once. The display is kept awake for the length of the run, so that the screen
 # doesn't lock for want of use, and the end of the run says if it locked all the same.
+#
+# HOBO_TEST_SKIP, a regular expression, leaves out the tests whose names it matches (scripts/ci.sh,
+# for the macOS build).
 set -u
 cd "$(dirname "$0")/.."
 
@@ -153,7 +156,7 @@ watcher=$!
 # to clean up, and the tests still get it.
 trap : INT TERM HUP
 status=0
-swift test --filter HoboVMTests || status=$?
+swift test --filter HoboVMTests ${HOBO_TEST_SKIP:+--skip "$HOBO_TEST_SKIP"} || status=$?
 kill "$watcher" 2> /dev/null
 wait "$watcher" 2> /dev/null
 scripts/stop-test-vms.sh "$HOBO_BIN"
