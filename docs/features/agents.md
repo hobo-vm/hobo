@@ -47,8 +47,12 @@ $ hobo exec dev --json -- true
 - Quick commands print one JSON document.
 - Long ones (`create`, `start`, `stop`, `suspend`, `provision`, `snapshot save` and `restore`) print
   JSON Lines: `{"event":"log","message":…}` as they go, then `{"event":"result","result":…}`.
-- A failure is `{"error":…}` (or an `error` event) on stdout, with exit status 1. The message goes
-  to stderr too, so piping stdout into `jq` doesn't hide it.
+- A failure is `{"error":…}` (or an `error` event) on stdout, with exit status 1, or 125 from `exec`.
+  The message goes to stderr too, so piping stdout into `jq` doesn't hide it.
+- A list is inside an object: `.vms[]` in `list`, `.snapshots[]` in `snapshot list` and `.images[]` in
+  `images`.
+- `start`, `stop`, `suspend`, `discard` and `snapshot restore` give the VM's `name` with the
+  `outcome`.
 - Sizes are bytes and dates ISO 8601.
 - A new release may add fields, so ignore ones you don't know.
 - A VM (in `list`, and from `create`, `clone`, `set` and `rename`) has its `name` and `state` at the
@@ -58,6 +62,8 @@ $ hobo exec dev --json -- true
   again.
 - `exec` and `cp` send the guest's output to stderr, print `{"exitStatus":…}`, and exit with that
   status.
+- From 1.0.0, what scripts rely on (commands, flags, exit statuses and these fields) changes only
+  in 2.0.0: see [Upgrading](../site/getting-started.md#upgrading).
 
 ## The whole reference at once
 

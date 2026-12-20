@@ -827,6 +827,7 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         try checkGuestClock(vm, hobo: hobo, env: env)
         #expect(try run(hobo, ["snapshot", "save", vm, "live"], in: work, environment: env) != 0, "tag taken")
         #expect(try output(hobo, ["snapshot", "list", vm], environment: env).contains(/live\s+live/))
+        #expect(try output(hobo, ["snapshot", "list", vm, "--json"], environment: env).contains(/^\{\s*"snapshots"/))
 
         _ = try guest("echo after > $HOME/marker; rm $HOME/unsynced; kill \(sleeper); sync")
         #expect(try run(hobo, ["snapshot", "restore", vm, "live"], in: work, environment: env) != 0, "running, without --force")

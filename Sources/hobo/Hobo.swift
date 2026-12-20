@@ -243,7 +243,7 @@ struct Images: OutputCommand {
     @Flag(help: "List every macOS build, or every release of each Ubuntu version, not only the newest.")
     var all = false
 
-    @Flag(help: "Print the full records (URL, SHA-256, size in bytes, …) as JSON.")
+    @Flag(help: #"Print {"images":[…]} as JSON, with each image's full record (URL, SHA-256, size in bytes, …); for one build or version, only its record."#)
     var json = false
 
     func validate() throws {
@@ -262,7 +262,7 @@ struct Images: OutputCommand {
             }
             var images = IPSWCatalog.buildable(catalog, hostMajor: IPSWCatalog.hostMajor)
             if !all { images = IPSWCatalog.latestPerMajor(images) }
-            return Reply(images, text: table(images))
+            return Reply(ImageListing(images: images), text: table(images))
         case .linux:
             let catalog = try await UbuntuCatalog.fetch()
             if let build {
@@ -271,7 +271,7 @@ struct Images: OutputCommand {
             }
             var images = UbuntuCatalog.supported(catalog)
             if !all { images = UbuntuCatalog.latestPerSeries(images) }
-            return Reply(images, text: table(images))
+            return Reply(ImageListing(images: images), text: table(images))
         case .windows:
             throw ValidationError(WindowsInstallMedia.bringYourOwnISO)
         case .ios:
@@ -283,20 +283,14 @@ struct Images: OutputCommand {
             // One runtime of each version is all a recipe can name, so --all has nothing to add.
             let runtimes = catalog.perVersion
             if runtimes.isEmpty { throw SimulatorError.noRuntimes }
-            return Reply(runtimes, text: table(runtimes))
+            return Reply(ImageListing(images: runtimes), text: table(runtimes))
         case .android:
             let sdk = try AndroidSDK.find()
             var images = sdk.images()
             if images.isEmpty { throw AndroidError.noImages(sdk: sdk.root.path) }
             if let build { images = try sdk.images(apiLevel: build) }
-            return Reply(AndroidListing(images: images, deviceTypes: AndroidDeviceType.all), text: table(images))
+            return Reply(AndroidImageListing(images: images), text: table(images))
         }
-    }
-
-    /// `hobo images --os android --json`.
-    private struct AndroidListing: Encodable {
-        var images: [AndroidSDK.Image]
-        var deviceTypes: [AndroidDeviceType]
     }
 
     private func table(_ images: [AndroidSDK.Image]) -> String {
@@ -526,7 +520,7 @@ struct List: OutputCommand {
         let state = stateCell(summary)
         // Building, failed and broken VMs have no config.
         let address = summary.ipAddress ?? summary.adbAddress ?? ""
-        guard let config = summary.config else { return [summary.name, state, address, "—", "—", "—", "\(used) / —"] }
+        guard let config = summary.config?.values else { return [summary.name, state, address, "—", "—", "—", "\(used) / —"] }
         return [summary.name, state, address] + columns(config, used: used)
     }
 
@@ -537,7 +531,7 @@ struct List: OutputCommand {
         case .crashed: crashedState(exitStatus: summary.exitStatus ?? 0)
         case .stopped, .building, .failed, .broken: summary.state.rawValue
         }
-        guard summary.config?.ephemeral == true else { return state }
+        guard summary.config?.values.ephemeral == true else { return state }
         return [state, "ephemeral", leaseState(summary)].compactMap { $0 }.joined(separator: ", ")
     }
 
@@ -672,7 +666,7 @@ struct Start: OutputCommand {
         case .resumed(let status): "\(name) resumed\(Self.details(status))"
         case .alreadyRunning(let status): "\(name) is already running\(Self.details(status))"
         }
-        return Reply(NamedStartResult(name: name, result: result), text: text)
+        return Reply(NamedResult(name: name, result: result), text: text)
     }
 
     /// What follows the outcome: e.g. ` (192.168.64.5); deleted after 30m idle or 3h running`. The
@@ -711,7 +705,7 @@ struct Stop: OutputCommand {
         case .deleted: "Stopped and deleted \(name), which was ephemeral"
         case .wasNotRunning: "\(name) is not running"
         }
-        return Reply(result, text: text)
+        return Reply(NamedResult(name: name, result: result), text: text)
     }
 }
 
@@ -736,7 +730,7 @@ struct Suspend: OutputCommand {
         case .alreadySuspended: "\(name) is already suspended"
         case .wasNotRunning: "\(name) is not running"
         }
-        return Reply(result, text: text)
+        return Reply(NamedResult(name: name, result: result), text: text)
     }
 }
 
@@ -761,7 +755,7 @@ struct Discard: OutputCommand {
         case .deleted: "Discarded \(name)'s saved state and deleted it, which was ephemeral"
         case .notSuspended: "\(name) is not suspended"
         }
-        return Reply(result, text: text)
+        return Reply(NamedResult(name: name, result: result), text: text)
     }
 }
 
@@ -828,8 +822,8 @@ struct Exec: OutputCommand {
             (sh -c 'server >server.log 2>&1 &') keeps running, and what that writes to the command's output from then on is dropped. \
             Its arguments are quoted for the guest's shell, so use sh -c '<script>' (on Windows, powershell.exe -Command '<script>') \
             for pipes and the like. \
-            With --gui it waits up to a minute for the desktop session, and exits 125 if it never comes up \
-            (at once on a Linux guest with no desktop). \
+            hobo exits \(HoboFailure.status) when it can't run the command or loses it: no such VM, one that isn't running, \
+            or, with --gui, no desktop session after up to a minute (at once on a Linux guest with no desktop). \
             On macOS, privacy prompts for what it runs (Photos, Automation and the like) name hobo-agent as the app \
             asking, not the command, since macOS holds the agent responsible for it; the grants given go to hobo-agent too.
             """
@@ -863,17 +857,38 @@ struct Exec: OutputCommand {
     }
 
     func execute(_ output: Output) async throws -> Reply {
-        do {
-            let status = try GuestChannel().exec(name, command: command, gui: gui, timeout: timeout, onOutput: writeOutput)
-            return Reply(GuestCommandResult(exitStatus: status), text: nil, exitStatus: status)
-        } catch let error as GuestChannelError {
-            guard case .timedOut = error else { throw error }
-            // Reported as the command's outcome, not hobo's failure, so --json still says the status.
-            try FileHandle.standardError.write(contentsOf: Data("hobo: \(error)\n".utf8))
-            let status = GuestCommandResult.timedOutStatus
-            return Reply(GuestCommandResult(exitStatus: status, timedOut: true), text: nil, exitStatus: status)
+        try Self.reply {
+            try GuestChannel().exec(name, command: command, gui: gui, timeout: timeout, onOutput: writeOutput)
         }
     }
+
+    /// The outcome of `running` the command, which returns its exit status. What that throws is hobo's
+    /// own failure, with a status of its own, but for a timeout.
+    static func reply(running: () throws -> Int32) throws -> Reply {
+        do {
+            let status = try running()
+            return Reply(GuestCommandResult(exitStatus: status), text: nil, exitStatus: status)
+        } catch let error as GuestChannelError {
+            guard case .timedOut = error else { throw HoboFailure(error) }
+            // Reported as the command's outcome, not hobo's failure, so --json still says the status.
+            try? FileHandle.standardError.write(contentsOf: Data("hobo: \(error)\n".utf8))
+            let status = GuestCommandResult.timedOutStatus
+            return Reply(GuestCommandResult(exitStatus: status, timedOut: true), text: nil, exitStatus: status)
+        } catch {
+            throw HoboFailure(error)
+        }
+    }
+}
+
+/// `exec`'s own failure, as opposed to its command's: the error's message unchanged, with an exit
+/// status that tells the two apart, as `docker run`'s does.
+struct HoboFailure: ExitStatusError, CustomStringConvertible {
+    static let status: Int32 = 125
+
+    var exitStatus: Int32 { Self.status }
+    let description: String
+
+    init(_ error: any Error) { description = HoboCommand.message(for: error) }
 }
 
 struct Copy: OutputCommand {
@@ -1338,7 +1353,7 @@ struct SnapshotRestore: OutputCommand {
             "\(name) is running\(status.ipAddress.map { " at \($0)" } ?? "")"
         case .started(.alreadyRunning): "\(name) is running"
         }
-        return Reply(result, text: text)
+        return Reply(NamedResult(name: name, result: result), text: text)
     }
 }
 
@@ -1351,7 +1366,7 @@ struct SnapshotList: OutputCommand {
     @Argument(help: "Name of the VM.")
     var name: String
 
-    @Flag(help: "Print each snapshot as JSON (sizes in bytes).")
+    @Flag(help: #"Print {"snapshots":[…]} as JSON (sizes in bytes)."#)
     var json = false
 
     static let jsonStyle = Output.JSONStyle.document
@@ -1367,7 +1382,7 @@ struct SnapshotList: OutputCommand {
                 snapshot.savedStateBytes.map(fileSize) ?? "—", fileSize(snapshot.uniqueBytes ?? 0),
             ]
         }
-        return Reply(snapshots, text: snapshots.isEmpty ? "\(vm.name) has no snapshots." : Table.format(rows))
+        return Reply(SnapshotListing(snapshots: snapshots), text: snapshots.isEmpty ? "\(vm.name) has no snapshots." : Table.format(rows))
     }
 }
 

@@ -9,8 +9,14 @@ says how the file is kept).
 ### Added
 
 - The docs say what upgrading hobo keeps working (your VMs, snapshots, recipes and scripts) and what it may not, such as a suspended VM's saved memory: see Upgrading in Getting started (#92)
+- From 1.0.0, commands, flags, exit statuses and `--json` change in a way that breaks a script only in 2.0.0, unless a security fix needs it sooner. Within 1.x an old form keeps working, with a warning, when a better one is added: see Upgrading in Getting started (#135)
+- `hobo stop`, `suspend`, `discard` and `snapshot restore` give the VM's `name` in their `--json` result, as `start` does (#135)
 
 ### Changed
+
+- `hobo exec` exits 125 when hobo itself fails (no such VM, one that isn't running, a lost connection), where it exited 1, so a script can tell that from a command that failed. A script that checks for 1 to notice a missing or stopped VM should check for 125 (#135)
+- `hobo images --json` prints `{"images":[…]}` for macOS, Linux and iOS, as it did for Android, and `hobo snapshot list --json` prints `{"snapshots":[…]}`, where both printed a bare array. In `jq`, use `.images[]` and `.snapshots[]` in place of `.[]` (#135)
+- A VM's `config` in `--json` no longer has `nicMatchedByDriver`, which was hobo's own bookkeeping and has no replacement: a script that reads it should stop. The other fields are unchanged (#135)
 
 ### Fixed
 

@@ -258,6 +258,11 @@ struct SimulatorIntegrationTests {
         #expect(try session.run(["exec", "sim", "--", "defaults", "read", "app.hobo.missing"]).status == 1)
         let missing = try session.run(["exec", "sim", "--json", "--", "defaults", "read", "app.hobo.missing"])
         #expect(try JSONDecoder().decode(GuestCommandResult.self, from: missing.data) == GuestCommandResult(exitStatus: 1))
+        // hobo's own failure has a status of its own, in text and in JSON.
+        #expect(try session.run(["exec", "nosuch", "--", "true"]).status == 125)
+        let failed = try session.run(["exec", "nosuch", "--json", "--", "true"])
+        #expect(failed.status == 125)
+        #expect(try JSONDecoder().decode([String: String].self, from: failed.data).keys.contains("error"))
 
         // A screenshot of the device's screen, whole and cropped.
         let shot = work.appending(path: "shot.png")

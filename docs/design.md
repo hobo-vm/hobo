@@ -58,9 +58,13 @@ global VMs on 2026-11-01.
    quickly prints one JSON document; `create`, `start` and `stop`, which take minutes, print JSON
    Lines instead, `{"event":"log","message":…}` as they go and a final `{"event":"result","result":…}`,
    so an agent sees progress. A failure is JSON on stdout too (`{"error":…}`, or an `error` event)
-   with exit status 1, and also `Error: …` on stderr so a pipe into jq doesn't swallow it; usage errors stay text on stderr. Sizes are bytes, dates ISO 8601, and the
+   with exit status 1 (`exec`'s is 125, decision 15), and also `Error: …` on stderr so a pipe into jq doesn't swallow it; usage errors stay text on stderr. Sizes are bytes, dates ISO 8601, and the
    shapes (`VMSummary`, `RecipeSummary`, the lifecycle results) live in the core so `hobo mcp` returns
-   the same ones. A CLI command gets all of this by conforming to `OutputCommand`, returning its
+   the same ones. The top of a result is always an object, never a bare array (2026-12-19, #135):
+   `{"vms":[…]}`, `{"snapshots":[…]}`, `{"images":[…]}`, since an array has no room for a field beside
+   its entries. The lifecycle results carry the VM's `name`, and a VM's `config` has its own field
+   list (`VMSummary.Config`), so `config.json` can gain a field without promising it. A CLI command
+   gets all of this by conforming to `OutputCommand`, returning its
    result rather than printing it. `OutputCommand` and the encoder (`CLIJSON`) come from the
    [swift-cli-output](https://github.com/hobo-vm/swift-cli-output) package, extracted from hobo
    so that wisp and candela print `--json` the same way; hobo keeps no copy of either. `delete --json` needs `--yes` or `--force`, since it can't prompt. `ip --json`
@@ -477,6 +481,11 @@ global VMs on 2026-11-01.
       clone had waited 9h45m on a hung `mdfind`, and a running request holds an ephemeral VM's
       idle timeout, so nothing else ended it. A report on stderr after a silence was rejected,
       since such runs are unattended.
+    - `exec` exits 125 when hobo itself fails: no such VM, one that isn't running, a lost connection
+      (2026-12-19, #135). It exited 1, as a guest command may, so a script couldn't tell failed tests
+      from a missing VM. 125 is `docker run`'s, and what `exec --gui` already used with no desktop.
+      Usage errors stay 64 and a timeout 124. `cp` and `rm` still exit 1: scripts rarely need to tell
+      whose failure it was.
     - A macOS guest's agent sends at most 4 KB a frame (2026-11-17): a macOS 15 guest's vsock
       loses data sent in io.Copy's 32 KB writes, and the host then reads a frame header out of the
       middle of a command's output, 1 to 2 MB in. macOS 27 guests take either.
@@ -1596,10 +1605,15 @@ global VMs on 2026-11-01.
     - An upgrade may ask for running VMs to be restarted, but `list` and a plain `stop` work on them
       whatever `ControlProtocol.version` they speak. A VM process refuses other versions, so without
       that rule only `stop --force`, a power cut, would end it. No release has bumped the version yet.
-    - Commands, flags, `--json` and recipes: additions are free, a breaking change needs a changelog
-      line and, where cheap, one more release of the old form with a warning. Rejected: a changelog
-      line alone, which breaks scripts the day of `brew upgrade`, and a fixed deprecation period, too
-      much to carry for a 0.x tool that releases every few days.
+    - Commands, flags, exit statuses and `--json`: additions are free, and from 1.0.0 a
+      breaking change waits for 2.0.0 (decided 2026-12-19, #135). Within 1.x a better name may be
+      added, and the old form keeps working until 2.0.0 with a warning. A security fix may break
+      something at once, with a changelog line saying what to do instead. A script should not break on
+      a routine `brew upgrade` of a 1.x tool, and the surface is small enough that old forms cost
+      little to keep. Rejected: the 0.x rule (a changelog line and, where cheap, one more release of
+      the old form), and a time limit on old forms within 1.x.
+    - Kept VMs, their snapshots' disks and recipes have the stronger promise: it does not end at
+      2.0.0. A recipe that was valid stays valid and means the same.
     - The host and the guest agent promise each other nothing, since a guest fetches the host's agent
       at every boot (decided 2026-12-17, #85). Only the stub's fetch and the vsock ports are fixed
       (decision 15). A resumed VM can still run an older agent, which says to restart the VM.

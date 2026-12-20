@@ -31,10 +31,14 @@ newer one.
   hobo. hobo then tells you and keeps it until you choose to boot from the disk with
   `hobo start --cold`. To be safe, shut down VMs with unsaved work before you upgrade.
 - **Running VMs** carry on. Now and then a new command needs a VM restarted first, and says so.
-- **Scripts and recipes** keep working. When a command, a flag, a `--json` field or a recipe key has to
-  change, the changelog says what to do, and where it can the old form works for at least one more
-  release, with a warning. Security fixes may come sooner. Scripts should read `--json` and exit
-  statuses, not the text meant for people, and ignore fields they don't know.
+- **Recipes** keep working and mean the same.
+- **Scripts** keep working. From 1.0.0, a change that would break a command, a flag, an exit status or
+  a `--json` field waits for 2.0.0. Until then a better name may be added, and the old one keeps
+  working, with a warning. Only a security fix may break something sooner, and the changelog then says
+  what to do instead. Scripts should read `--json` and exit statuses, not the text meant for people,
+  and ignore fields they don't know.
+
+Your VMs, their snapshots' disks and your recipes keep working in 2.0.0 and later too.
 
 ### From source
 
