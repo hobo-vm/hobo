@@ -87,11 +87,17 @@ import Testing
             try runQuietly("/usr/sbin/diskutil", ["apfs", "changeVolumeRole", String(volume), "D"])
         }
 
+        // By the image's path, since the disk's number may be another's once it's ejected.
+        func isAttached() throws -> Bool {
+            String(decoding: try output("/usr/bin/hdiutil", ["info"]), as: UTF8.self).contains(directory.lastPathComponent)
+        }
         try GuestDataVolume.withMounted(image) { volume in
             let file = volume.appending(path: "file")
             try Data("x".utf8).write(to: file)
+            #expect(try isAttached())
             AttachedDisks.ejectAll()
             #expect(!FileManager.default.fileExists(atPath: file.path))
+            #expect(try !isAttached())
         }
     }
 
