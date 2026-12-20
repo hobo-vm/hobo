@@ -79,6 +79,14 @@ public final class GuestVM {
     /// Powered off or crashed: either way there is no guest left to reach.
     public var isStopped: Bool { machine.state == .stopped || machine.state == .error }
 
+    /// Whether the guest stands still for now, as during a snapshot save, so it can't answer anything.
+    var isPaused: Bool {
+        switch machine.state {
+        case .pausing, .paused, .saving, .restoring, .resuming: true
+        default: false
+        }
+    }
+
     /// Waits for the guest to power itself off; forces it off after `timeout`.
     /// Returns false if it had to be forced.
     @discardableResult
