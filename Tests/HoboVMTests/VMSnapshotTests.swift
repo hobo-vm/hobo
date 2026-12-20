@@ -523,5 +523,10 @@ import Testing
         let status = VMRunStatus(state: .running, pid: 1)
         let resumed = String(decoding: try CLIJSON.line(VMLifecycle.RestoreResult.started(.resumed(status))), as: UTF8.self)
         #expect(resumed.contains(#""outcome":"resumed""#) && resumed.contains(#""status""#))
+        // As `snapshot restore` prints them, with the VM's name.
+        let stopped = NamedResult(name: "dev", result: VMLifecycle.RestoreResult.stopped)
+        #expect(String(decoding: try CLIJSON.line(stopped), as: UTF8.self) == #"{"name":"dev","outcome":"stopped"}"#)
+        let named = NamedResult(name: "dev", result: VMLifecycle.RestoreResult.started(.resumed(status)))
+        #expect(String(decoding: try CLIJSON.line(named), as: UTF8.self) == #"{"name":"dev","# + resumed.dropFirst())
     }
 }

@@ -221,7 +221,7 @@ next release overwrites.
 ## Compatibility
 
 What an upgrade promises, counting from any released version (decision 31 in `docs/design.md` says
-why). [Getting started](docs/site/getting-started.md#upgrading) tells users the same, so change both
+why). What it says of kept VMs, their snapshots' disks and recipes doesn't end at 2.0.0. [Getting started](docs/site/getting-started.md#upgrading) tells users the same, so change both
 together.
 
 - **Kept VMs, simulators and emulators keep working.** One made by any release still lists, starts,
@@ -238,14 +238,17 @@ together.
   the changelog says when a release needs that. `hobo list` and a plain `hobo stop` must keep working
   on it, so a change that bumps `ControlProtocol.version` has to keep `status` and `stop` working
   with VM processes that speak the older versions.
-- **Commands, flags, exit statuses and `--json`.** Additions are free in any release. Removing or
-  renaming one, or changing what it means, needs a line under Changed that says what to do instead,
-  and where the old form can cheaply keep working it does for at least one more release, with a
-  warning on stderr. A security fix may skip that release. Text for people (tables, messages, the
-  wording of errors) isn't covered.
+- **Commands, flags, exit statuses and `--json`.** Additions are free in any release. From 1.0.0,
+  removing or renaming one, or changing what it means, waits for 2.0.0. Within 1.x a better name may
+  be added, and the old form then keeps working until 2.0.0, with a warning on stderr. Only a
+  security fix may break something at once, with a line under Changed that says what to do instead.
+  Text for people (tables, messages, the wording of errors) isn't covered. A VM's `config` in
+  `--json` has a field list of its own (`VMSummary.Config`), so a field added to `config.json` stays
+  private until it is added there.
 - **Recipes.** One that was valid for a release stays valid and means the same. New keys are
-  optional, and a change to an existing key follows the rule for flags. What hobo sets up in every
-  new VM may change, with a changelog line. What a recipe downloads is outside hobo's control.
+  optional, and a change to an existing key keeps the old form working, past 2.0.0 too; only a
+  security fix may break one, with a changelog line. What hobo sets up in every new VM may change,
+  with a changelog line. What a recipe downloads is outside hobo's control.
 - **The host and the guest agent need no compatibility.** A guest fetches the agent from its host at
   every boot, so their protocol may change freely, with a bump of its version (decided 2026-12-17,
   #85). Only a resumed VM can still run an older agent, which then says to restart the VM. What can

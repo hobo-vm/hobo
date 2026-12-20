@@ -12,6 +12,10 @@ public final class VMRunner {
     static let gracefulTimeout: Duration = .seconds(30)
     static let guestShutdownTimeout: Duration = .seconds(2 * 60)
     static let bootTimeout: Duration = .seconds(10 * 60)
+    /// How long each command that puts a resumed guest right, its clock or its shares, may take. They
+    /// take seconds; one never answered (#18) would hold the start, or a snapshot save and with it a
+    /// `stop`, for good.
+    static let fixUpLimit: Duration = .seconds(60)
     /// How long a forced stop waits for a snapshot save it cut short; see `stop(force:)`.
     static let saveAfterForcedStopTimeout: Duration = .seconds(60)
     nonisolated static let outputChunkBytes = 64 << 10
@@ -193,12 +197,15 @@ public final class VMRunner {
     /// still off the host's gets the host's time too.
     private func setClock(_ shell: GuestAgent, platform: any VMBundle.Type) async {
         status.detail = "setting the guest's clock"
-        if let ntp = platform.ntpClockCommand, (try? await shell.run(ntp, quiet: true)) == 0,
-           (try? await shell.run(clockAgreesCommand(.now), quiet: true)) == 0 {
-            return
+        func succeeds(_ command: String) async -> Bool {
+            (try? await withTimeLimit(Self.fixUpLimit, "setting the guest's clock") { try await shell.run(command, quiet: true) }) == 0
         }
+        if let ntp = platform.ntpClockCommand, await succeeds(ntp), await succeeds(clockAgreesCommand(.now)) { return }
         do {
-            try await shell.check(platform.setClockCommand(.now), what: "setting the guest's clock")
+            let command = platform.setClockCommand(.now)
+            try await withTimeLimit(Self.fixUpLimit, "setting the guest's clock") {
+                try await shell.check(command, what: "setting the guest's clock")
+            }
         } catch {
             log("warning: \(error); the guest's clock may be behind")
         }
@@ -207,7 +214,9 @@ public final class VMRunner {
     private func remountShares(_ shell: GuestAgent, command: String) async {
         status.detail = "remounting the shared folders"
         do {
-            try await shell.check(command, what: "remounting the shared folders")
+            try await withTimeLimit(Self.fixUpLimit, "remounting the shared folders") {
+                try await shell.check(command, what: "remounting the shared folders")
+            }
         } catch {
             log("warning: \(error); the guest may not see its shared folders until it restarts")
         }
@@ -505,8 +514,10 @@ public final class VMRunner {
             _ = await snapshotSave?.value
             if await guest.agent.isReachable() {
                 status.detail = "shutting down the guest"
-                // The connection usually drops mid-command here; the VM state is what matters.
-                _ = try? await guest.agent.run(type(of: guest.bundle).shutdownCommand, quiet: true)
+                // The connection usually drops mid-command here; the VM state is what matters. A guest
+                // can answer the ping and still never answer this (#18), so it has a limit too.
+                let agent = guest.agent, command = type(of: guest.bundle).shutdownCommand
+                _ = try? await withTimeLimit(Self.guestShutdownTimeout, "shutting down") { try await agent.run(command, quiet: true) }
                 if await stopped(guest, within: Self.guestShutdownTimeout) { finish(0) }
             } else {
                 status.detail = "asking the guest to shut down"

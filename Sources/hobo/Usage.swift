@@ -75,7 +75,7 @@ struct Usage: ParsableCommand {
                           \(codeList(json.events)).
                           Sizes are bytes, dates ISO 8601.
               Errors      A failure prints {"error":…} (or an error event) on stdout under --json, the same
-                          message on stderr, and hobo exits 1. Usage errors are text on stderr.
+                          message on stderr, and hobo exits 1 (exec: 125). Usage errors are text on stderr.
               exec, cp,   hobo exits with the guest command's (or scp's) status. With --json their output
               rm          goes to stderr and stdout gets {"exitStatus":…}. `rm` removes files in a VM,
                           never the VM: that is `delete`.

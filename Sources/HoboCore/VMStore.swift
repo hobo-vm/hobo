@@ -103,6 +103,11 @@ public struct VMStore: Sendable {
         return vm
     }
 
+    /// `name` as its VM spells it, which may differ in case; unchanged if there is no such VM.
+    public func storedName(matching name: String) -> String {
+        existingName(matching: name) ?? name
+    }
+
     /// The launchd job and files of the VM process for `name`. They are keyed by this store's
     /// directory as well as the name, so two stores (`HOBO_VMS`) can each run a VM called `dev`.
     public func job(for name: String) -> VMJob {

@@ -156,6 +156,228 @@ import Testing
         #expect(await !GuestAgent(connect: { throw AgentError.unreachable("booting") }).isReachable())
     }
 
+    /// Whatever a ping is stuck on: an agent that takes it and never answers, or a connection that
+    /// never completes, which ignores its task's cancellation as VZ's does (#18).
+    enum StuckOn: CaseIterable { case answer, connection }
+
+    /// An agent that loses its first `lost` pings and answers the rest.
+    func agentLosing(_ lost: Int, on stuck: StuckOn) -> (agent: GuestAgent, pings: @Sendable () -> Int) {
+        let pings = Counter()
+        let answering = guestAgent { _, socket in
+            if stuck == .answer, pings.value <= lost {
+                // Holds the connection open until the host gives up on it.
+                _ = try socket.readFrame()
+                return
+            }
+            try sendExit(0, on: socket)
+        }
+        let agent = GuestAgent(connect: {
+            let ping = pings.increment()
+            if stuck == .connection, ping <= lost {
+                await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
+            }
+            return try await answering.connect()
+        })
+        return (agent, { pings.value })
+    }
+
+    final class Counter: Sendable {
+        private let count = Mutex(0)
+        var value: Int { count.withLock { $0 } }
+        func increment() -> Int { count.withLock { $0 += 1; return $0 } }
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: StuckOn.allCases)
+    func aLostPingIsGivenUpOnAndTheNextOneGetsThrough(stuck: StuckOn) async throws {
+        let (agent, pings) = agentLosing(1, on: stuck)
+        try await agent.waitUntilReachable(timeout: .seconds(30), pingLimit: .milliseconds(200))
+        #expect(pings() == 2)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: StuckOn.allCases)
+    func waitingForAnAgentThatNeverAnswersEndsAtTheTimeout(stuck: StuckOn) async throws {
+        let (agent, _) = agentLosing(.max, on: stuck)
+        // The ping's own limit is past the timeout, which cuts it short.
+        let error = await #expect(throws: VMError.self) {
+            try await agent.waitUntilReachable(timeout: .milliseconds(300), pingLimit: .seconds(600))
+        }
+        #expect(error.map { "\($0)" } == "timed out waiting for hobo-agent in the guest")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aTimeLimitPassesOnWhatItsBodyReturnsOrThrows() async throws {
+        #expect(try await withTimeLimit(.seconds(600), "x") { 7 } == 7)
+        await #expect(throws: AgentError.disconnected) {
+            try await withTimeLimit(.seconds(600), "x") { throw AgentError.disconnected }
+        }
+    }
+
+    /// The command must not run on in a guest hobo has given up on.
+    @Test(.timeLimit(.minutes(1))) func aCommandPastItsTimeLimitIsHungUpOn() async throws {
+        let (hungUp, hangUp) = AsyncStream<Void>.makeStream()
+        let agent = guestAgent { _, socket in
+            _ = try? socket.readFrame()
+            hangUp.yield()
+        }
+        await #expect(throws: VMError.self) {
+            try await withTimeLimit(.milliseconds(200), "x") { try await agent.run("sleep 600", quiet: true) }
+        }
+        for await _ in hungUp { break }
+    }
+
+    /// As Ctrl-C does to a `hobo create` stuck on its guest.
+    @Test(.timeLimit(.minutes(1))) func cancellingTheCallerEndsATimeLimitWhoseBodyIgnoresIt() async {
+        let (started, start) = AsyncStream<Void>.makeStream()
+        let caller = Task {
+            try await withTimeLimit(.seconds(600), "x") {
+                start.yield()
+                await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
+            }
+        }
+        for await _ in started { break }
+        caller.cancel()
+        await #expect(throws: CancellationError.self) { try await caller.value }
+    }
+
+    /// The guest must not be sent a command hobo has already reported as timed out.
+    @Test(.timeLimit(.minutes(1))) func aConnectionThatCompletesPastTheTimeLimitIsClosedUnused() async throws {
+        var fds: [Int32] = [0, 0]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+        let ours = AgentSocket(fd: fds[0]), theirs = AgentSocket(fd: fds[1])
+        defer { theirs.close() }
+        let (limitPassed, passLimit) = AsyncStream<Void>.makeStream()
+        let agent = GuestAgent(connect: {
+            // A task of its own, so that the limit's cancellation doesn't end the wait.
+            await Task { for await _ in limitPassed { break } }.value
+            return ours
+        })
+        await #expect(throws: VMError.self) {
+            try await withTimeLimit(.milliseconds(100), "x") { try await agent.run("true", quiet: true) }
+        }
+        passLimit.yield()
+        let received = await withCheckedContinuation { continuation in
+            Thread.detachNewThread { continuation.resume(returning: try? theirs.readLine()) }
+        }
+        #expect(received == nil)
+    }
+
+    /// A request of each kind, made whole on `agent`.
+    enum Request: CaseIterable, Sendable { case exec, copyToGuest, copyFromGuest, session, clipboard }
+
+    func make(_ request: Request, on agent: GuestAgent) async throws -> Int32 {
+        switch request {
+        case .exec:
+            return try await agent.exec(["true"], gui: false, platform: LinuxVMBundle.self) { _, _ in }
+        case .copyToGuest, .copyFromGuest:
+            let dir = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let file = dir.appending(path: "file").path
+            try Data("f".utf8).write(to: URL(filePath: file))
+            let copy = request == .copyToGuest
+                ? GuestCopy(direction: .toGuest, sources: [file], destination: "d")
+                : GuestCopy(direction: .fromGuest, sources: ["file"], destination: dir.appending(path: "landed").path)
+            return try await agent.copy(copy) { _, _ in }
+        case .session:
+            return try await agent.session(["backend"], gui: false, platform: LinuxVMBundle.self).close()
+        case .clipboard:
+            return try await agent.clipboard(outgoing: AsyncStream { _ in }) { _ in }
+        }
+    }
+
+    /// VZ's connection may never complete, and ignores its task's cancellation (#18).
+    @Test(.timeLimit(.minutes(1)), arguments: Request.allCases)
+    func aConnectionThatNeverOpensFailsTheRequest(request: Request) async {
+        let agent = GuestAgent(connectionLimit: .milliseconds(100), connect: {
+            await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
+            throw AgentError.disconnected
+        })
+        await #expect(throws: AgentError.unreachable("the guest didn't accept the connection within 0.1 seconds")) {
+            try await make(request, on: agent)
+        }
+    }
+
+    /// An agent whose connection opens only at `open`, whatever becomes of the task waiting for it,
+    /// and what the guest's end of it receives.
+    func agentConnectingLate(limit: Duration) throws -> (agent: GuestAgent, connecting: AsyncStream<Void>, open: () -> Void, received: () async -> Data?) {
+        var fds: [Int32] = [0, 0]
+        try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+        let ours = fds[0], theirs = AgentSocket(fd: fds[1])
+        let (connecting, connect) = AsyncStream<Void>.makeStream()
+        let (opened, open) = AsyncStream<Void>.makeStream()
+        let agent = GuestAgent(connectionLimit: limit, connect: {
+            connect.yield()
+            await Task { for await _ in opened { break } }.value
+            // Made here, so nothing in the test keeps it open.
+            return AgentSocket(fd: ours)
+        })
+        return (agent, connecting, { open.yield() }, {
+            await withCheckedContinuation { continuation in
+                Thread.detachNewThread { continuation.resume(returning: try? theirs.read(exactly: 1)) }
+            }
+        })
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: Request.allCases)
+    func aConnectionThatOpensPastItsLimitIsClosedUnused(request: Request) async throws {
+        let late = try agentConnectingLate(limit: .milliseconds(100))
+        await #expect(throws: AgentError.self) { try await make(request, on: late.agent) }
+        late.open()
+        // Ends only once the host's end is closed.
+        #expect(await late.received() == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: Request.allCases)
+    func aConnectionThatOpensAfterItsCallerIsCancelledIsClosedUnused(request: Request) async throws {
+        let late = try agentConnectingLate(limit: .seconds(600))
+        let agent = late.agent
+        let caller = Task { try await make(request, on: agent) }
+        for await _ in late.connecting { break }
+        caller.cancel()
+        // At once, though the connection is still opening.
+        await #expect(throws: CancellationError.self) { try await caller.value }
+        late.open()
+        #expect(await late.received() == nil)
+    }
+
+    /// Above all a disk resize, which must not be cut short.
+    @Test(.timeLimit(.minutes(1)), arguments: Request.allCases)
+    func aRequestOnceConnectedOutlastsTheConnectionLimit(request: Request) async throws {
+        let dir = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try Data("f".utf8).write(to: dir.appending(path: "file"))
+        let archive = try tar(["-c", "-f", "-", "-C", dir.path, "file"])
+        let answering = guestAgent { _, socket in
+            if request == .copyToGuest { _ = try receiveData(socket) }
+            Thread.sleep(forTimeInterval: 1.5)
+            if request == .copyFromGuest {
+                try socket.writeFrame(.data, archive)
+                try socket.writeFrame(.data, Data())
+            }
+            try sendExit(0, on: socket)
+        }
+        let agent = GuestAgent(connectionLimit: .milliseconds(500), connect: answering.connect)
+        #expect(try await make(request, on: agent) == 0)
+    }
+
+    /// As a provision's next step during a snapshot save, which can take longer than the limit.
+    @Test(.timeLimit(.minutes(1))) func theConnectionLimitDoesntCountTheTimeTheVMIsPaused() async throws {
+        let paused = Mutex(true)
+        let answering = guestAgent { _, socket in try sendExit(0, on: socket) }
+        let agent = GuestAgent(connectionLimit: .milliseconds(200), isPaused: { paused.withLock { $0 } }, connect: {
+            try await Task.sleep(for: .seconds(1))
+            return try await answering.connect()
+        })
+        #expect(try await agent.run("true", quiet: true) == 0)
+        // Once the guest runs on, the limit does count.
+        let stuck = GuestAgent(connectionLimit: .milliseconds(100), isPaused: { paused.withLock { $0 } }, connect: {
+            await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
+            throw AgentError.disconnected
+        })
+        let request = Task { try await stuck.run("true", quiet: true) }
+        try await Task.sleep(for: .milliseconds(300))
+        paused.withLock { $0 = false }
+        await #expect(throws: AgentError.self) { try await request.value }
+    }
+
     /// A frame longer than the agent's limit goes as several, which read back as the whole.
     @Test func aLongPayloadIsSplitIntoFramesTheAgentAccepts() throws {
         var fds: [Int32] = [0, 0]

@@ -43,7 +43,7 @@ struct AndroidIntegrationTests {
         let source = try #require(AndroidAVD(in: vms.appending(path: "droid.hobovm")))
         #expect(AndroidProcess.running(source.id).isEmpty, "create shuts down what it boots")
         #expect(try succeed("list").contains(#/droid\s+stopped\s+Android /#))
-        #expect(try session.run(["exec", "droid", "--", "true"]).status != 0, "stopped")
+        #expect(try session.run(["exec", "droid", "--", "true"]).status == 125, "stopped")
 
         #expect(try succeed("start", "droid").contains(#/droid is running \(adb connect 127\.0\.0\.1:\d+\)/#))
         #expect(try succeed("start", "droid").contains("already running"))

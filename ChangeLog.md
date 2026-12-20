@@ -9,11 +9,18 @@ says how the file is kept).
 ### Added
 
 - The docs say what upgrading hobo keeps working (your VMs, snapshots, recipes and scripts) and what it may not, such as a suspended VM's saved memory: see Upgrading in Getting started (#92)
+- From 1.0.0, commands, flags, exit statuses and `--json` change in a way that breaks a script only in 2.0.0, unless a security fix needs it sooner. Within 1.x an old form keeps working, with a warning, when a better one is added: see Upgrading in Getting started (#135)
+- `hobo stop`, `suspend`, `discard` and `snapshot restore` give the VM's `name` in their `--json` result, as `start` does (#135)
 
 ### Changed
 
+- `hobo exec` exits 125 when hobo itself fails (no such VM, one that isn't running, a lost connection), where it exited 1, so a script can tell that from a command that failed. A script that checks for 1 to notice a missing or stopped VM should check for 125 (#135)
+- `hobo images --json` prints `{"images":[…]}` for macOS, Linux and iOS, as it did for Android, and `hobo snapshot list --json` prints `{"snapshots":[…]}`, where both printed a bare array. In `jq`, use `.images[]` and `.snapshots[]` in place of `.[]` (#135)
+- A VM's `config` in `--json` no longer has `nicMatchedByDriver`, which was hobo's own bookkeeping and has no replacement: a script that reads it should stop. The other fields are unchanged (#135)
+
 ### Fixed
 
+- `hobo create` of a Windows VM no longer now and then hangs for good at "Booting", once Windows is installed: when the guest doesn't answer hobo it is asked again, and if it never does, create stops with an error. `hobo stop` no longer waits for good on such a guest either, and nor does `hobo start` as the guest boots or resumes. When a guest doesn't accept hobo's connection within 30 seconds, `hobo exec`, `cp` and `ui` stop with an error that says so, and `hobo start` after `hobo set --disk` carries on and leaves growing the guest's filesystem to the next start; a command that has started still runs as long as it needs (#18)
 - An ephemeral VM is no longer now and then deleted while it starts, when another hobo command runs at the same moment. If a VM's files do go while it starts, `hobo start` says so within seconds rather than after 10 minutes, and stops what was left running (#130)
 - `hobo screenshot`, `hobo cp` and `hobo exec` no longer lose data on its way out of a Windows guest when the Mac is slow to take it. They failed with `hobo-agent sent a frame of unknown type` or `closed the connection before the request finished`, every time for a screenshot on a Mac with 8 GB, and data that still can't be sent now always ends in an error, where a gap could have passed for success. Windows VMs you already have get the fix when they next start (#132)
 - `hobo ui` on a Windows guest no longer now and then fails with `Could not open the process token (COMException)` when an app or one of its windows closes or crashes while hobo reads it: it reads again (#136)
