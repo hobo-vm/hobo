@@ -243,7 +243,7 @@ struct Images: OutputCommand {
     @Flag(help: "List every macOS build, or every release of each Ubuntu version, not only the newest.")
     var all = false
 
-    @Flag(help: #"Print {"images":[…]} as JSON, with each image's full record (URL, SHA-256, size in bytes, …); for one build or version, only its record."#)
+    @Flag(help: #"Print {"images":[…]} as JSON, with each image's full record (URL, SHA-256, size in bytes, …); for one macOS build, Ubuntu version or iOS version, only its record."#)
     var json = false
 
     func validate() throws {
