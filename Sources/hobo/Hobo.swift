@@ -821,9 +821,9 @@ struct Exec: OutputCommand {
             It returns when the command exits: a process the command left running in the background \
             (sh -c 'server >server.log 2>&1 &') keeps running, and what that writes to the command's output from then on is dropped. \
             Its arguments are quoted for the guest's shell, so use sh -c '<script>' (on Windows, powershell.exe -Command '<script>') \
-            for pipes and the like. \
-            hobo exits \(HoboFailure.status) when it can't run the command or loses it: no such VM, one that isn't running, \
-            or, with --gui, no desktop session after up to a minute (at once on a Linux guest with no desktop). \
+            for pipes. \
+            hobo exits \(HoboFailure.status) for its own failures (no such VM, not running), or with --gui if no desktop \
+            comes up in a minute (at once on Linux with none). \
             On macOS, privacy prompts for what it runs (Photos, Automation and the like) name hobo-agent as the app \
             asking, not the command, since macOS holds the agent responsible for it; the grants given go to hobo-agent too.
             """

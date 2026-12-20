@@ -753,7 +753,7 @@ import Testing
         #expect(try json(VMLifecycle.StartResult.resumed(status))
             == #"{"outcome":"resumed","status":{"ipAddress":"192.168.64.5","pid":42,"state":"running","windowShown":false}}"#)
         #expect(try json(VMLifecycle.StartResult.alreadyRunning(nil)) == #"{"outcome":"alreadyRunning"}"#)
-        #expect(try json(NamedResult(name: "dev-3f9a", result: .started(status)))
+        #expect(try json(NamedResult(name: "dev-3f9a", result: VMLifecycle.StartResult.started(status)))
             == #"{"name":"dev-3f9a","outcome":"started","status":{"ipAddress":"192.168.64.5","pid":42,"state":"running","windowShown":false}}"#)
     }
 
