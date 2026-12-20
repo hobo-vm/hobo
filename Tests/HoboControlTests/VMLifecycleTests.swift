@@ -753,7 +753,7 @@ import Testing
         #expect(try json(VMLifecycle.StartResult.resumed(status))
             == #"{"outcome":"resumed","status":{"ipAddress":"192.168.64.5","pid":42,"state":"running","windowShown":false}}"#)
         #expect(try json(VMLifecycle.StartResult.alreadyRunning(nil)) == #"{"outcome":"alreadyRunning"}"#)
-        #expect(try json(NamedStartResult(name: "dev-3f9a", result: .started(status)))
+        #expect(try json(NamedResult(name: "dev-3f9a", result: VMLifecycle.StartResult.started(status)))
             == #"{"name":"dev-3f9a","outcome":"started","status":{"ipAddress":"192.168.64.5","pid":42,"state":"running","windowShown":false}}"#)
     }
 
@@ -774,5 +774,13 @@ import Testing
         #expect(try json(VMLifecycle.DiscardResult.discarded) == #"{"outcome":"discarded"}"#)
         #expect(try json(VMLifecycle.DiscardResult.deleted) == #"{"outcome":"deleted"}"#)
         #expect(try json(VMLifecycle.DiscardResult.notSuspended) == #"{"outcome":"notSuspended"}"#)
+    }
+
+    /// `stop`, `suspend` and `discard` print their results with the VM's name, as `start` does.
+    @Test func resultsTakeTheVMsName() throws {
+        #expect(try json(NamedResult(name: "dev", result: VMLifecycle.StopResult.stopped)) == #"{"name":"dev","outcome":"stopped"}"#)
+        #expect(try json(NamedResult(name: "dev", result: VMLifecycle.SuspendResult.suspended(savedStateBytes: 7)))
+            == #"{"name":"dev","outcome":"suspended","savedStateBytes":7}"#)
+        #expect(try json(NamedResult(name: "dev", result: VMLifecycle.DiscardResult.discarded)) == #"{"name":"dev","outcome":"discarded"}"#)
     }
 }

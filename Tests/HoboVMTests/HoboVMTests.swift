@@ -695,13 +695,14 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
     }
 
     /// Reads a folder window's tree over and over in one session of hobo ui's backend while another
-    /// thread closes the window, for 30 seconds, and prints each answer that is an error. Before
-    /// #129's fix that was 7 or 8 of them.
+    /// thread closes the window, or every other time kills its process, for 30 seconds, and prints
+    /// each answer that is an error. Before #129's fix that was 7 or 8 of them from the closing alone;
+    /// a process that goes away makes Windows answer with a COM error (#136).
     private static let tornReads = #"""
         $start = New-Object Diagnostics.ProcessStartInfo C:\Users\hobo\DragTest\hobo-ui-windows.exe
         $start.UseShellExecute = $false; $start.RedirectStandardInput = $true; $start.RedirectStandardOutput = $true
         $ui = [Diagnostics.Process]::Start($start)
-        $close = { param($id, $wait) Start-Sleep -Milliseconds $wait; (Get-Process -Id $id).CloseMainWindow() }
+        $close = { param($id, $wait, $kill) Start-Sleep -Milliseconds $wait; if ($kill) { Stop-Process -Id $id -Force } else { (Get-Process -Id $id).CloseMainWindow() } }
         $closed = 0
         $end = (Get-Date).AddSeconds(30)
         while ((Get-Date) -lt $end) {
@@ -713,7 +714,7 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
                 Start-Sleep -Milliseconds 50
             }
             if (-not $window) { continue }
-            $thread = [PowerShell]::Create().AddScript($close).AddArgument($window.Id).AddArgument((Get-Random -Maximum 1500))
+            $thread = [PowerShell]::Create().AddScript($close).AddArgument($window.Id).AddArgument((Get-Random -Maximum 1500)).AddArgument($closed % 2 -eq 1)
             [void]$thread.BeginInvoke()
             $stop = (Get-Date).AddSeconds(3)
             while ((Get-Date) -lt $stop -and -not $window.HasExited) {
@@ -827,6 +828,7 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         try checkGuestClock(vm, hobo: hobo, env: env)
         #expect(try run(hobo, ["snapshot", "save", vm, "live"], in: work, environment: env) != 0, "tag taken")
         #expect(try output(hobo, ["snapshot", "list", vm], environment: env).contains(/live\s+live/))
+        #expect(try output(hobo, ["snapshot", "list", vm, "--json"], environment: env).contains(/^\{\s*"snapshots"/))
 
         _ = try guest("echo after > $HOME/marker; rm $HOME/unsynced; kill \(sleeper); sync")
         #expect(try run(hobo, ["snapshot", "restore", vm, "live"], in: work, environment: env) != 0, "running, without --force")

@@ -45,7 +45,9 @@ hobo exec win -- powershell.exe -Command 'Get-Process | Select-Object -First 5'
 ```
 
 - The command runs as `hobo`, without stdin or a terminal, and `hobo exec` exits with its
-  status, so it fits in scripts and CI.
+  status, so it fits in scripts and CI. When hobo itself fails (there is no such VM, it isn't
+  running, or the connection is lost), it exits 125, so a script can tell that from a failed
+  command.
 - Its arguments are quoted for the guest's shell. For pipes and redirection, run a shell
   yourself: `sh -c '…'`, or `powershell.exe -Command '…'` on Windows.
 - It returns when the command exits. A process the command left running in the background

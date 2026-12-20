@@ -524,13 +524,14 @@ extension VMLifecycle.StartResult: Encodable {
     }
 }
 
-/// `start`'s result as `--json` reports it: the `StartResult` with the VM's name, which
-/// `start --ephemeral` chose. `{"name": …, "outcome": …, "status": {...}}`.
-public struct NamedStartResult: Encodable, Equatable, Sendable {
+/// A lifecycle result as `--json` reports it: its own fields with the VM's name beside them, e.g.
+/// `{"name": …, "outcome": …, "status": {...}}` from `start`, whose `--ephemeral` chose the name.
+public struct NamedResult<Result: Encodable & Equatable & Sendable>: Encodable, Equatable, Sendable {
     public var name: String
-    public var result: VMLifecycle.StartResult
+    /// Encodes as an object, whose fields `name` joins.
+    public var result: Result
 
-    public init(name: String, result: VMLifecycle.StartResult) {
+    public init(name: String, result: Result) {
         self.name = name
         self.result = result
     }

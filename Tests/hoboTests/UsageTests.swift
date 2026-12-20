@@ -1,6 +1,7 @@
 import ArgumentParser
 import CLIOutput
 import Foundation
+import HoboControl
 import HoboCore
 import HoboUICore
 import Testing
@@ -195,6 +196,37 @@ struct ExecTimeoutOptionTests {
         // A bare number would otherwise read as seconds to some and minutes to others.
         #expect(throws: (any Error).self) { try Exec.parse(["dev", "--timeout", "30", "--", "true"]) }
         #expect(throws: (any Error).self) { try Exec.parse(["dev", "--timeout", "off", "--", "true"]) }
+    }
+}
+
+struct ExecStatusTests {
+    private struct NoSuchVM: Error, CustomStringConvertible { let description = "no VM named dev" }
+
+    /// 1 and 125 are statuses a command may have too, so they pass through like any other.
+    @Test(arguments: [0, 1, 7, 64, 125] as [Int32])
+    func theCommandsStatusPassesThrough(status: Int32) throws {
+        let reply = try Exec.reply { status }
+        #expect(reply.exitStatus == status)
+        #expect(reply.value as? GuestCommandResult == GuestCommandResult(exitStatus: status))
+    }
+
+    @Test func aTimeoutIsTheCommandsOutcome() throws {
+        let reply = try Exec.reply { throw GuestChannelError.timedOut("dev", WholeDuration(seconds: 1)) }
+        #expect(reply.exitStatus == 124)
+        #expect(reply.value as? GuestCommandResult == GuestCommandResult(exitStatus: 124, timedOut: true))
+    }
+
+    @Test func hobosOwnFailureIs125WithItsMessageUnchanged() throws {
+        for error in [NoSuchVM(), GuestChannelError.notRunning("dev"), LifecycleError.refused("dev", "busy")] as [any Error] {
+            let failure = try #require(throws: HoboFailure.self) { _ = try Exec.reply { throw error } }
+            #expect(failure.exitStatus == 125)
+            #expect("\(failure)" == "\(error)")
+        }
+    }
+
+    @Test func aUsageErrorIsStill64() throws {
+        let error = try #require(throws: (any Error).self) { try Exec.parse(["dev"]) }
+        #expect(Exec.exitCode(for: error) == ExitCode(64))
     }
 }
 

@@ -52,7 +52,7 @@ namespace Hobo
                 }
                 catch (Exception error)
                 {
-                    answer = new Dictionary<string, object> { ["error"] = "hobo ui's backend in the guest failed at " + op + ": " + error.Message + " (" + error.GetType().Name + ")" };
+                    answer = new Dictionary<string, object> { ["error"] = "hobo ui's backend in the guest failed at " + op + ": " + error.Message + " (" + error.GetType().Name + (error is COMException ? " 0x" + error.HResult.ToString("X8") : "") + ")" };
                 }
                 output.WriteLine(json.Serialize(answer));
             }
@@ -96,7 +96,9 @@ namespace Hobo
         /// Runs a read of UI Automation, again when the answer comes back torn. An element that goes
         /// away while Windows sends its tree leaves a description of the tree with parts missing, and
         /// .NET's client indexes past its end (CacheHelper.ParseTreeDescription) rather than say so (#129).
-        /// Only for reads: an action would be done twice.
+        /// When the app's process is what goes away, Windows can answer with a COM error instead, such as
+        /// "Could not open the process token" (#136). A later try finds the element gone, or reads it; a
+        /// COM error that stays is thrown as it is. Only for reads: an action would be done twice.
         static T Read<T>(Func<T> read)
         {
             const int attempts = 5;
@@ -107,6 +109,7 @@ namespace Hobo
                 {
                     if (attempt == attempts) throw new Failure("the app's elements kept changing while Windows read them; try again");
                 }
+                catch (COMException) when (attempt < attempts) { }
                 Thread.Sleep(50 * attempt);
             }
         }
@@ -124,6 +127,8 @@ namespace Hobo
             });
 
         static AutomationElement ParentOf(AutomationElement element) => Read(() => TreeWalker.ControlViewWalker.GetParent(element));
+
+        static int ProcessIdOf(AutomationElement element) => Read(() => element.Current.ProcessId);
 
         // MARK: Elements
 
@@ -167,7 +172,7 @@ namespace Hobo
             catch (InvalidOperationException)
             {
                 // Not cached: a live element, from FromPoint or a parent.
-                var value = element.GetCurrentPropertyValue(property, true);
+                var value = Read(() => element.GetCurrentPropertyValue(property, true));
                 return value is T typed ? typed : fallback;
             }
         }
@@ -306,7 +311,7 @@ namespace Hobo
             foreach (var window in FindAll(AutomationElement.RootElement, TreeScope.Children, Condition.TrueCondition))
             {
                 int pid;
-                try { pid = window.Current.ProcessId; }
+                try { pid = ProcessIdOf(window); }
                 catch (ElementNotAvailableException) { continue; }
                 if (pid != Process.GetCurrentProcess().Id && !pids.Contains(pid)) pids.Add(pid);
             }
@@ -336,7 +341,7 @@ namespace Hobo
         {
             var parent = ParentOf(element);
             if (parent == null) return null;
-            if (parent == AutomationElement.RootElement) return Node(new AppNode { Pid = element.Current.ProcessId });
+            if (parent == AutomationElement.RootElement) return Node(new AppNode { Pid = ProcessIdOf(element) });
             return Node(parent);
         }
 
@@ -421,7 +426,7 @@ namespace Hobo
                 var bars = FindAll(window, TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuBar));
                 // Win32 windows have the system menu's bar too, named System (System Menu Bar on Windows 11).
                 foreach (var bar in bars)
-                    if (!bar.Current.Name.StartsWith("System")) return Node(Updated(bar, Properties));
+                    if (!Read(() => bar.Current.Name).StartsWith("System")) return Node(Updated(bar, Properties));
             }
             return null;
         }
@@ -468,7 +473,7 @@ namespace Hobo
                 catch (ElementNotAvailableException) { return Enumerable.Empty<AutomationElement>(); }
             }
             return Find(window, TreeScope.Descendants).Concat(Find(AutomationElement.RootElement, TreeScope.Children))
-                .Where(menu => { try { return !menu.Current.IsOffscreen; } catch (ElementNotAvailableException) { return false; } });
+                .Where(menu => { try { return !Read(() => menu.Current.IsOffscreen); } catch (ElementNotAvailableException) { return false; } });
         }
 
         static object MenuItem(AutomationElement element)
@@ -524,7 +529,7 @@ namespace Hobo
                     return hit == null ? null : Node(Updated(hit, Properties));
                 case "app_of":
                     var of = Get(request);
-                    return Identity(of is AppNode a ? a.Pid : ((AutomationElement)of).Current.ProcessId);
+                    return Identity(of is AppNode a ? a.Pid : ProcessIdOf((AutomationElement)of));
                 case "raise":
                     if (Get(request) is AutomationElement toRaise) Raise(toRaise);
                     return null;
@@ -535,7 +540,7 @@ namespace Hobo
                 case "menubar":
                     return Get(request) is AppNode barApp ? MenuBar(barApp) : null;
                 case "menu_items": return MenuItems(GetElement(request));
-                case "menu_item": return MenuItem(GetElement(request));
+                case "menu_item": return Read(() => MenuItem(GetElement(request)));
                 case "click":
                     input.Click(Number(request, "x"), Number(request, "y"), request.GetValueOrDefault("right") as bool? ?? false,
                         Convert.ToInt32(request.GetValueOrDefault("count") ?? 1), Mods(request));

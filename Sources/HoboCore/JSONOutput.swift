@@ -28,7 +28,7 @@ public struct VMSummary: Encodable, Equatable, Sendable {
     /// When it was suspended, if `suspended` and its `run.json` is readable.
     public var suspendedAt: Date?
     /// Absent while `building`, or when `failed` or `broken`.
-    public var config: VMConfig?
+    public var config: Config?
     /// Whether the VM's window is showing (`hobo view`). Only for a `running` VM whose process
     /// answered; only the VM process knows, so only `VMLifecycle.listing()` fills it in.
     public var windowShown: Bool?
@@ -60,25 +60,62 @@ public struct VMSummary: Encodable, Equatable, Sendable {
         switch vm.status {
         case .stopped(let config):
             state = .stopped
-            self.config = config
+            self.config = Config(config)
         case .running(let config, let pid):
             state = .running
-            self.config = config
+            self.config = Config(config)
             self.pid = pid
         case .suspended(let config, let saved):
             state = .suspended
-            self.config = config
+            self.config = Config(config)
             savedStateBytes = saved.bytes
             suspendedAt = saved.run?.suspendedAt
         case .crashed(let config, let exitStatus):
             state = .crashed
-            self.config = config
+            self.config = Config(config)
             self.exitStatus = exitStatus
         case .building(let pid):
             state = .building
             self.pid = pid
         case .failed: state = .failed
         case .broken: state = .broken
+        }
+    }
+}
+
+extension VMSummary {
+    /// A VM's `config` as `--json` reports it: the fields of its `config.json` that are for users,
+    /// named here one by one, so a field added to the file stays private until it is added here too.
+    public struct Config: Encodable, Equatable, Sendable {
+        public var values: VMConfig
+
+        init(_ values: VMConfig) { self.values = values }
+
+        private enum CodingKeys: String, CodingKey {
+            case os, cpus, memory, disk, macAddress, guestOSVersion, created, recipeSHA256, sourceSHA256
+            case sip, amfi, guiTesting, diskGrowPending, shares, ephemeral, resizableDisplay, simulator, android
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(values.os, forKey: .os)
+            try container.encode(values.cpus, forKey: .cpus)
+            try container.encode(values.memory, forKey: .memory)
+            try container.encode(values.disk, forKey: .disk)
+            try container.encode(values.macAddress, forKey: .macAddress)
+            try container.encode(values.guestOSVersion, forKey: .guestOSVersion)
+            try container.encode(values.created, forKey: .created)
+            try container.encode(values.recipeSHA256, forKey: .recipeSHA256)
+            try container.encode(values.sourceSHA256, forKey: .sourceSHA256)
+            try container.encode(values.sip, forKey: .sip)
+            try container.encode(values.amfi, forKey: .amfi)
+            try container.encode(values.guiTesting, forKey: .guiTesting)
+            try container.encode(values.diskGrowPending, forKey: .diskGrowPending)
+            try container.encode(values.shares, forKey: .shares)
+            try container.encode(values.ephemeral, forKey: .ephemeral)
+            try container.encode(values.resizableDisplay, forKey: .resizableDisplay)
+            try container.encodeIfPresent(values.simulator, forKey: .simulator)
+            try container.encodeIfPresent(values.android, forKey: .android)
         }
     }
 }
@@ -103,6 +140,31 @@ public struct VMListing: Encodable, Equatable, Sendable {
         totalBytes = usage.totalBytes
         snapshotCount = self.vms.reduce(0) { $0 + ($1.snapshots?.count ?? 0) }
         totalSnapshotBytes = usage.totalSnapshotBytes
+    }
+}
+
+/// What `hobo snapshot list --json` reports, oldest first.
+public struct SnapshotListing: Encodable, Equatable, Sendable {
+    public var snapshots: [Snapshot]
+
+    public init(snapshots: [Snapshot]) { self.snapshots = snapshots }
+}
+
+/// What `hobo images --json` reports for macOS, Linux and iOS: each image as its catalog records it.
+public struct ImageListing<Image: Encodable>: Encodable {
+    public var images: [Image]
+
+    public init(images: [Image]) { self.images = images }
+}
+
+/// What `hobo images --os android --json` reports.
+public struct AndroidImageListing: Encodable {
+    public var images: [AndroidSDK.Image]
+    public var deviceTypes: [AndroidDeviceType]
+
+    public init(images: [AndroidSDK.Image], deviceTypes: [AndroidDeviceType] = AndroidDeviceType.all) {
+        self.images = images
+        self.deviceTypes = deviceTypes
     }
 }
 

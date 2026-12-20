@@ -150,6 +150,7 @@ import Testing
         #expect(throws: VMStoreError.exists("failed")) { try store.beginCreate("failed") }
         #expect(throws: VMStoreError.exists("failed")) { try store.rename("dev", to: "Failed") }
         #expect(try store.find("DEV").name == "dev")
+        #expect(store.storedName(matching: "DEV") == "dev" && store.storedName(matching: "nosuch") == "nosuch")
     }
 
     @Test func renameMovesTheBundle() throws {
@@ -390,11 +391,11 @@ import Testing
         -\t-9\t\(store.job(for: "crashed").label)
         """
         let summaries = Dictionary(uniqueKeysWithValues: store.list().map { ($0.name, VMSummary($0)) })
-        #expect(summaries["up"]?.state == .running && summaries["up"]?.pid == 4242 && summaries["up"]?.config == config)
+        #expect(summaries["up"]?.state == .running && summaries["up"]?.pid == 4242 && summaries["up"]?.config?.values == config)
         #expect(summaries["crashed"]?.state == .crashed && summaries["crashed"]?.exitStatus == -9 && summaries["crashed"]?.pid == nil)
         #expect(summaries["down"]?.state == .stopped && summaries["down"]?.bundle == store.bundle(for: "down").path)
         #expect(summaries["down"]?.savedStateBytes == nil)
-        #expect(summaries["asleep"]?.state == .suspended && summaries["asleep"]?.config == config)
+        #expect(summaries["asleep"]?.state == .suspended && summaries["asleep"]?.config?.values == config)
         #expect((summaries["asleep"]?.savedStateBytes ?? 0) >= 8192)
         #expect(summaries["asleep"]?.suspendedAt == Date(timeIntervalSince1970: 1_800_000_100))
         #expect(summaries["failed"]?.state == .failed && summaries["failed"]?.config == nil)
