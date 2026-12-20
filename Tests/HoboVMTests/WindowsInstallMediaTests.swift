@@ -92,6 +92,21 @@ import Testing
         }
     }
 
+    /// Partitioning goes by the disk's number too, and would erase whatever has it by then (#133).
+    @Test func anInterruptedCreateDoesNothingMoreToADiskItHasEjected() throws {
+        try withImage { image in
+            let disk = try WindowsInstallMedia.attachUnmounted(image)
+            WindowsInstallMedia.ejectAttached()
+            var touched = false
+            #expect {
+                try WindowsInstallMedia.whileAttached(disk) { touched = true }
+            } throws: { error in
+                if case VMError.cancelled = error { true } else { false }
+            }
+            #expect(!touched)
+        }
+    }
+
     // MARK: Telling an installer from anything else
 
     @Test(arguments: [

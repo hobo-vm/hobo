@@ -265,7 +265,7 @@ public enum WindowsInstallMedia {
         try runQuietly("/usr/bin/ditto", ["--norsrc", "--noextattr", "--noacl", source.path, target.path])
     }
 
-    private static func attachUnmounted(_ image: URL) throws -> String {
+    static func attachUnmounted(_ image: URL) throws -> String {
         let attached = try output("/usr/sbin/diskutil", ["image", "attach", "--noMount", image.path])
         guard let disk = String(decoding: attached, as: UTF8.self).split(whereSeparator: \.isWhitespace).first.map(String.init) else {
             throw VMError.unexpectedAttachOutput(image.path)
@@ -290,7 +290,7 @@ public enum WindowsInstallMedia {
     /// Runs `body`, which names `disk` by its number, holding off an interrupt's `ejectAttached`. Throws
     /// if that has ejected it already, since the number may be another disk's by now, which partitioning
     /// would erase. `body` can't attach or eject anything: that takes the same lock.
-    private static func whileAttached(_ disk: String, _ body: () throws -> Void) throws {
+    static func whileAttached(_ disk: String, _ body: () throws -> Void) throws {
         try attachedDisks.withLock { disks in
             guard disks.contains(disk) else { throw VMError.cancelled }
             try body()
