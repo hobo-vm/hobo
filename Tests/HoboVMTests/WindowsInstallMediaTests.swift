@@ -69,6 +69,29 @@ import Testing
         }
     }
 
+    /// macOS gives an ejected disk's number to the next one attached, so ejecting it again as the
+    /// interrupted create unwinds would take that one: another test's image, say (#133).
+    @Test func anInterruptedCreateLeavesTheNextDiskAttachedAlone() throws {
+        try withImage { image in
+            try withImage { next in
+                var attached: String?
+                // By its volume, whose name only this test's image has: a failing run has ejected the
+                // disk already, and its number may be another's.
+                defer { if let attached { try? runQuietly("/usr/sbin/diskutil", ["eject", attached]) } }
+                try WindowsInstallMedia.withAttached(image) { _ in
+                    WindowsInstallMedia.ejectAttached()
+                    let lines = String(decoding: try output("/usr/sbin/diskutil", [
+                        "image", "attach", "--readOnly", "--nobrowse", next.path,
+                    ]), as: UTF8.self).split(whereSeparator: \.isNewline)
+                    attached = lines.compactMap { $0.split(separator: "\t").last?.trimmingCharacters(in: .whitespaces) }
+                        .first { $0.hasPrefix("/Volumes/HOBO") }
+                }
+                let volume = try #require(attached)
+                #expect(FileManager.default.fileExists(atPath: volume))
+            }
+        }
+    }
+
     // MARK: Telling an installer from anything else
 
     @Test(arguments: [

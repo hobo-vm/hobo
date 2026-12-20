@@ -96,12 +96,14 @@ public enum WindowsInstallMedia {
 
         try withInstaller(iso) { root in
             let bootBytes = roundedToMiB(try fileSize(root.appending(path: "sources/boot.wim")) + bootPartitionHeadroom)
-            try runQuietly("/usr/sbin/diskutil", [
-                "partitionDisk", "-noEFI", disk, "GPT", "MS-DOS FAT32", bootVolume, "\(bootBytes)B", "ExFAT", dataVolume, "R",
-            ])
-            // Partitioning mounts them where Finder shows them, under names another create may hold.
-            try runQuietly("/usr/sbin/diskutil", ["unmountDisk", disk])
-            try withMounted(["\(disk)s1", "\(disk)s2"]) { mounted in
+            try whileAttached(disk) {
+                try runQuietly("/usr/sbin/diskutil", [
+                    "partitionDisk", "-noEFI", disk, "GPT", "MS-DOS FAT32", bootVolume, "\(bootBytes)B", "ExFAT", dataVolume, "R",
+                ])
+                // Partitioning mounts them where Finder shows them, under names another create may hold.
+                try runQuietly("/usr/sbin/diskutil", ["unmountDisk", disk])
+            }
+            try withMounted(["s1", "s2"], of: disk) { mounted in
                 let answerFile = try answerFile(computerName: computerName)
                 try writeBootPartition(mounted[0], from: root, answerFile: answerFile)
                 try writeDataPartition(mounted[1], from: root, packages: packages, answerFile: answerFile, timeZone: timeZone)
@@ -272,9 +274,27 @@ public enum WindowsInstallMedia {
         return disk
     }
 
-    private static func eject(_ disk: String) {
-        try? runQuietly("/usr/sbin/diskutil", ["eject", disk])
-        attachedDisks.withLock { _ = $0.remove(disk) }
+    /// Ejects `disk` unless that's been done already: macOS gives its number to the next disk attached,
+    /// so a second eject could take someone else's. The lock is held throughout, so that an interrupt
+    /// and the code it interrupts can't both eject it. One that fails with the disk still there stays
+    /// listed for `ejectAttached`.
+    private static func eject(_ disk: String, force: Bool = false) {
+        attachedDisks.withLock { disks in
+            guard disks.contains(disk) else { return }
+            if force { try? runQuietly("/usr/sbin/diskutil", ["unmountDisk", "force", disk]) }
+            let ejected = (try? runQuietly("/usr/sbin/diskutil", ["eject", disk])) != nil
+            if ejected || !FileManager.default.fileExists(atPath: disk) { disks.remove(disk) }
+        }
+    }
+
+    /// Runs `body`, which names `disk` by its number, holding off an interrupt's `ejectAttached`. Throws
+    /// if that has ejected it already, since the number may be another disk's by now, which partitioning
+    /// would erase. `body` can't attach or eject anything: that takes the same lock.
+    private static func whileAttached(_ disk: String, _ body: () throws -> Void) throws {
+        try attachedDisks.withLock { disks in
+            guard disks.contains(disk) else { throw VMError.cancelled }
+            try body()
+        }
     }
 
     /// For an interrupted create, which exits with no chance to unwind: an image left attached holds
@@ -282,17 +302,17 @@ public enum WindowsInstallMedia {
     /// was copying from them may still be running.
     static func ejectAttached() {
         for disk in attachedDisks.withLock({ $0 }) {
-            try? runQuietly("/usr/sbin/diskutil", ["unmountDisk", "force", disk])
-            eject(disk)
+            eject(disk, force: true)
         }
     }
 
-    /// Mounts `partitions` in temporary directories for the length of `body`.
-    private static func withMounted(_ partitions: [String], _ body: ([URL]) throws -> Void) throws {
-        var mounted: [(partition: String, directory: URL)] = []
+    /// Mounts the `partitions` of `disk` (`s1`) in temporary directories for the length of `body`.
+    private static func withMounted(_ partitions: [String], of disk: String, _ body: ([URL]) throws -> Void) throws {
+        var mounted: [URL] = []
         defer {
-            for (partition, directory) in mounted {
-                try? runQuietly("/usr/sbin/diskutil", ["unmount", partition])
+            for directory in mounted {
+                // By its directory: an interrupt may have ejected the disk, and its number gone to another.
+                try? runQuietly("/usr/sbin/diskutil", ["unmount", directory.path])
                 // Not removeItem, which would empty the volume if it's still mounted there.
                 rmdir(directory.path)
             }
@@ -300,10 +320,12 @@ public enum WindowsInstallMedia {
         for partition in partitions {
             let directory = FileManager.default.temporaryDirectory.appending(path: "hobo-media-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try runQuietly("/usr/sbin/diskutil", ["mount", "-mountPoint", directory.path, partition])
-            mounted.append((partition, directory))
+            try whileAttached(disk) {
+                try runQuietly("/usr/sbin/diskutil", ["mount", "-mountPoint", directory.path, disk + partition])
+            }
+            mounted.append(directory)
         }
-        try body(mounted.map(\.directory))
+        try body(mounted)
     }
 
     /// Holds a lock named after `image` for the length of `body`. Attaching an image that's already
