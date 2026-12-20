@@ -656,7 +656,7 @@ struct Start: OutputCommand {
             let limits = LeaseLimits(idleTimeout: idleTimeout, maxLife: maxLife)
             return ephemeral
                 ? try await lifecycle.startEphemeral(from: self.name, gui: gui, shares: shares, leaseLimits: limits, startedBy: startedBy)
-                : (self.name, try await lifecycle.start(self.name, gui: gui, cold: cold, shares: shares, leaseLimits: limits, startedBy: startedBy))
+                : (VMStore.standard().storedName(matching: self.name), try await lifecycle.start(self.name, gui: gui, cold: cold, shares: shares, leaseLimits: limits, startedBy: startedBy))
         }
         let (name, result) = waitForSlot || waitTimeout != nil
             ? try await lifecycle.waitingForMacSlot(timeout: waitTimeout, waiting: { now in waitingForSlot.withLock { $0 = now } }, start)
@@ -699,6 +699,7 @@ struct Stop: OutputCommand {
     static let jsonStyle = Output.JSONStyle.events
 
     func execute(_ output: Output) async throws -> Reply {
+        let name = VMStore.standard().storedName(matching: self.name)
         let result = try await VMLifecycle(log: output.log).stop(name, force: force)
         let text = switch result {
         case .stopped: "Stopped \(name)"
@@ -724,6 +725,7 @@ struct Suspend: OutputCommand {
     static let jsonStyle = Output.JSONStyle.events
 
     func execute(_ output: Output) async throws -> Reply {
+        let name = VMStore.standard().storedName(matching: self.name)
         let result = try await VMLifecycle(log: output.log).suspend(name)
         let text = switch result {
         case .suspended(let bytes): "Suspended \(name) (\(fileSize(bytes)) saved state)"
@@ -749,6 +751,7 @@ struct Discard: OutputCommand {
     static let jsonStyle = Output.JSONStyle.document
 
     func execute(_ output: Output) async throws -> Reply {
+        let name = VMStore.standard().storedName(matching: self.name)
         let result = try VMLifecycle(log: output.log).discard(name)
         let text = switch result {
         case .discarded: "Discarded \(name)'s saved state"
@@ -1346,6 +1349,7 @@ struct SnapshotRestore: OutputCommand {
     static let jsonStyle = Output.JSONStyle.events
 
     func execute(_ output: Output) async throws -> Reply {
+        let name = VMStore.standard().storedName(matching: self.name)
         let result = try await VMLifecycle(log: output.log).restoreSnapshot(name, tag: tag, force: force, startedBy: VMStarter.current())
         let text = switch result {
         case .stopped: "\(name) is stopped, as it was at \(tag)"

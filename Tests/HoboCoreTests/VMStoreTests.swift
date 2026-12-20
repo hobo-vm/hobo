@@ -150,6 +150,7 @@ import Testing
         #expect(throws: VMStoreError.exists("failed")) { try store.beginCreate("failed") }
         #expect(throws: VMStoreError.exists("failed")) { try store.rename("dev", to: "Failed") }
         #expect(try store.find("DEV").name == "dev")
+        #expect(store.storedName(matching: "DEV") == "dev" && store.storedName(matching: "nosuch") == "nosuch")
     }
 
     @Test func renameMovesTheBundle() throws {
