@@ -538,7 +538,7 @@ private final class InterruptCleanup: Sendable {
             source.setEventHandler {
                 begun.value.withLock { $0 = true }
                 interrupted("deleting \(bundle.path)")
-                WindowsInstallMedia.ejectAttached()
+                AttachedDisks.ejectAll()
                 // An emulator being made would run on with its files gone.
                 AndroidAVD(in: bundle)?.end(gently: false)
                 try? FileManager.default.removeItem(at: bundle)

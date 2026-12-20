@@ -7,12 +7,16 @@ enum GuestDataVolume {
     /// Attaches `disk`, mounts its Data volume (hidden from Finder and Spotlight) for `body`, then
     /// unmounts and ejects it. The VM must be stopped.
     static func withMounted<T>(_ disk: URL, _ body: (URL) throws -> T) throws -> T {
-        let attached = try output("/usr/sbin/diskutil", ["image", "attach", "--noMount", "--plist", disk.path])
-        guard let plist = try PropertyListSerialization.propertyList(from: attached, format: nil) as? [String: Any],
-              let entities = plist["system-entities"] as? [[String: Any]],
-              let whole = entities.first?["dev-entry"] as? String
-        else { throw VMError.unexpectedAttachOutput(disk.lastPathComponent) }
-        defer { try? run("/usr/sbin/diskutil", ["eject", whole]) }
+        var entities: [[String: Any]] = []
+        let whole = try AttachedDisks.attach(disk, ["--noMount", "--plist"]) { printed in
+            guard let plist = try PropertyListSerialization.propertyList(from: printed, format: nil) as? [String: Any],
+                  let listed = plist["system-entities"] as? [[String: Any]],
+                  let whole = listed.first?["dev-entry"] as? String
+            else { throw VMError.unexpectedAttachOutput(disk.lastPathComponent) }
+            entities = listed
+            return whole
+        }
+        defer { AttachedDisks.eject(whole) }
 
         let data = entities.filter { $0["role"] as? String == "Data" }.compactMap { $0["dev-entry"] as? String }
         guard data.count == 1 else { throw VMError.noDataVolume(disk.lastPathComponent) }
@@ -20,7 +24,9 @@ enum GuestDataVolume {
         try FileManager.default.createDirectory(at: mountPoint, withIntermediateDirectories: true)
         // rmdir, not removeItem: if the unmount below fails, a recursive delete would empty the guest.
         defer { rmdir(mountPoint.path) }
-        try run("/usr/sbin/diskutil", ["mount", "-mountOptions", "nobrowse", "-mountPoint", mountPoint.path, data[0]])
+        try AttachedDisks.whileAttached(whole) {
+            try run("/usr/sbin/diskutil", ["mount", "-mountOptions", "nobrowse", "-mountPoint", mountPoint.path, data[0]])
+        }
         defer { try? run("/usr/sbin/diskutil", ["unmount", mountPoint.path]) }
         return try body(mountPoint)
     }

@@ -3,7 +3,7 @@ import Testing
 @testable import HoboVM
 
 /// Attaching real (tiny) disk images, which needs no entitlement, so it runs without HOBO_INTEGRATION.
-/// One at a time, since `ejectAttached` lets go of everything this process attached.
+/// One at a time, since `AttachedDisks.ejectAll` lets go of everything this process attached.
 @Suite(.serialized) struct WindowsInstallMediaTests {
     /// An image holding `files`, by path, with one volume.
     private func withImage(files: [String: Data] = [:], _ body: (URL) throws -> Void) throws {
@@ -63,9 +63,35 @@ import Testing
         try withImage { image in
             try WindowsInstallMedia.withAttached(image) { volumes in
                 let volume = try #require(volumes.first)
-                WindowsInstallMedia.ejectAttached()
+                AttachedDisks.ejectAll()
                 #expect(!FileManager.default.fileExists(atPath: volume.path))
             }
+        }
+    }
+
+    /// A macOS create mounts the guest's own disk, which an interrupt then deletes: still attached, it
+    /// would hold on to its blocks (#133).
+    @Test func anInterruptedCreateLetsGoOfTheGuestsDisk() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "hobo-media-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let image = directory.appending(path: "disk.asif")
+        try runQuietly("/usr/sbin/diskutil", [
+            "image", "create", "blank", "--format", "ASIF", "--fs", "APFS", "--volumeName", "HOBODATA", "--size", "200m", image.path,
+        ])
+        let disk = try WindowsInstallMedia.attachUnmounted(image)
+        do {
+            defer { AttachedDisks.eject(disk) }
+            let listing = String(decoding: try output("/usr/sbin/diskutil", ["image", "attach", "--noMount", image.path]), as: UTF8.self)
+            let volume = try #require(listing.split(whereSeparator: \.isNewline).last?.split(whereSeparator: \.isWhitespace).first)
+            try runQuietly("/usr/sbin/diskutil", ["apfs", "changeVolumeRole", String(volume), "D"])
+        }
+
+        try GuestDataVolume.withMounted(image) { volume in
+            let file = volume.appending(path: "file")
+            try Data("x".utf8).write(to: file)
+            AttachedDisks.ejectAll()
+            #expect(!FileManager.default.fileExists(atPath: file.path))
         }
     }
 
@@ -79,7 +105,7 @@ import Testing
                 // disk already, and its number may be another's.
                 defer { if let attached { try? runQuietly("/usr/sbin/diskutil", ["eject", attached]) } }
                 try WindowsInstallMedia.withAttached(image) { _ in
-                    WindowsInstallMedia.ejectAttached()
+                    AttachedDisks.ejectAll()
                     let lines = String(decoding: try output("/usr/sbin/diskutil", [
                         "image", "attach", "--readOnly", "--nobrowse", next.path,
                     ]), as: UTF8.self).split(whereSeparator: \.isNewline)
@@ -96,10 +122,10 @@ import Testing
     @Test func anInterruptedCreateDoesNothingMoreToADiskItHasEjected() throws {
         try withImage { image in
             let disk = try WindowsInstallMedia.attachUnmounted(image)
-            WindowsInstallMedia.ejectAttached()
+            AttachedDisks.ejectAll()
             var touched = false
             #expect {
-                try WindowsInstallMedia.whileAttached(disk) { touched = true }
+                try AttachedDisks.whileAttached(disk) { touched = true }
             } throws: { error in
                 if case VMError.cancelled = error { true } else { false }
             }

@@ -18,6 +18,7 @@ says how the file is kept).
 - An ephemeral VM is no longer now and then deleted while it starts, when another hobo command runs at the same moment. If a VM's files do go while it starts, `hobo start` says so within seconds rather than after 10 minutes, and stops what was left running (#130)
 - `hobo screenshot`, `hobo cp` and `hobo exec` no longer lose data on its way out of a Windows guest when the Mac is slow to take it. They failed with `hobo-agent sent a frame of unknown type` or `closed the connection before the request finished`, every time for a screenshot on a Mac with 8 GB, and data that still can't be sent now always ends in an error, where a gap could have passed for success. Windows VMs you already have get the fix when they next start (#132)
 - Interrupting `hobo create` of a Windows VM, with Ctrl-C say, while it has the installer or its install media attached can no longer affect another disk. If another disk or disk image was attached at just that moment, hobo could eject it, or, more rarely still, erase it (#133)
+- Interrupting `hobo create` of a macOS VM while it has the VM's disk mounted no longer leaves the disk attached, holding on to the space of the deleted VM until the Mac restarts (#133)
 
 ## 0.11.0 - 2026-12-19
 

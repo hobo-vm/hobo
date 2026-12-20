@@ -1,6 +1,5 @@
 import Foundation
 import HoboCore
-import Synchronization
 
 /// The disk image that installs Windows with nobody there, attached as USB storage, built fresh by
 /// each create (`install.cmd` says what it does when it boots). Two partitions, since the firmware
@@ -64,8 +63,6 @@ public enum WindowsInstallMedia {
     private static let mediaHeadroom: UInt64 = 2 << 30
     /// Beyond `boot.wim`: the boot manager and its files, the loader and the driver.
     private static let bootPartitionHeadroom: UInt64 = 512 << 20
-    /// The disks this process has attached and not yet ejected, for `ejectAttached`.
-    private static let attachedDisks = Mutex<Set<String>>([])
 
     /// Throws unless `iso` is a Windows on Arm installer.
     public static func validate(_ iso: URL) throws {
@@ -92,11 +89,11 @@ public enum WindowsInstallMedia {
         // A whole number of MiB, since VZ won't attach a raw image of a size that isn't sectors.
         try makeSparseFile(image, bytes: roundedToMiB(isoBytes + mediaHeadroom))
         let disk = try attachUnmounted(image)
-        defer { eject(disk) }
+        defer { AttachedDisks.eject(disk) }
 
         try withInstaller(iso) { root in
             let bootBytes = roundedToMiB(try fileSize(root.appending(path: "sources/boot.wim")) + bootPartitionHeadroom)
-            try whileAttached(disk) {
+            try AttachedDisks.whileAttached(disk) {
                 try runQuietly("/usr/sbin/diskutil", [
                     "partitionDisk", "-noEFI", disk, "GPT", "MS-DOS FAT32", bootVolume, "\(bootBytes)B", "ExFAT", dataVolume, "R",
                 ])
@@ -266,43 +263,11 @@ public enum WindowsInstallMedia {
     }
 
     static func attachUnmounted(_ image: URL) throws -> String {
-        let attached = try output("/usr/sbin/diskutil", ["image", "attach", "--noMount", image.path])
-        guard let disk = String(decoding: attached, as: UTF8.self).split(whereSeparator: \.isWhitespace).first.map(String.init) else {
-            throw VMError.unexpectedAttachOutput(image.path)
-        }
-        attachedDisks.withLock { _ = $0.insert(disk) }
-        return disk
-    }
-
-    /// Ejects `disk` unless that's been done already: macOS gives its number to the next disk attached,
-    /// so a second eject could take someone else's. The lock is held throughout, so that an interrupt
-    /// and the code it interrupts can't both eject it. One that fails with the disk still there stays
-    /// listed for `ejectAttached`.
-    private static func eject(_ disk: String, force: Bool = false) {
-        attachedDisks.withLock { disks in
-            guard disks.contains(disk) else { return }
-            if force { try? runQuietly("/usr/sbin/diskutil", ["unmountDisk", "force", disk]) }
-            let ejected = (try? runQuietly("/usr/sbin/diskutil", ["eject", disk])) != nil
-            if ejected || !FileManager.default.fileExists(atPath: disk) { disks.remove(disk) }
-        }
-    }
-
-    /// Runs `body`, which names `disk` by its number, holding off an interrupt's `ejectAttached`. Throws
-    /// if that has ejected it already, since the number may be another disk's by now, which partitioning
-    /// would erase. `body` can't attach or eject anything: that takes the same lock.
-    static func whileAttached(_ disk: String, _ body: () throws -> Void) throws {
-        try attachedDisks.withLock { disks in
-            guard disks.contains(disk) else { throw VMError.cancelled }
-            try body()
-        }
-    }
-
-    /// For an interrupted create, which exits with no chance to unwind: an image left attached holds
-    /// on to its deleted blocks, and an ISO its mount, until the next restart. Forced, since what
-    /// was copying from them may still be running.
-    static func ejectAttached() {
-        for disk in attachedDisks.withLock({ $0 }) {
-            eject(disk, force: true)
+        try AttachedDisks.attach(image, ["--noMount"]) { printed in
+            guard let disk = String(decoding: printed, as: UTF8.self).split(whereSeparator: \.isWhitespace).first.map(String.init) else {
+                throw VMError.unexpectedAttachOutput(image.path)
+            }
+            return disk
         }
     }
 
@@ -320,7 +285,7 @@ public enum WindowsInstallMedia {
         for partition in partitions {
             let directory = FileManager.default.temporaryDirectory.appending(path: "hobo-media-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try whileAttached(disk) {
+            try AttachedDisks.whileAttached(disk) {
                 try runQuietly("/usr/sbin/diskutil", ["mount", "-mountPoint", directory.path, disk + partition])
             }
             mounted.append(directory)
@@ -347,15 +312,15 @@ public enum WindowsInstallMedia {
     }
 
     private static func attachAndMount(_ image: URL, _ body: ([URL]) throws -> Void) throws {
-        let attached = String(decoding: try output("/usr/sbin/diskutil", [
-            "image", "attach", "--readOnly", "--nobrowse", image.path,
-        ]), as: UTF8.self)
-        let lines = attached.split(whereSeparator: \.isNewline)
-        guard let disk = lines.first?.split(whereSeparator: \.isWhitespace).first.map(String.init) else {
-            throw VMError.unexpectedAttachOutput(image.path)
+        var lines: [Substring] = []
+        let disk = try AttachedDisks.attach(image, ["--readOnly", "--nobrowse"]) { printed in
+            lines = String(decoding: printed, as: UTF8.self).split(whereSeparator: \.isNewline)
+            guard let disk = lines.first?.split(whereSeparator: \.isWhitespace).first.map(String.init) else {
+                throw VMError.unexpectedAttachOutput(image.path)
+            }
+            return disk
         }
-        attachedDisks.withLock { _ = $0.insert(disk) }
-        defer { eject(disk) }
+        defer { AttachedDisks.eject(disk) }
         try body(lines.compactMap { line in
             let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
             guard let last = fields.last?.trimmingCharacters(in: .whitespaces), last.hasPrefix("/") else { return nil }
