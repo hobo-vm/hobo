@@ -68,7 +68,6 @@ import Testing
         try body(device)
     }
 
-    /// With the disk open for reading, which partitioning wouldn't stand for.
     private func reading(_ bundle: WindowsVMBundle, _ body: (FileHandle) throws -> Void) throws {
         try attached(bundle) { device in
             let handle = try FileHandle(forReadingFrom: URL(filePath: device))
