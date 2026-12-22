@@ -9,15 +9,21 @@ labels and PRs. Read it before building or testing; what follows adds only what 
 
 ## Work tracking
 
-Deferred work is tracked in GitHub Issues on `hobo-vm/hobo` (`gh issue list`, or `todo` / `/todo`).
-Priority is a `P0`–`P4` label; `deferred` and `later` mark shelved work. Work found along the way
-that is out of scope becomes a new issue rather than part of the current change.
+Planned work is tracked in Beads (`bd`, or `todo` / `/todo`), synced to a private repo. Work found
+along the way that is out of scope becomes a new todo rather than part of the current change.
+Never point Beads' remote at `origin`: hobo's repo is public.
 
-Every issue gets an entry under Unreleased in `ChangeLog.md`, written for the people who use hobo
-and ending in the issue's number, e.g. `(#16)`, or a line in `ChangeLog-skip` when it changes
-nothing they would notice. Add it in the issue's own branch, before closing the issue. Both files
+GitHub Issues on `hobo-vm/hobo` is only for what people who use hobo report. Never file our own
+work there. A report we take on gets a todo linked to it (`--external-ref gh-<number>`), and
+closing the todo means closing the issue too. `#1`–`#139` in older text are GitHub issues; those
+that were open on 2026-12-22 became `hobo-<number>`.
+
+Every todo gets an entry under Unreleased in `ChangeLog.md`, written for the people who use hobo
+and ending in the todo's ID, e.g. `(hobo-77g)`, with the issue's number too when someone reported
+it, e.g. `(hobo-77g, #140)`, or a line in `ChangeLog-skip` when it changes nothing they would
+notice. Add it in the todo's own branch, before closing the todo. Both files
 merge with `merge=union`, so add lines and never reorder or reword what is there. `make release`
-refuses a closed issue with neither (`scripts/changelog.sh check`). `CONTRIBUTING.md`
+refuses a closed todo with neither (`scripts/changelog.sh check`). `CONTRIBUTING.md`
 ("Changelog") says more.
 
 ## Review
@@ -37,7 +43,7 @@ what is in it:
 
 - Anything that boots a VM must use a signed build (`make sign`).
 - `make integration-test` holds a host-wide lock, so runs from different worktrees queue.
-- Manual VM testing isn't locked: only one worktree boots macOS VMs by hand at a time. Issues that
+- Manual VM testing isn't locked: only one worktree boots macOS VMs by hand at a time. Todos that
   need to are labelled `slot:macos-vm`, and `todo` won't start a second one while one is in progress.
 
 ## Architecture rules

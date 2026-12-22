@@ -18,7 +18,7 @@
 # and worktrees can be made and branches merged meanwhile. Only this script itself is run from that
 # checkout; the others it calls are the released commit's.
 #
-# Refuses while a closed issue has neither an entry in ChangeLog.md nor a line in ChangeLog-skip
+# Refuses while a closed todo has neither an entry in ChangeLog.md nor a line in ChangeLog-skip
 # (scripts/changelog.sh check). Then ChangeLog.md's Unreleased section becomes the version's, in a
 # commit of its own, and that commit is tagged v<version>, which is what gives the build its
 # version (scripts/version.sh). `make release-test` then builds it signed with hobo's Developer ID,
@@ -171,6 +171,14 @@ for key in user.name user.email todo.tracker; do
     value=$(git config --get "$key" || true)
     [ -z "$value" ] || git -C "$CHECKOUT" config "$key" "$value"
 done
+# The clone has no todos of its own: scripts/changelog.sh and ci.sh read those of the main checkout
+# this is run from, or from a worktree of, synced first. (bd goes by BEADS_DIR.)
+if [ "$(git config --get todo.tracker || true)" != github ]; then
+    BEADS_DIR="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.beads"
+    [ -d "$BEADS_DIR" ] || die "no todos in ${BEADS_DIR}: set up Beads in the main checkout first (CONTRIBUTING.md, Issues and todos)"
+    export BEADS_DIR
+    bd dolt pull > /dev/null || die "couldn't sync the todos, to see that each closed one is in the changelog"
+fi
 cd "$CHECKOUT"
 BASE=$(git rev-parse HEAD)
 # Counted in the clone: it has the commits of both, and this repo may not have origin's newest.

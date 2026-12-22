@@ -15,3 +15,4 @@
 #116 the notarization test passes where macOS puts an attribute on every file; only for whoever cuts a release
 #113 make release goes by main's recorded tests and works in its own clone; only for whoever cuts a release
 #131 make test-vms cleans up its temporary folder on any Mac; only for whoever works on hobo
+hobo-2s5  our own todos moved from GitHub Issues to Beads; only for whoever works on hobo

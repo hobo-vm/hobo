@@ -2,7 +2,7 @@
 # Test of scripts/release.sh: that it releases only a commit whose recorded tests passed, that a
 # failed step, a no at the prompt and a Ctrl-C leave nothing behind, what it publishes, and what it
 # does about the clone another run left. A copy of the script runs in a small repo of its own, with
-# a bare repo as its origin, and stand-ins for make (each step a script in the data folder), gh,
+# a bare repo as its origin, and stand-ins for make (each step a script in the data folder), gh, bd,
 # brew, security (the keychain's signing identities) and the other scripts it calls.
 #
 # Usage: release-test.sh
@@ -56,6 +56,12 @@ case "$*" in
     *) echo "stand-in gh: unexpected arguments: $*" >&2; exit 2 ;;
 esac
 EOF
+# bd logs the database it is asked to sync, and fails while $data/sync-fails is there.
+cat >"$work/bin/bd" <<'EOF'
+#!/bin/bash
+echo "$BEADS_DIR: $*" >>"$RELEASE_TEST_DATA/bd.log"
+[ ! -e "$RELEASE_TEST_DATA/sync-fails" ]
+EOF
 # brew's prefix has a hobo of the version released.
 cat >"$work/bin/brew" <<'EOF'
 #!/bin/bash
@@ -74,18 +80,18 @@ cat <<'IDS'
      2 valid identities found
 IDS
 EOF
-chmod +x "$work/bin/make" "$work/bin/gh" "$work/bin/brew" "$work/bin/security"
+chmod +x "$work/bin/make" "$work/bin/gh" "$work/bin/bd" "$work/bin/brew" "$work/bin/security"
 
 repo="$work/repo"
 origin="$work/origin.git"
 mkdir -p "$repo/scripts"
 cp "$repo_root/scripts/release.sh" "$repo/scripts/"
-# changelog.sh check logs the tracker it would ask, and fails while $data/changelog-fails is there.
+# changelog.sh check logs the tracker and the Beads database it would ask, and fails while $data/changelog-fails is there.
 cat >"$repo/scripts/changelog.sh" <<'EOF'
 #!/bin/bash
 case "$1" in
     check)
-        git config --get todo.tracker >>"$RELEASE_TEST_DATA/changelog.log"
+        echo "$(git config --get todo.tracker) ${BEADS_DIR:-}" >>"$RELEASE_TEST_DATA/changelog.log"
         [ ! -e "$RELEASE_TEST_DATA/changelog-fails" ] ;;
     release) printf '\n## %s\n' "$2" >>ChangeLog.md ;;
     notes) echo "- Notes for $2" ;;
@@ -116,13 +122,14 @@ for script in site install-release; do
 done
 chmod +x "$repo"/scripts/*.sh
 printf '# Changelog\n\n## Unreleased\n\n- A change (#1)\n' >"$repo/ChangeLog.md"
-echo "/.build/" >"$repo/.gitignore"
+printf '/.build/\n/.beads/\n' >"$repo/.gitignore"
+mkdir "$repo/.beads"
+beads="$(cd "$repo" && pwd -P)/.beads"
 echo "ChangeLog.md merge=union" >"$repo/.gitattributes"
 g() { git -C "$repo" "$@"; }
 g init -q -b main
 g config user.name test
 g config user.email test@example.com
-g config todo.tracker github
 g add -A
 g commit -q -m first
 git init -q --bare "$origin"
@@ -162,8 +169,8 @@ wait_for() {
 reset() {
     rm -f "${data:?}"/make-* "$data"/gh-fails "$data"/notarize-fails-* "$data"/identities "$data"/*.log \
         "$data"/started "$data"/during "$data"/main-tests \
-        "$data"/gh-release-fails "$data"/gh-release-hangs "$data"/changelog-fails "$data"/refused-pushes
-    unset HOBO_SIGN_IDENTITY FULL_TEST UNPUSHED
+        "$data"/gh-release-fails "$data"/gh-release-hangs "$data"/changelog-fails "$data"/refused-pushes "$data"/sync-fails
+    unset BEADS_DIR HOBO_SIGN_IDENTITY FULL_TEST UNPUSHED
     rm -rf "$release_dir"
 }
 # nothing_left: this repo and origin as they were, and the clone gone
@@ -243,14 +250,43 @@ check "FULL_TEST runs the tests here, before the package" \
     [ "$(cut -d ' ' -f 2 "$data/make.log" | tr '\n' ' ')" = "test integration-test release-test " ]
 check "and doesn't ask for the recorded result" [ ! -e "$data/ci.log" ]
 
-# --- closed issues with no changelog entry ---
+# --- closed todos with no changelog entry ---
 
 reset
 touch "$data/changelog-fails"
 release y
-check "a closed issue with no changelog entry stops the release" said "give each of those an entry under Unreleased"
-check "having asked the tracker this repo's own git config names" [ "$(cat "$data/changelog.log")" = github ]
+check "a closed todo with no changelog entry stops the release" said "give each of those an entry under Unreleased"
+check "having asked this checkout's todos" [ "$(cat "$data/changelog.log")" = " $beads" ]
+check "synced first" [ "$(cat "$data/bd.log")" = "$beads: dolt pull" ]
 check "before anything" not_started
+
+reset
+touch "$data/changelog-fails"
+g worktree add -q --detach "$work/todos-worktree"
+(cd "$work/todos-worktree" && scripts/release.sh </dev/null >"$work/out.log" 2>&1)
+check "from a worktree, the main checkout's todos are asked" [ "$(cat "$data/changelog.log")" = " $beads" ]
+g worktree remove "$work/todos-worktree"
+
+reset
+touch "$data/sync-fails"
+release y
+check "todos that can't be synced stop the release" said "couldn't sync the todos"
+check "before anything" not_started
+
+reset
+mv "$beads" "$work/beads-away"
+release y
+check "a checkout with no todos stops the release" said "no todos in $beads"
+check "before anything" not_started
+
+reset
+touch "$data/changelog-fails"
+g config todo.tracker github
+release y
+check "a repo whose git config names GitHub has GitHub asked, and needs no Beads" \
+    [ "$(cat "$data/changelog.log")$(cat "$data/bd.log" 2>/dev/null)" = "github " ]
+g config --unset todo.tracker
+mv "$work/beads-away" "$beads"
 
 # --- whatever the checkout it runs from has ---
 

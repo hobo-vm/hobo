@@ -1,8 +1,8 @@
 #!/bin/bash
 # Test of scripts/ci.sh, the runner that tests main after merges and every night: what it runs and
-# when, the statuses it posts, the issues it files, and how it gives way. The script runs from a
+# when, the statuses it posts, the todos it files, and how it gives way. The script runs from a
 # checkout it clones from a small repo's bare origin, in a home folder of its own, with stand-ins
-# for gh (statuses and issues are files in the data folder), make (each target a script in the
+# for gh (statuses are files in the data folder), bd (so are todos), make (each target a script in the
 # data folder), hobo, date (the time in $data/now), launchctl and caffeinate. lockf and node are
 # the real ones.
 #
@@ -44,18 +44,13 @@ step="$CI_TEST_DATA/make-$1"
 [ -f "$step" ] && exec /bin/bash "$step"
 exit 0
 EOF
-# gh keeps a commit's statuses in $data/statuses/SHA (context, state, description and link,
-# tab-separated), open and closed issues in $data/issues-open and -closed (number and title,
-# newest first), and what was written to an issue in $data/issue-N. It fails while $data/gh-fails
-# is there, and only its posts of statuses fail while $data/post-fails is.
+# gh keeps a commit's statuses in $data/statuses/SHA (context, state and description,
+# tab-separated). It fails while $data/gh-fails is there, and only its posts of statuses fail
+# while $data/post-fails is.
 cat >"$work/bin/gh" <<'EOF'
 #!/bin/bash
 d=$CI_TEST_DATA
 [ -e "$d/gh-fails" ] && exit 1
-argument() { # the argument after the one named $1
-    local name=$1; shift
-    while [ $# -gt 1 ]; do [ "$1" = "$name" ] && { echo "$2"; return; }; shift; done
-}
 case "$1 $2" in
     "api -X")
         [ -e "$d/post-fails" ] && exit 1
@@ -65,12 +60,11 @@ case "$1 $2" in
                 state=*) state=${pair#state=} ;;
                 context=*) context=${pair#context=} ;;
                 description=*) description=${pair#description=} ;;
-                target_url=*) link=${pair#target_url=} ;;
             esac
         done
         touch "$d/statuses/$sha"
         awk -F '\t' -v c="$context" '$1 != c' "$d/statuses/$sha" >"$d/statuses/$sha.new"
-        printf '%s\t%s\t%s\t%s\n' "$context" "$state" "$description" "${link:-}" >>"$d/statuses/$sha.new"
+        printf '%s\t%s\t%s\n' "$context" "$state" "$description" >>"$d/statuses/$sha.new"
         mv "$d/statuses/$sha.new" "$d/statuses/$sha"
         printf '%s\t%s\t%s\t%s\n' "${sha:0:8}" "$context" "$state" "$description" >>"$d/posts.log"
         ;;
@@ -78,28 +72,47 @@ case "$1 $2" in
         sha=${2%/status}
         cat "$d/statuses/${sha##*/}" 2>/dev/null
         ;;
-    "issue list")
-        case "$*" in
-            *slot:macos-vm*) cat "$d/slot-holder" 2>/dev/null ;;
-            *"--label test-failure"*) sed -E 's/^([0-9]+)	(.*)$/  #\1 \2/' "$d/issues-open" 2>/dev/null ;;
-            *) cat "$d/issues-$(argument --state "$@")" 2>/dev/null ;;
-        esac
-        ;;
-    "issue create")
-        number=$(($(cat "$d/issue-count" 2>/dev/null || echo 100) + 1))
-        echo "$number" >"$d/issue-count"
-        printf '%s\t%s\n' "$number" "$(argument --title "$@")" | cat - "$d/issues-open" 2>/dev/null >"$d/issues.new"
-        mv "$d/issues.new" "$d/issues-open"
-        { echo "created with: $*"; cat "$(argument --body-file "$@")"; } >"$d/issue-$number"
-        echo "https://github.com/hobo-vm/hobo/issues/$number"
-        ;;
-    "issue comment")
-        { echo "comment:"; cat "$(argument --body-file "$@")"; } >>"$d/issue-$3"
-        ;;
-    "label create") ;;
     *) echo "stand-in gh: unexpected arguments: $*" >&2; exit 2 ;;
 esac
 exit 0
+EOF
+# bd keeps unfinished and closed todos in $data/todos-open and -closed (ID and title), what was
+# written to a todo in $data/todo-ID, and the ID of the one that holds the macOS VM slot in
+# $data/slot-holder. It logs the database and arguments of each call. Its syncs fail while
+# $data/sync-fails is there, and everything while $data/bd-fails is.
+cat >"$work/bin/bd" <<'EOF'
+#!/bin/bash
+d=$CI_TEST_DATA
+[ "$1" = --actor ] && shift 2
+echo "${BEADS_DIR:-none}: $*" >>"$d/bd.log"
+[ -e "$d/bd-fails" ] && exit 1
+argument() { # the argument after the one named $1
+    local name=$1; shift
+    while [ $# -gt 1 ]; do [ "$1" = "$name" ] && { echo "$2"; return; }; shift; done
+}
+as_json() { jq -R -s 'split("\n") | map(select(. != "") | split("\t") | {id: .[0], title: .[1], created_at: .[0]})'; }
+case "$1 $2" in
+    "dolt remote") echo "origin               git+ssh://planning.git" ;;
+    "init --remote") mkdir .beads; echo "$3" >.beads/remote ;;
+    "dolt pull" | "dolt push") [ ! -e "$d/sync-fails" ] ;;
+    "list --label")
+        case "$3 $(argument --status "$@")" in
+            "slot:macos-vm in_progress") cat "$d/slot-holder" 2>/dev/null | as_json ;;
+            "test-failure closed") cat "$d/todos-closed" 2>/dev/null | as_json ;;
+            "test-failure open,in_progress,blocked,deferred") cat "$d/todos-open" 2>/dev/null | as_json ;;
+            *) echo "stand-in bd: unexpected list: $*" >&2; exit 2 ;;
+        esac
+        ;;
+    "create "*)
+        number=$(($(cat "$d/todo-count" 2>/dev/null || echo 100) + 1))
+        echo "$number" >"$d/todo-count"
+        printf 'hobo-%s\t%s\n' "$number" "$2" >>"$d/todos-open"
+        { echo "created with: $*"; cat "$(argument --body-file "$@")"; } >"$d/todo-hobo-$number"
+        echo "hobo-$number"
+        ;;
+    "comment "*) { echo "comment:"; cat "$(argument --file "$@")"; } >>"$d/todo-$2" ;;
+    *) echo "stand-in bd: unexpected arguments: $*" >&2; exit 2 ;;
+esac
 EOF
 # date tells the time in $data/now, seconds since 1970, and moves it on by $data/now-step, if
 # that is there, each time it is asked.
@@ -114,7 +127,7 @@ cat >"$work/bin/launchctl" <<'EOF'
 echo "launchctl $*" >>"$CI_TEST_DATA/launchctl.log"
 EOF
 printf '#!/bin/bash\nexit 0\n' >"$work/bin/caffeinate"
-chmod +x "$work/bin/make" "$work/bin/gh" "$work/bin/date" "$work/bin/launchctl" "$work/bin/caffeinate"
+chmod +x "$work/bin/make" "$work/bin/gh" "$work/bin/bd" "$work/bin/date" "$work/bin/launchctl" "$work/bin/caffeinate"
 
 # The repo: the runner and what its scrubber reads, pushed to a bare origin.
 dev="$work/dev"
@@ -151,15 +164,14 @@ merge() {
     g push -q origin main
     sha=$(g rev-parse HEAD)
 }
-# reset: a new commit to test, with everything passing, nobody in the way, no issues, at noon
+# reset: a new commit to test, with everything passing, nobody in the way, no todos, at noon
 reset() {
-    rm -f "${data:?}"/make-* "$data"/*.log "$data"/slot-holder "$data"/issues-* "$data"/issue-* \
-        "$data"/gh-fails "$data"/post-fails "$ci_home"/config "$ci_home"/nightly-last "$ci_home"/last-vm-result
+    rm -f "${data:?}"/make-* "$data"/*.log "$data"/slot-holder "$data"/todos-* "$data"/todo-* \
+        "$data"/bd-fails "$data"/sync-fails "$ci_home"/todos-unsent "$data"/gh-fails "$data"/post-fails "$ci_home"/config "$ci_home"/nightly-last "$ci_home"/last-vm-result
     at 12
     merge
 }
 status_of() { awk -F '\t' -v c="$1" '$1 == c { print $2 ": " $3 }' "$data/statuses/$sha" 2>/dev/null; }
-link_of() { awk -F '\t' -v c="$1" '$1 == c { print $4 }' "$data/statuses/$sha"; }
 made() { cat "$data/make.log" 2>/dev/null; }
 said() { grep -qF -- "$1" "$work/out.log" || { cat "$work/out.log"; return 1; }; }
 has() { grep -qF -- "$2" "$1" || { cat "$1"; return 1; }; }
@@ -184,6 +196,9 @@ check "and writes a LaunchAgent that runs the checkout's tick" has "$plist" "<st
 check "every five minutes" has "$plist" "<integer>300</integer>"
 check "with the installing shell's PATH" has "$plist" "<string>$PATH</string>"
 check "and loads it" has "$data/launchctl.log" "launchctl bootstrap gui/$(id -u) $plist"
+check "and copies the todos from this checkout's Beads remote" [ "$(cat "$ci_home/todos/.beads/remote")" = git+ssh://planning.git ]
+(cd "$dev" && scripts/ci.sh install >"$work/out.log" 2>&1)
+check "installing again keeps the copy" [ "$(grep -c ': init' "$data/bd.log")" = 1 ]
 mkdir -p "$checkout/.build/hobo/bin"
 cat >"$checkout/.build/hobo/bin/hobo" <<'EOF'
 #!/bin/bash
@@ -216,41 +231,42 @@ check "of two merges since the last run, the newest is tested" [ "$(status_of ho
 check "once, and not the older" [ "$(made)" = "$(printf 'make test\nmake integration-test')" ]
 check "which gets no result" [ ! -e "$data/statuses/$first" ]
 
-# --- a failure files an issue ---
+# --- a failure files a todo ---
 
 reset
 swift_failure 'guestCopy()' >"$data/make-test"
 ci tick
-check "a failed test fails hobo/test, by its name" [ "$(status_of hobo/test)" = "failure: failed: guestCopy()" ]
-check "with a link to its issue" [ "$(link_of hobo/test)" = "https://github.com/hobo-vm/hobo/issues/101" ]
-check "the issue is titled after the test" [ "$(cat "$data/issues-open")" = "101	Test failure on main: guestCopy()" ]
-check "and labelled" has "$data/issue-101" "--label test-failure --label P1 --label bug"
-check "it says where it failed" has "$data/issue-101" "\`guestCopy()\` failed on \`main\` at ${sha:0:8}, in make test after a merge."
-check "with the test's output, the home folder and the address taken out" has "$data/issue-101" "recorded an issue at GuestTests.swift:12:5: read ~/Hobo/secret from [private]"
-check "and no home folder anywhere" lacks "$data/issue-101" "$HOME"
-check "and where the full log is" has "$data/issue-101" "\`~/ci/logs/$sha/test.log\`"
+check "a failed test fails hobo/test, by its name" [ "$(status_of hobo/test)" = "failure: failed: guestCopy() (hobo-101)" ]
+check "the todo it names is titled after the test" [ "$(cat "$data/todos-open")" = "hobo-101	Test failure on main: guestCopy()" ]
+check "and labelled" has "$data/todo-hobo-101" "-l test-failure -p 1 -t bug"
+check "in the runner's own copy of the todos" lacks "$data/bd.log" "none: "
+check "and sent" has "$data/bd.log" "$ci_home/todos/.beads: dolt push"
+check "it says where it failed" has "$data/todo-hobo-101" "\`guestCopy()\` failed on \`main\` at ${sha:0:8}, in make test after a merge."
+check "with the test's output, the home folder and the address taken out" has "$data/todo-hobo-101" "recorded an issue at GuestTests.swift:12:5: read ~/Hobo/secret from [private]"
+check "and no home folder anywhere" lacks "$data/todo-hobo-101" "$HOME"
+check "and where the full log is" has "$data/todo-hobo-101" "\`~/ci/logs/$sha/test.log\`"
 check "the VM tests still run" [ "$(status_of hobo/vm-tests)" = "success: passed" ]
 
 merge
 ci tick
-check "the same test failing on a later commit adds to the open issue" has "$data/issue-101" "comment:"
-check "naming that commit" has "$data/issue-101" "failed on \`main\` at ${sha:0:8}"
-check "and files no second one" [ "$(grep -c . "$data/issues-open")" = 1 ]
-check "that commit's status links to it" [ "$(link_of hobo/test)" = "https://github.com/hobo-vm/hobo/issues/101" ]
+check "the same test failing on a later commit adds to the open todo" has "$data/todo-hobo-101" "comment:"
+check "naming that commit" has "$data/todo-hobo-101" "failed on \`main\` at ${sha:0:8}"
+check "and files no second one" [ "$(grep -c . "$data/todos-open")" = 1 ]
+check "that commit's status names it" [ "$(status_of hobo/test)" = "failure: failed: guestCopy() (hobo-101)" ]
 
 reset
 swift_failure 'guestCopy()' >"$data/make-test"
-printf '90\tTest failure on main: guestCopy()\n' >"$data/issues-closed"
+printf 'hobo-90\tTest failure on main: guestCopy()\n' >"$data/todos-closed"
 ci tick
-check "a test whose issue was closed gets a new one" [ "$(cat "$data/issues-open")" = "101	Test failure on main: guestCopy()" ]
-check "that names the closed one" has "$data/issue-101" "It failed before: #90."
+check "a test whose todo was closed gets a new one" [ "$(cat "$data/todos-open")" = "hobo-101	Test failure on main: guestCopy()" ]
+check "that names the closed one" has "$data/todo-hobo-101" "It failed before: hobo-90."
 
 reset
 printf 'echo "--- FAIL: TestProtocol (0.01s)"\necho "    protocol_test.go:9: got 2"\nexit 1\n' >"$data/make-test"
 printf 'echo "FAIL  a step that fails ends the release"\nexit 1\n' >"$data/make-integration-test"
 ci tick
-check "a failed go test is named" [ "$(status_of hobo/test)" = "failure: failed: TestProtocol" ]
-check "and a failed check of a script's test" [ "$(status_of hobo/vm-tests)" = "failure: failed: a step that fails ends the release" ]
+check "a failed go test is named" [ "$(status_of hobo/test)" = "failure: failed: TestProtocol (hobo-101)" ]
+check "and a failed check of a script's test" [ "$(status_of hobo/vm-tests)" = "failure: failed: a step that fails ends the release (hobo-102)" ]
 
 reset
 cat >"$data/make-test" <<'EOF'
@@ -259,30 +275,30 @@ echo '✘ Test refuses(path:) with 6 test cases failed after 0.5 seconds with 1 
 exit 1
 EOF
 ci tick
-check "a failed test with arguments is named once, without its cases" [ "$(cat "$data/issues-open")" = "101	Test failure on main: refuses(path:)" ]
+check "a failed test with arguments is named once, without its cases" [ "$(cat "$data/todos-open")" = "hobo-101	Test failure on main: refuses(path:)" ]
 
 reset
 printf 'echo "README.md is out of date"\necho "make: *** [readme-check] Error 1"\nexit 2\n' >"$data/make-test"
 ci tick
 check "a step that fails with no test named is filed as the step, with the target that stopped it" \
-    [ "$(cat "$data/issues-open")" = "101	Test failure on main: make test (readme-check)" ]
-check "with the end of its log" has "$data/issue-101" "README.md is out of date"
+    [ "$(cat "$data/todos-open")" = "hobo-101	Test failure on main: make test (readme-check)" ]
+check "with the end of its log" has "$data/todo-hobo-101" "README.md is out of date"
 
 reset
 printf 'echo "error: no such module"\necho "make: *** [Makefile:66: test] Error 1"\nexit 2\n' >"$data/make-test"
 { swift_failure 'first()'; } | sed '$d' >"$data/make-integration-test"
 swift_failure 'second()' >>"$data/make-integration-test"
 ci tick
-check "a step stopped by its own target is filed as the step alone" [ "$(tail -1 "$data/issues-open")" = "101	Test failure on main: make test" ]
-check "two failed tests get an issue each" [ "$(grep -c . "$data/issues-open")" = 3 ]
-check "and the status counts them" [ "$(status_of hobo/vm-tests)" = "failure: failed: 2 tests, first() first" ]
+check "a step stopped by its own target is filed as the step alone" [ "$(head -1 "$data/todos-open")" = "hobo-101	Test failure on main: make test" ]
+check "two failed tests get a todo each" [ "$(grep -c . "$data/todos-open")" = 3 ]
+check "and the status counts them" [ "$(status_of hobo/vm-tests)" = "failure: failed: 2 tests, first() first (hobo-102)" ]
 
 # --- giving way ---
 
 reset
-echo 7 >"$data/slot-holder"
+echo hobo-7 >"$data/slot-holder"
 ci tick
-check "while an issue holds the macOS VM slot, the VM tests wait" [ "$(status_of hobo/vm-tests)" = "pending: waiting for #7, which holds the macOS VM slot" ]
+check "while a todo holds the macOS VM slot, the VM tests wait" [ "$(status_of hobo/vm-tests)" = "pending: waiting for hobo-7, which holds the macOS VM slot" ]
 check "and only make test runs" [ "$(made)" = "make test" ]
 posts=$(grep -c . "$data/posts.log")
 ci tick
@@ -329,7 +345,7 @@ not_ready >"$data/make-integration-test"
 ci tick
 check "VM tests that didn't run, the Mac not being ready, are waited for" \
     [ "$(status_of hobo/vm-tests)" = "pending: waiting for the Mac: the screen to be unlocked: a suspended VM can't be resumed while it is locked" ]
-check "and no issue is filed" [ ! -e "$data/issues-open" ]
+check "and no todo is filed" [ ! -e "$data/todos-open" ]
 check "nor the time of a VM result kept" [ ! -e "$ci_home/last-vm-result" ]
 rm "$data/make-integration-test"
 ci tick
@@ -363,6 +379,52 @@ rm "$data/post-fails" "$data/make.log"
 ci tick
 check "the next tick posts them" [ "$(status_of hobo/test)$(status_of hobo/vm-tests)" = "success: passedsuccess: passed" ]
 check "without running the tests again" [ ! -e "$data/make.log" ]
+
+# --- the todos out of reach ---
+
+reset
+touch "$data/sync-fails"
+ci tick
+check "todos that can't be synced leave the VM tests for later, whoever has the slot" [ "$(made)" = "make test" ]
+check "with no result" [ -z "$(status_of hobo/vm-tests)" ]
+rm "$data/sync-fails"
+ci tick
+check "the next tick runs them" [ "$(status_of hobo/vm-tests)" = "success: passed" ]
+
+reset
+swift_failure 'guestCopy()' >"$data/make-test"
+touch "$data/sync-fails"
+ci tick
+check "a failure is filed in the runner's copy when it can't be sent" [ "$(status_of hobo/test)" = "failure: failed: guestCopy() (hobo-101)" ]
+rm "$data/sync-fails" "$data/bd.log"
+ci tick
+check "and the next run sends it" has "$data/bd.log" "dolt push"
+rm "$data/bd.log"
+ci tick
+check "once" [ ! -e "$data/bd.log" ]
+
+reset
+swift_failure 'guestCopy()' >"$data/make-test"
+touch "$data/bd-fails"
+ci tick
+check "a failure that can't be filed still fails the commit" [ "$(status_of hobo/test)" = "failure: failed: guestCopy()" ]
+check "and the runner's log says so" said "couldn't file a todo for guestCopy()"
+
+reset
+mv "$ci_home/todos" "$ci_home/todos-away"
+ci tick
+check "a runner with no copy of the todos fails" [ $? != 0 ]
+check "and says what makes one" said "run make ci-install"
+check "and tests nothing" [ ! -e "$data/make.log" ]
+mv "$ci_home/todos-away" "$ci_home/todos"
+
+reset
+at 2
+printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=1\nNIGHTLY_PAUSE=0\n' >"$ci_home/config"
+touch "$data/sync-fails"
+ci tick
+check "a nightly that can't sync the todos runs no VM tests, and says why" \
+    [ "$(status_of hobo/nightly)" = "success: passed make test 1/1; no VM tests (couldn't sync the todos for the macOS VM slot)" ]
 
 # --- old logs ---
 
@@ -426,9 +488,9 @@ EOF
 ci tick
 check "a test that fails in one pass of three fails the nightly" \
     [ "$(status_of hobo/nightly)" = "failure: failed; passed make test 1/1, fresh builds 1/1, fresh VM tests 1/1, VM tests 2/3; no Windows build (no ISO)" ]
-check "and its issue says in how many" has "$data/issue-101" "in 1 of 3 passes of the VM tests in the nightly run of 2027-01-15."
-check "once" [ "$(grep -c 'failed on' "$data/issue-101")" = 1 ]
-check "with the log of the pass that failed" has "$data/issue-101" "logs/$sha/nightly-vm-2.log"
+check "and its todo says in how many" has "$data/todo-hobo-101" "in 1 of 3 passes of the VM tests in the nightly run of 2027-01-15."
+check "once" [ "$(grep -c 'failed on' "$data/todo-hobo-101")" = 1 ]
+check "with the log of the pass that failed" has "$data/todo-hobo-101" "logs/$sha/nightly-vm-2.log"
 check "the commit's own VM result is the first pass's" [ "$(status_of hobo/vm-tests)" = "success: passed" ]
 rm -f "$data/vm-passes.log"
 
@@ -437,7 +499,7 @@ at 2
 printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=1\nNIGHTLY_PAUSE=0\n' >"$ci_home/config"
 printf 'echo "create: the installer failed"\nexit 1\n' >"$data/make-test-vms"
 ci tick
-check "a from-scratch build that fails is filed as its step" [ "$(cat "$data/issues-open")" = "101	Test failure on main: make test-vms" ]
+check "a from-scratch build that fails is filed as its step" [ "$(cat "$data/todos-open")" = "hobo-101	Test failure on main: make test-vms" ]
 check "the tests on the fresh VMs don't run, and those on the kept VMs do" \
     [ "$(made)" = "$(printf 'make %s\n' test "test-vms $fresh" integration-test)" ]
 check "and what the build left is deleted" [ "$(cat "$data/hobo.log")" = "$(printf '%s\n%s' "$deletes" "$deletes")" ]
@@ -445,22 +507,22 @@ check "and what the build left is deleted" [ "$(cat "$data/hobo.log")" = "$(prin
 reset
 at 2
 printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=1\nNIGHTLY_PAUSE=0\n' >"$ci_home/config"
-echo 7 >"$data/slot-holder"
+echo hobo-7 >"$data/slot-holder"
 echo $((day - 3600)) >"$ci_home/last-vm-result"
 ci tick
-check "a nightly while an issue holds the macOS VM slot runs no VM tests" [ "$(made)" = "make test" ]
-check "and says why" [ "$(status_of hobo/nightly)" = "success: passed make test 1/1; no VM tests (#7 has the macOS VM slot)" ]
+check "a nightly while a todo holds the macOS VM slot runs no VM tests" [ "$(made)" = "make test" ]
+check "and says why" [ "$(status_of hobo/nightly)" = "success: passed make test 1/1; no VM tests (hobo-7 has the macOS VM slot)" ]
 
 reset
 at 2
 printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=1\nNIGHTLY_PAUSE=0\n' >"$ci_home/config"
-echo 7 >"$data/slot-holder"
+echo hobo-7 >"$data/slot-holder"
 echo $((day - 30 * 3600)) >"$ci_home/last-vm-result"
 ci tick
 nomac="HOBO_MACOS_VM= HOBO_LINUX_VM=nightly-linux HOBO_WINDOWS_VM="
 check "but with no VM result since the night before last, it runs them without the macOS guest or its build" \
     [ "$(made)" = "$(printf 'make %s\n' test "test-vms $nomac" "integration-test HOBO_MACOS_VM= $nomac skip=macOSBuild" "integration-test HOBO_MACOS_VM= skip=macOSBuild")" ]
-check "and says so" has "$data/statuses/$sha" "VM tests 1/1; no macOS (#7 has its slot); no Windows build (no ISO)"
+check "and says so" has "$data/statuses/$sha" "VM tests 1/1; no macOS (hobo-7 has its slot); no Windows build (no ISO)"
 check "and tells the check of the Mac that no macOS guest is tested" has "$data/make-env.log" "integration-test wait=0 guests=linux windows ios android"
 check "leaving the commit's own VM result to a run with macOS" [ -z "$(status_of hobo/vm-tests)" ]
 check "the time of the VM result is kept" [ "$(cat "$ci_home/last-vm-result")" -gt "$day" ]
@@ -488,7 +550,7 @@ echo 300 >"$data/now-step"
 ci tick
 check "a Mac that isn't ready all night leaves the nightly without VM tests, and says so" \
     has "$data/statuses/$sha" "hobo/nightly	success	passed make test 1/1, fresh builds 1/1; no Windows build (no ISO); Mac not ready for VM tests; stopped at 7:00"
-check "and that is no failure to file" [ ! -e "$data/issues-open" ]
+check "and that is no failure to file" [ ! -e "$data/todos-open" ]
 
 reset
 at 12
@@ -527,13 +589,13 @@ swift_failure 'guestCopy()' >"$data/make-integration-test"
 ci tick
 (cd "$dev" && scripts/ci.sh status "$sha" >"$work/out.log" 2>&1)
 check "status of a commit with a failed test exits 1" [ $? = 1 ]
-check "with the failure and its issue" said "  hobo/vm-tests: failure, failed: guestCopy() https://github.com/hobo-vm/hobo/issues/101"
-check "and the open test failures" said "  #101 Test failure on main: guestCopy()"
+check "with the failure and its todo" said "  hobo/vm-tests: failure, failed: guestCopy() (hobo-101)"
+check "and the open test failures" said "  hobo-101 Test failure on main: guestCopy()"
 
 reset
 (cd "$dev" && scripts/ci.sh status "$sha" >"$work/out.log" 2>&1)
 check "status of a commit that isn't tested yet exits 2" [ $? = 2 ]
-echo 7 >"$data/slot-holder"
+echo hobo-7 >"$data/slot-holder"
 ci tick
 (cd "$dev" && scripts/ci.sh status "$sha" >"$work/out.log" 2>&1)
 check "and of one whose VM tests are waiting" [ $? = 2 ]
