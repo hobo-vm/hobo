@@ -94,7 +94,11 @@ argument() { # the argument after the one named $1
 as_json() { jq -R -s 'split("\n") | map(select(. != "") | split("\t") | {id: .[0], title: .[1], created_at: .[0]})'; }
 case "$1 $2" in
     "dolt remote") echo "origin               git+ssh://planning.git" ;;
-    "init --remote") mkdir .beads; echo "$3" >.beads/remote ;;
+    "init --remote")
+        mkdir .beads
+        [ ! -e "$d/init-killed" ] || kill -9 "$PPID" "$(ps -o ppid= -p "$PPID")"
+        echo "$3" >.beads/remote
+        ;;
     "dolt pull" | "dolt push")
         [ ! -e "$d/sync-fails" ] || exit 1
         [ "$2" = push ] || [ ! -e "$d/on-pull" ] || (cd "$d" && /bin/bash on-pull)
@@ -193,6 +197,11 @@ EOF
 
 # --- install ---
 
+touch "$data/init-killed"
+{ (cd "$dev" && exec scripts/ci.sh install >"$work/out.log" 2>&1); } 2>/dev/null
+check "an install killed while it copies the todos leaves no half copy in their place" [ ! -e "$ci_home/todos" ]
+check "having begun one" [ -d "$ci_home/todos.new/.beads" ]
+rm "$data/init-killed" "$data/bd.log"
 (cd "$dev" && scripts/ci.sh install >"$work/out.log" 2>&1)
 check "install succeeds" [ $? = 0 ]
 check "and clones the repo for the runner" [ "$(git -C "$checkout" rev-parse HEAD)" = "$(g rev-parse HEAD)" ]

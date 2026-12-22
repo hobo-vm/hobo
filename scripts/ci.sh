@@ -621,10 +621,15 @@ install() {
     if [ ! -d "$TODOS/.beads" ]; then
         remote=$(bd dolt remote list 2> /dev/null | awk '$1 == "origin" { print $2 }')
         [ -n "$remote" ] || die "no Beads remote here to copy the todos from: set up Beads in this checkout first"
-        mkdir -p "$TODOS"
-        git -C "$TODOS" init -q
-        (cd "$TODOS" && bd init --remote "$remote" --setup-exclude --skip-agents --skip-hooks --non-interactive) \
-            > /dev/null || { rm -rf "$TODOS"; die "couldn't copy the todos from ${remote}"; }
+        # Made beside its place and moved there whole: bd makes .beads before it has the todos, so an
+        # install stopped meanwhile would leave a copy that looks complete.
+        rm -rf "$TODOS.new"
+        mkdir -p "$TODOS.new"
+        git -C "$TODOS.new" init -q
+        (cd "$TODOS.new" && bd init --remote "$remote" --setup-exclude --skip-agents --skip-hooks --non-interactive) \
+            > /dev/null || { rm -rf "$TODOS.new"; die "couldn't copy the todos from ${remote}"; }
+        rm -rf "$TODOS"
+        mv "$TODOS.new" "$TODOS" || die "couldn't move the todos to ${TODOS}"
     fi
     # The PATH of the shell that installs it: launchd's own has no Homebrew, so no gh, bd, go or node.
     cat > "$PLIST" << EOF
