@@ -70,7 +70,7 @@ unlock it:
 
 ```sh
 make ci-install      # clones the repo to ~/.hobo/ci/checkout and loads a LaunchAgent
-make ci-uninstall    # stops it; the checkout and the logs stay
+make ci-uninstall    # stops it; the checkout, the todos and the logs stay
 ```
 
 `make ci-install` needs `bd` (`brew install beads`) and a checkout with the project's todos in it: it
@@ -89,8 +89,8 @@ copies them to `~/.hobo/ci/todos`, where the runner files failures and sees who 
   that passed (see [Releasing](#releasing)).
 - **A failure** files a todo (see [Issues and todos](#issues-and-todos)) titled
   `Test failure on main: <test>`, a P1 bug labelled `test-failure`, with the failed test's output,
-  or adds a comment to the unfinished todo with that title. Close it with the fix, as any todo. The full log stays on the testing Mac, in
-  `~/.hobo/ci/logs/<commit>/`, for 30 days.
+  or adds a comment to the unfinished todo with that title. Close it with the fix, as any todo.
+  The full log stays on the testing Mac, in `~/.hobo/ci/logs/<commit>/`, for 30 days.
 - **It gives way.** It never waits in line for the integration lock: when a worktree's
   `make integration-test` holds it, the VM tests are left for a later look, and the nightly takes
   the lock anew for each pass, so your run waits for one pass at most. While a `slot:macos-vm`
@@ -170,7 +170,7 @@ It works in a clone of its own, `~/.hobo/release/checkout`, so you can run it fr
 on making worktrees and merging while it runs. `scripts/release.sh` does this:
 
 1. It refuses while `main`'s tests failed or haven't finished on the commit, and while a closed
-   issue has neither a changelog entry nor a skip line (see [Changelog](#changelog)).
+   todo has neither a changelog entry nor a skip line (see [Changelog](#changelog)).
 2. It makes `ChangeLog.md`'s Unreleased section the version's, and commits and tags that in the
    clone.
 3. `make release-test` builds it signed with the Developer ID, packages it, installs it with

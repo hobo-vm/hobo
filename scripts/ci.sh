@@ -6,7 +6,7 @@
 #
 #   ci.sh install        Clone the repo to ~/.hobo/ci/checkout and load a LaunchAgent that runs
 #                        `tick` every five minutes (make ci-install)
-#   ci.sh uninstall      Unload the LaunchAgent; the checkout and the logs stay (make ci-uninstall)
+#   ci.sh uninstall      Unload the LaunchAgent; the checkout, todos and logs stay (make ci-uninstall)
 #   ci.sh tick           What the LaunchAgent runs: `nightly` once a night, between NIGHTLY_START
 #                        and NIGHTLY_END, and `after-merge` otherwise
 #   ci.sh after-merge    `make test` and `make integration-test` on the newest main, each unless
@@ -673,7 +673,7 @@ EOF
 uninstall() {
     launchctl bootout "gui/$(id -u)/${LABEL}" 2> /dev/null
     rm -f "$PLIST"
-    echo "ci: uninstalled. ${CI_HOME} stays, with its checkout and logs."
+    echo "ci: uninstalled. ${CI_HOME} stays, with its checkout, todos and logs."
 }
 
 case "${1:-}" in
