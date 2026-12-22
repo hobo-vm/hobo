@@ -56,9 +56,14 @@ case "$*" in
     *) echo "stand-in gh: unexpected arguments: $*" >&2; exit 2 ;;
 esac
 EOF
-# bd logs the database it is asked to sync, and fails while $data/sync-fails is there.
+# bd logs the database it is asked to sync, and fails while $data/sync-fails is there. It has a
+# remote unless $data/no-remote is there.
 cat >"$work/bin/bd" <<'EOF'
 #!/bin/bash
+if [ "$*" = "dolt remote list" ]; then
+    [ -e "$RELEASE_TEST_DATA/no-remote" ] && echo "No remotes configured." || echo "origin               git+ssh://planning.git"
+    exit 0
+fi
 echo "$BEADS_DIR: $*" >>"$RELEASE_TEST_DATA/bd.log"
 [ ! -e "$RELEASE_TEST_DATA/sync-fails" ]
 EOF
@@ -169,7 +174,7 @@ wait_for() {
 reset() {
     rm -f "${data:?}"/make-* "$data"/gh-fails "$data"/notarize-fails-* "$data"/identities "$data"/*.log \
         "$data"/started "$data"/during "$data"/main-tests \
-        "$data"/gh-release-fails "$data"/gh-release-hangs "$data"/changelog-fails "$data"/refused-pushes "$data"/sync-fails
+        "$data"/gh-release-fails "$data"/gh-release-hangs "$data"/changelog-fails "$data"/refused-pushes "$data"/sync-fails "$data"/no-remote
     unset BEADS_DIR HOBO_SIGN_IDENTITY FULL_TEST UNPUSHED
     rm -rf "$release_dir"
 }
@@ -271,6 +276,12 @@ reset
 touch "$data/sync-fails"
 release y
 check "todos that can't be synced stop the release" said "couldn't sync the todos"
+check "before anything" not_started
+
+reset
+touch "$data/no-remote"
+release y
+check "todos with no remote to sync with stop the release" said "have no remote to sync with"
 check "before anything" not_started
 
 reset

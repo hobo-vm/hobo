@@ -177,6 +177,9 @@ if [ "$(git config --get todo.tracker || true)" != github ]; then
     BEADS_DIR="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.beads"
     [ -d "$BEADS_DIR" ] || die "no todos in ${BEADS_DIR}: set up Beads in the main checkout first (CONTRIBUTING.md, Issues and todos)"
     export BEADS_DIR
+    # With no remote, bd's pull succeeds having synced nothing.
+    [ -n "$(bd dolt remote list | awk '$1 == "origin"')" ] ||
+        die "the todos in ${BEADS_DIR} have no remote to sync with: set one up first (CONTRIBUTING.md, Issues and todos)"
     bd dolt pull > /dev/null || die "couldn't sync the todos, to see that each closed one is in the changelog"
 fi
 cd "$CHECKOUT"
