@@ -218,6 +218,13 @@ vm_pass_at_night() {
 # todos ARGUMENT...: bd on the runner's own copy of the project's todos.
 todos() { (cd "$TODOS" && BEADS_DIR="$TODOS/.beads" bd --actor ci "$@"); }
 
+# Takes in what others changed in the todos, before a failure is filed: in an old copy, a todo that
+# was closed since looks unfinished, and the failure would only add a comment to it. When it can't,
+# the failure is filed by the copy as it is.
+refresh_todos() {
+    todos dolt pull > /dev/null 2>&1 || say "couldn't sync the todos; filing by the copy here"
+}
+
 # Sends the runner's todos, with what others changed taken in first. Says so when it can't: they
 # stay in its copy, and the next run sends them.
 send_todos() {
@@ -265,9 +272,9 @@ excerpt() {
     echo "$lines"
 }
 
-# Standard input without what must not go on a public page, as a commit's status is one:
-# scripts/ci-scrub.mjs, which shares the docs site's list. A todo gets the same, since its text
-# may be quoted in public. Nothing comes out when it can't run.
+# Standard input without what must not go on a public page, for a todo's text, which may be quoted
+# in public: scripts/ci-scrub.mjs, which shares the docs site's list. Nothing comes out when it
+# can't run.
 scrub() { node "$CHECKOUT/scripts/ci-scrub.mjs" "$HOME" "$(hostname -s)"; }
 
 # todo_titled STATUSES TITLE: the newest todo in one of those statuses with exactly that title, if
@@ -320,6 +327,7 @@ single() {
     failed=$(failed_in "$LOGS/$log" "$name")
     count=$(grep -c . <<< "$failed")
     if [ -z "$reported" ]; then
+        refresh_todos
         while IFS= read -r test; do
             id=$(report_failure "$test" "$LOGS/$log" "in ${name} after a merge")
             [ -n "$first" ] || first=$id
@@ -470,6 +478,7 @@ nightly() {
 
     # A todo per test that failed, saying in how many of its kind's passes.
     local kind test log times failures=0 summary
+    [ ! -s "$FAILURES" ] || refresh_todos
     while IFS="$TAB" read -r kind test; do
         [ -n "$test" ] || continue
         failures=$((failures + 1))

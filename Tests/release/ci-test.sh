@@ -78,7 +78,8 @@ exit 0
 EOF
 # bd keeps unfinished and closed todos in $data/todos-open and -closed (ID and title), what was
 # written to a todo in $data/todo-ID, and the ID of the one that holds the macOS VM slot in
-# $data/slot-holder. It logs the database and arguments of each call. Its syncs fail while
+# $data/slot-holder. It logs the database and arguments of each call. A pull runs $data/on-pull,
+# if that is there: what others changed. Its syncs fail while
 # $data/sync-fails is there, and everything while $data/bd-fails is.
 cat >"$work/bin/bd" <<'EOF'
 #!/bin/bash
@@ -94,7 +95,10 @@ as_json() { jq -R -s 'split("\n") | map(select(. != "") | split("\t") | {id: .[0
 case "$1 $2" in
     "dolt remote") echo "origin               git+ssh://planning.git" ;;
     "init --remote") mkdir .beads; echo "$3" >.beads/remote ;;
-    "dolt pull" | "dolt push") [ ! -e "$d/sync-fails" ] ;;
+    "dolt pull" | "dolt push")
+        [ ! -e "$d/sync-fails" ] || exit 1
+        [ "$2" = push ] || [ ! -e "$d/on-pull" ] || (cd "$d" && /bin/bash on-pull)
+        ;;
     "list --label")
         case "$3 $(argument --status "$@")" in
             "slot:macos-vm in_progress") cat "$d/slot-holder" 2>/dev/null | as_json ;;
@@ -167,7 +171,7 @@ merge() {
 # reset: a new commit to test, with everything passing, nobody in the way, no todos, at noon
 reset() {
     rm -f "${data:?}"/make-* "$data"/*.log "$data"/slot-holder "$data"/todos-* "$data"/todo-* \
-        "$data"/bd-fails "$data"/sync-fails "$ci_home"/todos-unsent "$data"/gh-fails "$data"/post-fails "$ci_home"/config "$ci_home"/nightly-last "$ci_home"/last-vm-result
+        "$data"/bd-fails "$data"/sync-fails "$data"/on-pull "$ci_home"/todos-unsent "$data"/gh-fails "$data"/post-fails "$ci_home"/config "$ci_home"/nightly-last "$ci_home"/last-vm-result
     at 12
     merge
 }
@@ -260,6 +264,14 @@ printf 'hobo-90\tTest failure on main: guestCopy()\n' >"$data/todos-closed"
 ci tick
 check "a test whose todo was closed gets a new one" [ "$(cat "$data/todos-open")" = "hobo-101	Test failure on main: guestCopy()" ]
 check "that names the closed one" has "$data/todo-hobo-101" "It failed before: hobo-90."
+
+reset
+swift_failure 'guestCopy()' >"$data/make-test"
+printf 'hobo-90\tTest failure on main: guestCopy()\n' >"$data/todos-open"
+echo '[ ! -e todos-open ] || [ -e todos-closed ] || mv todos-open todos-closed' >"$data/on-pull"
+ci tick
+check "also when it was closed elsewhere since the runner's last sync" [ "$(status_of hobo/test)" = "failure: failed: guestCopy() (hobo-101)" ]
+check "and the closed one gets no comment" [ ! -e "$data/todo-hobo-90" ]
 
 reset
 printf 'echo "--- FAIL: TestProtocol (0.01s)"\necho "    protocol_test.go:9: got 2"\nexit 1\n' >"$data/make-test"
