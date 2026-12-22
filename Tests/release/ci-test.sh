@@ -79,8 +79,9 @@ EOF
 # bd keeps unfinished and closed todos in $data/todos-open and -closed (ID and title), what was
 # written to a todo in $data/todo-ID, and the ID of the one that holds the macOS VM slot in
 # $data/slot-holder. It logs the database and arguments of each call. A pull runs $data/on-pull,
-# if that is there: what others changed. Its syncs fail while
-# $data/sync-fails is there, and everything while $data/bd-fails is.
+# if that is there: what others changed. While its file is in $data, there is no remote
+# (no-remote), init fails (init-fails) or is killed with the install (init-killed), syncs fail
+# (sync-fails), or everything does (bd-fails).
 cat >"$work/bin/bd" <<'EOF'
 #!/bin/bash
 d=$CI_TEST_DATA
@@ -93,9 +94,10 @@ argument() { # the argument after the one named $1
 }
 as_json() { jq -R -s 'split("\n") | map(select(. != "") | split("\t") | {id: .[0], title: .[1], created_at: .[0]})'; }
 case "$1 $2" in
-    "dolt remote") echo "origin               git+ssh://planning.git" ;;
+    "dolt remote") [ -e "$d/no-remote" ] && echo "No remotes configured." || echo "origin               git+ssh://planning.git" ;;
     "init --remote")
         mkdir .beads
+        [ ! -e "$d/init-fails" ] || exit 1
         [ ! -e "$d/init-killed" ] || kill -9 "$PPID" "$(ps -o ppid= -p "$PPID")"
         echo "$3" >.beads/remote
         ;;
@@ -197,6 +199,18 @@ EOF
 
 # --- install ---
 
+touch "$data/no-remote"
+(cd "$dev" && scripts/ci.sh install >"$work/out.log" 2>&1)
+check "an install from a checkout with no Beads remote fails" [ $? = 1 ]
+check "and says what is missing" said "no Beads remote here to copy the todos from"
+check "and loads nothing" [ ! -e "$data/launchctl.log" ]
+rm "$data/no-remote"
+touch "$data/init-fails"
+(cd "$dev" && scripts/ci.sh install >"$work/out.log" 2>&1)
+check "so does one that can't copy the todos" [ $? = 1 ]
+check "which names the remote" said "couldn't copy the todos from git+ssh://planning.git"
+check "and leaves no copy" [ ! -e "$ci_home/todos" ]
+rm "$data/init-fails"
 touch "$data/init-killed"
 { (cd "$dev" && exec scripts/ci.sh install >"$work/out.log" 2>&1); } 2>/dev/null
 check "an install killed while it copies the todos leaves no half copy in their place" [ ! -e "$ci_home/todos" ]
@@ -269,10 +283,10 @@ check "that commit's status names it" [ "$(status_of hobo/test)" = "failure: fai
 
 reset
 swift_failure 'guestCopy()' >"$data/make-test"
-printf 'hobo-90\tTest failure on main: guestCopy()\n' >"$data/todos-closed"
+printf 'hobo-%s\tTest failure on main: %s\n' 90 'guestCopy()' 80 'guestCopy()' 95 'guestCopy() twice' >"$data/todos-closed"
 ci tick
 check "a test whose todo was closed gets a new one" [ "$(cat "$data/todos-open")" = "hobo-101	Test failure on main: guestCopy()" ]
-check "that names the closed one" has "$data/todo-hobo-101" "It failed before: hobo-90."
+check "that names the newest closed one with its title" has "$data/todo-hobo-101" "It failed before: hobo-90."
 
 reset
 swift_failure 'guestCopy()' >"$data/make-test"
@@ -519,6 +533,7 @@ check "a test that fails in one pass of three fails the nightly" \
 check "and its todo says in how many" has "$data/todo-hobo-101" "in 1 of 3 passes of the VM tests in the nightly run of 2027-01-15."
 check "once" [ "$(grep -c 'failed on' "$data/todo-hobo-101")" = 1 ]
 check "with the log of the pass that failed" has "$data/todo-hobo-101" "logs/$sha/nightly-vm-2.log"
+check "and it is sent" has "$data/bd.log" "$ci_home/todos/.beads: dolt push"
 check "the commit's own VM result is the first pass's" [ "$(status_of hobo/vm-tests)" = "success: passed" ]
 rm -f "$data/vm-passes.log"
 
