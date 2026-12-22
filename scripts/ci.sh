@@ -334,10 +334,13 @@ single() {
         done <<< "$failed"
         send_todos
     fi
+    # A long name is cut, so that the todo's ID after it fits in a status's 140 characters.
+    test=$(head -1 <<< "$failed")
+    [ "${#test}" -le 90 ] || test="${test:0:89}…"
     if [ "$count" -eq 1 ]; then
-        set_status "$context" failure "failed: ${failed}${first:+ ($first)}"
+        set_status "$context" failure "failed: ${test}${first:+ ($first)}"
     else
-        set_status "$context" failure "failed: ${count} tests, $(head -1 <<< "$failed") first${first:+ ($first)}"
+        set_status "$context" failure "failed: ${count} tests, ${test} first${first:+ ($first)}"
     fi
 }
 

@@ -281,6 +281,13 @@ check "a failed go test is named" [ "$(status_of hobo/test)" = "failure: failed:
 check "and a failed check of a script's test" [ "$(status_of hobo/vm-tests)" = "failure: failed: a step that fails ends the release (hobo-102)" ]
 
 reset
+long="a test whose name says all that it checks, $(printf 'and more, %.0s' 1 2 3 4 5 6 7 8 9 10)to the end"
+printf 'echo "FAIL  %s"\nexit 1\n' "$long" >"$data/make-test"
+ci tick
+check "a long name is cut in the status, which still names the todo" [ "$(status_of hobo/test)" = "failure: failed: ${long:0:89}… (hobo-101)" ]
+check "and whole in the todo's title" [ "$(cat "$data/todos-open")" = "hobo-101	Test failure on main: $long" ]
+
+reset
 cat >"$data/make-test" <<'EOF'
 echo '✘ Test case passing 1 argument path → ["dev:"] to refuses(path:) failed after 0.1 seconds with 1 issue.'
 echo '✘ Test refuses(path:) with 6 test cases failed after 0.5 seconds with 1 issue.'
