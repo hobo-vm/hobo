@@ -218,6 +218,8 @@ next release overwrites.
   thread other than the one that launched the process can block for good. Wait on a
   `terminationHandler` instead (`spikes/waituntilexit`).
 - **macOS 27 is the minimum** (`Package.swift`), so macOS 27 APIs need no availability checks.
+  The exception is the package `HoboUI/`: `hobo-ui` runs inside macOS guests, back to macOS 15, so
+  it is built for that, and what it does has to work there.
 - **An upgrade keeps what people have.** hobo is public, and people run it with VMs, recipes and
   scripts they made with earlier releases. See [Compatibility](#compatibility).
 

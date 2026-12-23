@@ -279,21 +279,8 @@ func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async thro
         #expect(throws: VMStoreError.busy("half", reason: "being built")) { try channel.exec("half", command: ["true"]) { _, _ in } }
     }
 
-    @Test func uiRefusesAMacOSGuestOlderThanItsDriverRunsOn() throws {
-        defer { cleanUp() }
-        var config = try VMConfig.load(from: store.bundle(for: "dev").appending(path: VMStore.configFile))
-        config.guestOSVersion = "15.6.1 (24G90)"
-        try config.write(to: store.bundle(for: "dev").appending(path: VMStore.configFile))
-        let server = try serve { _, _ in .exited(0) }
-        defer { server.close() }
-        #expect(throws: GuestChannelError.uiNeedsNewerGuest("dev", "macOS 15.6.1 (24G90)")) {
-            try channel.ui("dev", arguments: ["snapshot"]) { _, _ in }
-        }
-    }
-
-    /// Only an older macOS is refused: a Windows guest has a driver of its own, and its version
-    /// ("Windows 11…") has no macOS major to compare.
-    @Test func uiReachesAMacOS27GuestAndAWindowsGuest() async throws {
+    /// `hobo ui` is for every guest hobo builds, the oldest macOS included.
+    @Test func uiReachesAMacOS15GuestAndAWindowsGuest() async throws {
         defer { cleanUp() }
         let channel = channel
         let requests = Mutex<[ControlRequest]>([])
@@ -302,9 +289,11 @@ func offPool<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async thro
             return .exited(3)
         }
         defer { server.close() }
-        #expect(try await offPool { try channel.ui("dev", arguments: ["snapshot"]) { _, _ in } } == 3)
         let file = try store.find("dev").bundle.appending(path: VMStore.configFile)
         var config = try VMConfig.load(from: file)
+        config.guestOSVersion = "15.6.1 (24G90)"
+        try config.write(to: file)
+        #expect(try await offPool { try channel.ui("dev", arguments: ["snapshot"]) { _, _ in } } == 3)
         config.os = .windows
         config.guestOSVersion = "Windows 11 Pro 25H2"
         try config.write(to: file)

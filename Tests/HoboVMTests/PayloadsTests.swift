@@ -1,4 +1,5 @@
 import Foundation
+import HoboCore
 import HoboUICore
 import Testing
 @testable import HoboVM
@@ -20,6 +21,21 @@ import Testing
     @Test func theWindowsBootFilesAndScriptsAreThere() throws {
         for name in ["framebuffer.efi", "loader.efi"] { #expect(try !Payloads.windowsBoot(name).isEmpty) }
         for name in ["install.cmd", "SetupComplete.cmd", "setup.ps1", "autounattend.xml"] { #expect(try !Payloads.windows(name).isEmpty) }
+    }
+
+    /// An older guest's dyld refuses a hobo-ui built for a newer macOS than its own.
+    /// scripts/package.sh checks the released one the same way.
+    @Test func hoboUILoadsInTheOldestMacOSGuest() throws {
+        let vtool = Process()
+        vtool.executableURL = URL(filePath: "/usr/bin/xcrun")
+        vtool.arguments = ["vtool", "-show-build", Payloads.directory.appending(path: "hobo-ui").path]
+        let output = Pipe()
+        vtool.standardOutput = output
+        try vtool.run()
+        let printed = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        vtool.waitUntilExit()
+        let minimum = try #require(printed.firstMatch(of: /minos (\d+)\.(\d+)/), "\(printed)")
+        #expect(try #require(Int(minimum.1)) == IPSWCatalog.minimumGuestMajor && minimum.2 == "0")
     }
 
     /// A key `hobo ui key` accepts that the Linux backend's uinput table lacks fails only in a guest.

@@ -788,13 +788,17 @@ global VMs on 2026-11-01.
       2026-11-08; the interview is `designs/hobo-ui.md`). It replaces what agents improvised:
       System Events' `click at` returns without clicking in a guest, the guest has no compiler for
       a CGEvent tool, coordinates read off screenshots go stale, and waits were sleeps.
-      - `hobo-ui`, a Swift executable in this package (pure logic in `HoboUICore`, unit-tested on
+      - `hobo-ui`, a Swift executable in a package of its own, `HoboUI/` (pure logic in `HoboUICore`, unit-tested on
         synthetic trees), a resource of `HoboVM` by `HoboUIPlugin`: host and guest are both arm64
         macOS, so the tool SwiftPM builds for the host is the guest's binary. Not in the Go agent,
         which would need cgo for AX and CGEvent. It ships in `share/hobo` with the other payloads
-        (decision 22). Being built for the host's macOS 27, it doesn't load in an older macOS guest
-        (dyld: "built for macOS 27.0 which is newer than running OS"), so `hobo ui` refuses one
-        (`Conventions.uiToolMinimumMajor`, 2026-11-17); building it for macOS 15 is open.
+        (decision 22). It is built for macOS 15, the oldest guest, while the rest of
+        hobo needs 27 (2026-12-22): a guest's dyld refuses a binary built for a newer macOS than its
+        own ("built for macOS 27.0 which is newer than running OS"), and `platforms` in a
+        `Package.swift` is for the whole package, hence `HoboUI/`, which SwiftPM builds for its own
+        `platforms` as a dependency of hobo's. `HoboUICore` is linked into the CLI and the VM process
+        from there too. `PayloadsTests` holds the dev build's to macOS 15, and `scripts/package.sh`
+        the released one.
       - Delivery: a `ui` control request runs `exec --gui` of `hobo-ui` with a `tool` field, and the
         agent fetches the tool on first use each boot (`Agent/tool.go`), over the stub's fetch port
         by a name no stub sends (`ui-darwin-arm64`), into its run directory, root's, which a boot
@@ -1492,7 +1496,7 @@ global VMs on 2026-11-01.
     unaffected: each belongs to its `_vm-run` process.
     `start` refuses a binary without the virtualization entitlement, since a VM process failing
     that way would only say so in its log.
-23. **Layout.** One Swift package, whose `hobo` executable is installed with its payloads
+23. **Layout.** One Swift package, with `hobo ui`'s in a local one beside it (`HoboUI/`), whose `hobo` executable is installed with its payloads
     (decision 22):
     - `HoboCore`: recipes, the VM store (`VMStore`: bundle paths, names, list, rename, delete) and
       `config.json` (`VMConfig`), image index, provisioners
@@ -1501,7 +1505,7 @@ global VMs on 2026-11-01.
       process (`VMRunner`), display, and the host's side of the guest channel (`GuestShell`:
       `GuestAgent`, `GuestSSH`)
     - `Agent`: hobo-agent, in Go, built as resources of `HoboVM` by `HoboAgentPlugin` (decision 15)
-    - `HoboUICore` and `hobo-ui`: `hobo ui`'s commands and the guest-side driver, a resource of
+    - `HoboUICore` and `hobo-ui`, in the package `HoboUI/`: `hobo ui`'s commands and the guest-side driver, a resource of
       `HoboVM` through `HoboUIPlugin` (decision 17)
     - `HoboControl`: client ↔ VM-process socket protocol, and the client side of `start`/`stop` (`VMLifecycle`)
     - `HoboMCP`: MCP tools

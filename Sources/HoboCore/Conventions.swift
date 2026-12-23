@@ -42,10 +42,6 @@ public enum Conventions {
     /// Where hobo-ui keeps the `username` user's refs between commands, made by the agent.
     public static let uiStateDirectory = "/var/run/hobo-agent/ui/\(username)"
 
-    /// The oldest macOS hobo-ui runs on: it is built with the rest of hobo, for macOS 27, and an
-    /// older guest's dyld refuses it.
-    public static let uiToolMinimumMajor = 27
-
     /// The guest command for `hobo ui <vm> <arguments>`.
     public static func uiCommand(_ arguments: [String]) -> [String] {
         ["/usr/bin/env", "HOBO_UI_STATE=\(uiStateDirectory)", uiToolPath] + arguments

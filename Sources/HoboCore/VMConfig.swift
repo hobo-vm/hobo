@@ -91,11 +91,6 @@ public struct VMConfig: Codable, Equatable, Sendable {
         self.android = android
     }
 
-    /// A macOS guest's major version (27 of `27.2.0 (26B123)`); nil for another OS.
-    public var macOSMajor: Int? {
-        os == .macOS ? IPSWCatalog.major(of: guestOSVersion) : nil
-    }
-
     /// The guest OS for people, e.g. `macOS 27.2.0 (26B123)`, `Ubuntu 26.04` or, for a simulator or an
     /// emulator, `iOS 27.2 (24B8117), iPhone 17` and `Android 16 (API 36), Pixel 9`.
     public var osDescription: String {

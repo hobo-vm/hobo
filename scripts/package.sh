@@ -31,6 +31,10 @@ version=$("$STAGE/bin/hobo" --version)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+-g[0-9a-f]+)?$ ]] \
     || die "hobo --version printed '$version', not x.y.z or x.y.z-<commits>-g<hash>"
 
+# hobo-ui runs in macOS guests back to 15, whose dyld refuses one built for a newer macOS.
+ui_minimum=$(xcrun vtool -show-build "$STAGE/share/hobo/hobo-ui" | awk '$1 == "minos" { print $2 }')
+[ "$ui_minimum" = 15.0 ] || die "share/hobo/hobo-ui is built for macOS '$ui_minimum', not 15.0: a macOS 15 guest can't load it (HoboUI/Package.swift)"
+
 name="hobo-$version"
 tarball="$DIST/$name.tar.gz"
 

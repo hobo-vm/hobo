@@ -11,6 +11,7 @@ says how the file is kept).
 - The docs say what upgrading hobo keeps working (your VMs, snapshots, recipes and scripts) and what it may not, such as a suspended VM's saved memory: see Upgrading in Getting started (#92)
 - From 1.0.0, commands, flags, exit statuses and `--json` change in a way that breaks a script only in 2.0.0, unless a security fix needs it sooner. Within 1.x an old form keeps working, with a warning, when a better one is added: see Upgrading in Getting started (#135)
 - `hobo stop`, `suspend`, `discard` and `snapshot restore` give the VM's `name` in their `--json` result, as `start` does (#135)
+- `hobo ui` works on macOS 15 and macOS 26 guests, where it needed one on macOS 27. A VM built with `[gui_testing]` needs no rebuilding (hobo-zb6)
 
 ### Changed
 

@@ -53,7 +53,7 @@ public struct GuestChannel: Sendable {
         let failures = UIFailureLog(file: store.home.uiFailures)
         var printed = Data()
         do {
-            let status = try uiUnrecorded(name, arguments: arguments) { stream, data in
+            let status = try stream(.ui(arguments: arguments), name: name) { stream, data in
                 // Both streams, in the order they came.
                 printed += data
                 try onOutput(stream, data)
@@ -64,15 +64,6 @@ public struct GuestChannel: Sendable {
             try? failures.record(vm: name, arguments: arguments, result: "\(error)", output: printed)
             throw error
         }
-    }
-
-    private func uiUnrecorded(_ name: String, arguments: [String], onOutput: (GuestStream, Data) throws -> Void) throws -> Int32 {
-        let (vm, _) = try runningJob(name)
-        let config = try VMConfig.load(from: vm.bundle.appending(path: VMStore.configFile))
-        if let major = config.macOSMajor, major < Conventions.uiToolMinimumMajor {
-            throw GuestChannelError.uiNeedsNewerGuest(vm.name, config.osDescription)
-        }
-        return try stream(.ui(arguments: arguments), name: name, onOutput: onOutput)
     }
 
     /// Captures the guest's screen from inside its desktop session (decision 17), or a simulator's
@@ -227,7 +218,6 @@ public enum GuestChannelError: Error, Equatable, CustomStringConvertible {
     case notRunning(String)
     case noIPAddress(String, String?)
     case screenshotFailed(String, String)
-    case uiNeedsNewerGuest(String, String)
     /// `exec --timeout` ended the command.
     case timedOut(String, WholeDuration)
     /// A `hobo app` step failed in the simulator or emulator; its tool's own message went to stderr.
@@ -238,8 +228,6 @@ public enum GuestChannelError: Error, Equatable, CustomStringConvertible {
         case .notRunning(let name): "\(name) is not running (hobo start \(name))"
         case .noIPAddress(let name, let detail): "\(name) has no IP yet\(detail.map { " (\($0))" } ?? "")"
         case .screenshotFailed(let name, let reason): "can't screenshot \(name): \(reason)"
-        case .uiNeedsNewerGuest(let name, let os):
-            "hobo ui needs a guest on macOS \(Conventions.uiToolMinimumMajor) or later, and \(name) runs \(os); exec --gui and screenshot work there"
         case .timedOut(let name, let timeout): "the command in \(name) was still running after \(timeout), so hobo ended it"
         case .appFailed(let name, let what, let status): "\(what) in \(name) failed (status \(status))"
         }
