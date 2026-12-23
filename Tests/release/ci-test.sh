@@ -516,15 +516,18 @@ check "the next tick posts them" [ "$(status_of hobo/test)$(status_of hobo/vm-te
 check "without running the tests again" [ ! -e "$data/make.log" ]
 
 reset
-swift_failure 'guestCopy()' >"$data/make-test"
+merge_create
+for target in test integration-test build-test; do swift_failure 'guestCopy()' >"$data/make-$target"; done
 touch "$data/post-fails"
 ci tick
-rm "$data/make-test"
+rm "$data"/make-test "$data"/make-integration-test "$data"/make-build-test
 printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=1\nNIGHTLY_PAUSE=0\n' >"$ci_home/config"
 ci nightly
 rm "$data/post-fails" "$ci_home/config"
 ci after-merge
-check "a failure GitHub didn't take isn't replaced by a nightly's pass" [ "$(status_of hobo/test)" = "failure: failed: guestCopy() (hobo-101)" ]
+for context in hobo/test hobo/vm-tests hobo/build-tests; do
+    check "a failure of $context GitHub didn't take isn't replaced by a nightly's pass" [ "$(status_of "$context")" = "failure: failed: guestCopy() (hobo-101)" ]
+done
 
 # --- the todos out of reach ---
 
