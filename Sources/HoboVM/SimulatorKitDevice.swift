@@ -196,7 +196,7 @@ final class SimulatorKitDevice {
         do {
             let type = try Self.class("_TtC12SimulatorKit24SimDeviceLegacyHIDClient")
             typealias Alloc = @convention(c) (AnyClass, Selector) -> Unmanaged<NSObject>
-            typealias Init = @convention(c) (NSObject, Selector, NSObject, UnsafeMutablePointer<NSError?>) -> Unmanaged<NSObject>?
+            typealias Init = @convention(c) (NSObject, Selector, NSObject, NSErrorPointer) -> Unmanaged<NSObject>?
             let allocated = unsafeBitCast(Self.msgSend, to: Alloc.self)(type as! AnyClass, NSSelectorFromString("alloc")).takeUnretainedValue()
             var error: NSError?
             guard let client = unsafeBitCast(Self.msgSend, to: Init.self)(allocated, NSSelectorFromString("initWithDevice:error:"), device, &error)
@@ -211,7 +211,8 @@ final class SimulatorKitDevice {
 
     // MARK: Calling by name
 
-    /// `objc_msgSend`, cast to each call's own signature.
+    /// `objc_msgSend`, cast to each call's own signature, where an `NSError **` is an `NSErrorPointer`
+    /// (`objcMethod` in SimulatorUI.swift says why).
     private static let msgSend: UnsafeMutableRawPointer = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "objc_msgSend")!
 
     private static func `class`(_ name: String) throws -> AnyObject {
@@ -226,7 +227,7 @@ final class SimulatorKitDevice {
         let result: NSObject?
         var error: NSError?
         if name.hasSuffix(":error:") {
-            typealias Call = @convention(c) (AnyObject, Selector, AnyObject?, UnsafeMutablePointer<NSError?>) -> Unmanaged<NSObject>?
+            typealias Call = @convention(c) (AnyObject, Selector, AnyObject?, NSErrorPointer) -> Unmanaged<NSObject>?
             result = unsafeBitCast(msgSend, to: Call.self)(target, selector, argument, &error)?.takeUnretainedValue()
         } else if name.hasSuffix(":") {
             typealias Call = @convention(c) (AnyObject, Selector, AnyObject?) -> Unmanaged<NSObject>?

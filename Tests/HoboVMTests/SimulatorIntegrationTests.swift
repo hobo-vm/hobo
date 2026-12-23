@@ -100,9 +100,10 @@ struct SimulatorIntegrationTests {
     /// Option's dead keys, and pasted), keys, a scroll, the on-screen keyboard, turning, a long press,
     /// the Home and lock buttons, screenshots of an app and an element, and the probe app's sheet.
     private func driveTheUI(_ session: WindowsSession, work: URL) throws {
-        func ui(_ arguments: String...) throws -> String {
+        // Reported at the step that called it: several wait for the same thing.
+        func ui(_ arguments: String..., at step: SourceLocation = #_sourceLocation) throws -> String {
             let result = try session.run(["ui", "sim"] + arguments)
-            try #require(result.status == 0, "hobo ui \(arguments.joined(separator: " ")): \(result.text)")
+            try #require(result.status == 0, "hobo ui \(arguments.joined(separator: " ")): \(result.text)", sourceLocation: step)
             return result.text
         }
         func generalY() throws -> Int {
@@ -110,10 +111,13 @@ struct SimulatorIntegrationTests {
             return Int(try #require(line.firstMatch(of: #/\((-?\d+),(-?\d+) /#)?.2))!
         }
 
+        // Seconds for an app just launched to draw: Settings takes 6 to 8 on a Mac with a load of 150 (hobo-3ar).
+        let drawn = "30"
+
         #expect(try session.run(["app", "launch", "sim", "com.apple.Preferences"]).status == 0)
         _ = try ui("wait", "--app", "com.apple.Preferences")
         // In front is not yet drawn: on a busy Mac the list comes after the app's window.
-        _ = try ui("wait", "--text", "General", "--role", "button")
+        _ = try ui("wait", "--text", "General", "--role", "button", "--timeout", drawn)
         let snapshot = try ui("snapshot")
         #expect(snapshot.hasPrefix("app Settings (com.apple.Preferences) pid") && snapshot.contains("scale 3"), "\(snapshot)")
         #expect(snapshot.contains(/button "General" \[e\d+\] #com.apple.settings.general/), "\(snapshot)")
@@ -163,7 +167,7 @@ struct SimulatorIntegrationTests {
 
         // Turned, Safari shows landscape frames, and a tap lands where they say, both ways round.
         #expect(try session.run(["app", "launch", "sim", "com.apple.mobilesafari"]).status == 0)
-        _ = try ui("wait", "--text", "Tabs", "--role", "button")
+        _ = try ui("wait", "--text", "Tabs", "--role", "button", "--timeout", drawn)
         for orientation in ["landscape-right", "landscape-left"] {
             #expect(try ui("rotate", orientation) == "turned to \(orientation)\n")
             _ = try ui("click", "--role", "button", "--text", "Tabs")
@@ -183,7 +187,7 @@ struct SimulatorIntegrationTests {
         // Home leaves an app for the home screen, and twice shows the app switcher with its card;
         // lock locks the device, and Home unlocks it once lock has woken it.
         #expect(try session.run(["app", "launch", "sim", "com.apple.Preferences"]).status == 0)
-        _ = try ui("wait", "--text", "General", "--role", "button")
+        _ = try ui("wait", "--text", "General", "--role", "button", "--timeout", drawn)
         #expect(try ui("button", "home") == "pressed home\n")
         _ = try ui("wait", "--text", "Photos", "--role", "button")
         #expect(try ui("button", "home", "--count", "2") == "pressed home twice\n")
@@ -195,11 +199,16 @@ struct SimulatorIntegrationTests {
         _ = try ui("button", "lock")
         _ = try ui("button", "home")
         _ = try ui("wait", "--text", "Photos", "--role", "button")
+        // Back to back too: iOS ignores a press while it is going to sleep, so button lock waits for that (hobo-3ar).
+        _ = try ui("button", "lock")
+        _ = try ui("button", "lock")
+        _ = try ui("button", "home")
+        _ = try ui("wait", "--text", "Photos", "--role", "button")
 
         // A sheet's navigation bar shows its buttons, which VoiceOver's view of the tree leaves out (#77).
         #expect(try session.run(["app", "launch", "sim", "app.hobo.probe", "--", "--ui"]).status == 0)
         // In front before SwiftUI has drawn its button.
-        _ = try ui("wait", "--text", "Open sheet", "--role", "button")
+        _ = try ui("wait", "--text", "Open sheet", "--role", "button", "--timeout", drawn)
         _ = try ui("click", "--text", "Open sheet")
         _ = try ui("wait", "--text", "Done", "--role", "button")
         let sheet = try ui("snapshot")

@@ -289,3 +289,38 @@ import Testing
         #expect(SimulatorDeviceView.modifierIsDown(0, flags: .shift) == nil)
     }
 }
+
+/// A call Xcode's simulator frameworks refuse, made for real: a device set that is a file. Taking
+/// its `NSError` wrongly crashes the process once the pool drains. Needs Xcode, but no simulator.
+@MainActor
+@Suite(.enabled(if: (try? SimulatorFrameworks.load()) != nil, "needs Xcode's simulator frameworks"))
+struct SimulatorFrameworkErrorTests {
+    /// What `body` throws, given a file to take for a device set, with the pool drained since.
+    private func refusal(_ body: (URL) throws -> Void) throws -> String? {
+        let file = FileManager.default.temporaryDirectory.appending(path: "hobo-not-a-set-\(UUID().uuidString)")
+        try Data().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        return autoreleasepool {
+            do {
+                try body(file)
+                return nil
+            } catch {
+                return "\(error)"
+            }
+        }
+    }
+
+    @Test func hoboUIReportsWhyADeviceSetWasRefused() throws {
+        let message = try #require(try refusal { _ = try SimulatorUIDevice(udid: UUID().uuidString, deviceSet: $0) })
+        #expect(message.hasPrefix("CoreSimulator couldn't open the device set"))
+        #expect(!message.hasSuffix("no reason given"))
+    }
+
+    @Test func theWindowReportsWhyADeviceSetWasRefused() throws {
+        let developer = URL(filePath: try SimulatorFrameworks.load().developerDir)
+        let message = try #require(
+            try refusal { _ = try SimulatorKitDevice(developerDirectory: developer, deviceSet: $0, udid: UUID().uuidString) { _ in } })
+        #expect(message.hasPrefix("the simulator frameworks' deviceSetWithPath:error: failed: "))
+        #expect(!message.hasSuffix("it returned nothing"))
+    }
+}
