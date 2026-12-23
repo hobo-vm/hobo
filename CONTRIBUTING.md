@@ -70,8 +70,11 @@ unlock it:
 
 ```sh
 make ci-install      # clones the repo to ~/.hobo/ci/checkout and loads a LaunchAgent
-make ci-uninstall    # stops it; the checkout and the logs stay
+make ci-uninstall    # stops it; the checkout, the todos and the logs stay
 ```
+
+`make ci-install` needs `bd` (`brew install beads`) and a checkout with the project's todos in it: it
+copies them to `~/.hobo/ci/todos`, where the runner files failures and sees who has the macOS VM slot.
 
 - **After merges.** Every five minutes it looks at `origin/main`, and tests the newest commit
   that has no result yet: `make test`, then `make integration-test`.
@@ -84,14 +87,14 @@ make ci-uninstall    # stops it; the checkout and the logs stay
   `hobo/nightly`. `scripts/ci.sh status` prints those of `origin/main`, and the open test
   failures. `make release` goes by them instead of running the tests, and releases only a commit
   that passed (see [Releasing](#releasing)).
-- **A failure** files an issue titled `Test failure on main: <test>`, labelled `test-failure` and
-  `P1`, with the failed test's output, or adds a comment to the open issue with that title.
-  Close it with the fix, as any issue. The full log stays on the testing Mac, in
-  `~/.hobo/ci/logs/<commit>/`, for 30 days.
+- **A failure** files a todo (see [Issues and todos](#issues-and-todos)) titled
+  `Test failure on main: <test>`, a P1 bug labelled `test-failure`, with the failed test's output,
+  or adds a comment to the unfinished todo with that title. Close it with the fix, as any todo.
+  The full log stays on the testing Mac, in `~/.hobo/ci/logs/<commit>/`, for 30 days.
 - **It gives way.** It never waits in line for the integration lock: when a worktree's
   `make integration-test` holds it, the VM tests are left for a later look, and the nightly takes
   the lock anew for each pass, so your run waits for one pass at most. While a `slot:macos-vm`
-  issue is in progress, no VM test runs; a nightly that finds no VM result since the night before
+  todo is in progress, no VM test runs; a nightly that finds no VM result since the night before
   then runs them without the macOS guest. When the Mac isn't ready for the VM tests (the screen
   is locked, or a kept VM is in use) it asks again later, and the status says what it waits for.
 - The runner's own log is `~/.hobo/ci/ci.log`. launchd doesn't wake a sleeping Mac, so on a
@@ -167,7 +170,7 @@ It works in a clone of its own, `~/.hobo/release/checkout`, so you can run it fr
 on making worktrees and merging while it runs. `scripts/release.sh` does this:
 
 1. It refuses while `main`'s tests failed or haven't finished on the commit, and while a closed
-   issue has neither a changelog entry nor a skip line (see [Changelog](#changelog)).
+   todo has neither a changelog entry nor a skip line (see [Changelog](#changelog)).
 2. It makes `ChangeLog.md`'s Unreleased section the version's, and commits and tags that in the
    clone.
 3. `make release-test` builds it signed with the Developer ID, packages it, installs it with
@@ -277,33 +280,52 @@ guest's `/Users/hobo`, a tailnet name or address).
 
 ## Changelog
 
-`ChangeLog.md` says what each release changed for the people who use hobo. Every issue adds one
-plain line to it, in the branch that does the issue: at the end of the `### Added`, `### Changed`
-or `### Fixed` list under `## Unreleased`, ending in the issue's number in parentheses, e.g.
-"- `hobo start --wait-for-slot` waits for a macOS VM slot (#16)". An issue that changes nothing a
-user would notice gets a line in `ChangeLog-skip` instead: its number, then why.
+`ChangeLog.md` says what each release changed for the people who use hobo. Every change adds one
+plain line to it, in its own branch: at the end of the `### Added`, `### Changed` or `### Fixed`
+list under `## Unreleased`, ending in parentheses with the todo's ID, the number of the issue that
+reported it, or both, e.g. "- `hobo start --wait-for-slot` waits for a macOS VM slot
+(hobo-77g, #140)". A pull request from outside names its issue, and a maintainer adds the todo's
+ID. A todo that changes nothing a user would notice gets a line in `ChangeLog-skip` instead: its
+ID, then why.
 
 Both files merge with `merge=union` (`.gitattributes`), so branches that each add a line never
 conflict. Add lines, and never reorder or reword what is there.
 
-`scripts/changelog.sh check` lists the closed issues with neither, and `make release` refuses
+`scripts/changelog.sh check` lists the closed todos with neither, and `make release` refuses
 while there is one. `scripts/changelog.sh notes VERSION` prints a version's section. The script
 and its test (`Tests/release/changelog-test.sh`, run by `make test`) are shared with other
 projects and name nothing of hobo's.
 
-## Issues
+## Issues and todos
 
-Work is tracked in GitHub Issues.
+GitHub Issues is for what people who use hobo report: bugs, and features they miss. The maintainers'
+own plans are todos in a private [Beads](https://github.com/gastownhall/beads) database, so an
+issue number up to #139 may be planned work from before 2026-12-22, when the two were split.
 
-| Label | Meaning |
+A report that is taken on gets a todo that links to it, and the conversation stays in the issue.
+Both are closed when the work is done. Nobody outside needs the todos to contribute.
+
+For maintainers, `bd ready` lists what can be started, and `bd update <id> --claim` starts it:
+
+| Field | Meaning |
 | --- | --- |
-| `P0`–`P4` | Priority, `P0` the most urgent |
-| `bug`, `enhancement`, `spike` | The kind of work; a spike finds out whether something can work |
-| `deferred`, `later` | Shelved, or planned after the current milestone |
-| `slot:macos-vm` | Needs to boot macOS VMs by hand. Only one such issue is in progress at a time, since a Mac runs two macOS guests at most |
-| `test-failure` | A test that failed on `main`, filed by `scripts/ci.sh` |
+| Priority | `P0`–`P4`, `P0` the most urgent |
+| Type | `bug`, `feature`, `task`, or `spike`, which finds out whether something can work |
+| Status `deferred` | Shelved |
+| Label `slot:macos-vm` | Needs to boot macOS VMs by hand. Only one such todo is in progress at a time, since a Mac runs two macOS guests at most |
+| Label `test-failure` | A test that failed on `main`, filed by `scripts/ci.sh` |
+| External ref `gh-<number>` | The GitHub issue that reported it |
 
-Assign an issue to yourself when you start on it. Blocked-by links show what has to land first.
+To set the todos up in a checkout, name the private repo they sync to. Without `--remote`, `bd init`
+syncs to `origin`, which is public:
+
+```sh
+bd init --remote git+ssh://git@github.com/<owner>/<planning-repo>.git \
+    --setup-exclude --skip-agents --skip-hooks --non-interactive
+git checkout .gitignore    # bd adds lines of its own
+```
+
+`make release` needs this too: it syncs the todos and checks them against the changelog.
 
 ## Pull requests
 

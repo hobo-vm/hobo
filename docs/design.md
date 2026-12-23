@@ -1522,9 +1522,13 @@ global VMs on 2026-11-01.
 24. **Repo.** `hobo-vm/hobo` (a free GitHub organization), Apache-2.0, `main`. Private until the
     first release and Homebrew tap ship, then public. Maintainers have the Maintain role; once public,
     `main` takes no force-pushes or deletion, and changes from anyone but the owner come in by PR with
-    one approval. Work is tracked in GitHub Issues: `P0`–`P4` labels for priority, `deferred` for
-    shelved work, `slot:<name>` for work that needs a scarce host resource (one in progress at a
-    time). Decided 2026-11-22.
+    one approval. Decided 2026-11-22.
+    Planned work is tracked in Beads, synced to a private repo, and GitHub Issues is only for what
+    users report (decided 2026-12-22; until then it held both, and all but one of its issues were
+    our own, which hid the reports). A report taken on gets a todo that links to it, and its
+    changelog entry names both. `slot:<name>` labels a todo that needs a scarce host resource (one
+    in progress at a time). The open issues moved with their numbers, #134 to `hobo-134`, and were
+    closed as not planned rather than deleted, since the changelog and this file refer to them.
 25. **Naming.** The hobo-and-trains metaphor (Boxcar, roundhouse, depot) was dropped on
     2026-11-01: the recipe is plain `Hobo.toml`.
 26. **Logo.** A bindle, a stick with a tied red bandana bag, on a cream macOS icon tile (decided
@@ -1593,10 +1597,11 @@ global VMs on 2026-11-01.
       runner tests only what is on origin: a security fix pushed first, to be tested, would be
       public before the version that has it. The tag, pushed only after the yes, is what makes the
       commits public. It refuses a `main` that lacks a commit of origin's, or has none of its own.
-    - **Failures.** One issue per failed test, found by its title (`Test failure on main:
-      <test>`), labelled `test-failure`, `P1` and `bug`; a failure with an open issue adds a
-      comment, and a closed issue is never reopened or closed by the runner. The repo is public,
-      so the issue gets only the failed test's lines, at most 200, with the home folder, the
+    - **Failures.** One todo per failed test, found by its title (`Test failure on main:
+      <test>`), a P1 bug labelled `test-failure`; a failure with an unfinished todo adds
+      a comment, and the runner never reopens or closes one. It keeps a copy of the todos of its
+      own (`~/.hobo/ci/todos`), which it syncs around each. A todo may be quoted in public,
+      so it gets only the failed test's lines, at most 200, with the home folder, the
       host's name and whatever the docs site's check refuses taken out (`scripts/ci-scrub.mjs`
       shares `site/scripts/check.mjs`'s list). A step that fails with no test named is filed as
       the step.
@@ -1605,8 +1610,8 @@ global VMs on 2026-11-01.
       looks, and when the lock is taken leaves the VM tests for a later tick. The nightly takes
       the lock anew for each pass, so a worktree waits for one pass at most, and stops at 07:00.
       Rejected: preempting the runner's own run when a worktree wants the lock, since killed runs
-      are where leftover VMs come from. While a `slot:macos-vm` issue is in progress no VM test
-      runs; such an issue can stay open for days, so a nightly that finds no VM result since the
+      are where leftover VMs come from. While a `slot:macos-vm` todo is in progress no VM test
+      runs, nor when the todos can't be synced to see; such a todo can stay open for days, so a nightly that finds no VM result since the
       night before runs them without the macOS guest and its build, and says so. A run tells
       `make integration-test` not to wait for the Mac to be ready (`HOBO_INTEGRATION_WAIT=0`),
       which would be waiting inside the lock; a pass that ran no test is asked for again later,
@@ -1653,7 +1658,7 @@ builds in a given directory; `ImageIndex` (the `~/Downloads` + `images.json` ind
 - **M4, Linux guests:** done (2026-11-02): `[source] image`, cloud-init conventions, `images`/`init --os linux`; GUI testing (`exec --gui`, `screenshot`, AT-SPI) on 2026-11-07.
 - **M5, Windows guests:** on VZ (decision 20): `[source] iso`, `init --os windows`, install with our
   own WinPE script, `exec --gui` in the desktop session, UI Automation.
-- **Later:** see GitHub Issues labelled `deferred` or `later`.
+- **Later:** see the deferred todos (`bd list --status deferred`).
 
 ## Comparison with Tart and Lume
 

@@ -1,12 +1,12 @@
 #!/bin/bash
 # Tests `main` on the Mac that does hobo's testing, with nobody asking: after merges and every
 # night. Each result is a commit status on the commit it ran on (hobo/test, hobo/vm-tests,
-# hobo/nightly), which `make release` goes by instead of testing, and a failure files an issue, or adds
+# hobo/nightly), which `make release` goes by instead of testing, and a failure files a todo, or adds
 # to the open one for that test. docs/design.md decision 30 says why it works this way.
 #
 #   ci.sh install        Clone the repo to ~/.hobo/ci/checkout and load a LaunchAgent that runs
 #                        `tick` every five minutes (make ci-install)
-#   ci.sh uninstall      Unload the LaunchAgent; the checkout and the logs stay (make ci-uninstall)
+#   ci.sh uninstall      Unload the LaunchAgent; the checkout, todos and logs stay (make ci-uninstall)
 #   ci.sh tick           What the LaunchAgent runs: `nightly` once a night, between NIGHTLY_START
 #                        and NIGHTLY_END, and `after-merge` otherwise
 #   ci.sh after-merge    `make test` and `make integration-test` on the newest main, each unless
@@ -24,11 +24,16 @@
 # Giving way. A run never waits in line for the integration tests' lock: when the lock is taken it
 # leaves the VM tests for a later tick, and the nightly asks again every NIGHTLY_PAUSE seconds
 # until NIGHTLY_END. The nightly takes the lock anew for each pass, so a worktree's own
-# `make integration-test` waits for one pass at most. While an issue labelled slot:macos-vm is
-# in progress (assigned), no VM test runs; a nightly that finds no VM result in the last
+# `make integration-test` waits for one pass at most. While a todo labelled slot:macos-vm is
+# in progress, no VM test runs; a nightly that finds no VM result in the last
 # SLOT_WAIT_HOURS then runs them without the macOS guest. And when make integration-test finds the
 # Mac not ready for its tests (the screen locked, no macOS VM slot, a kept VM in use), the run
 # doesn't wait inside the lock: it asks again later, as for a taken lock, and files nothing.
+#
+# Todos. Failures are filed in the project's Beads database, and the macOS VM slot is read there.
+# The runner has a copy of its own in ~/.hobo/ci/todos, which install makes from the Beads remote
+# of the checkout it is run from. It is synced before the slot is read and around each failure
+# filed; one that couldn't be sent then goes with the next run.
 #
 # ~/.hobo/ci/config, a shell file, may set:
 #   HOBO_WINDOWS_ISO    a Windows on Arm installer: without it the nightly builds no Windows VM
@@ -43,9 +48,10 @@ set -u
 REPO="hobo-vm/hobo"
 CI_HOME=${HOBO_CI_HOME:-${HOBO_HOME:-$HOME/.hobo}/ci}
 CHECKOUT="$CI_HOME/checkout"
+TODOS="$CI_HOME/todos"
 LABEL="com.hobo.ci"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-ISSUE_PREFIX="Test failure on main: "
+TODO_PREFIX="Test failure on main: "
 # The VMs a nightly builds from the kept VMs' recipes and deletes again. delete_fresh deletes
 # these names and no others.
 FRESH_MACOS="nightly-macos"
@@ -77,11 +83,11 @@ load_config() {
 
 final() { case "$1" in success | failure | error) return 0 ;; *) return 1 ;; esac; }
 
-# statuses SHA: a line per context with a status, newest of each: context, state, description and
-# link, tab-separated. Fails when GitHub can't be asked.
+# statuses SHA: a line per context with a status, newest of each: context, state and description,
+# tab-separated. Fails when GitHub can't be asked.
 statuses() {
     gh api "repos/${REPO}/commits/$1/status" \
-        --jq '.statuses[] | [.context, .state, (.description // ""), (.target_url // "")] | @tsv'
+        --jq '.statuses[] | [.context, .state, (.description // "")] | @tsv'
 }
 
 # field N: the Nth tab-separated field of standard input's first line. (`read` would drop an
@@ -93,12 +99,12 @@ field() { awk -F '\t' -v n="$1" 'NR == 1 { print $n }'; }
 status_line() { awk -F '\t' -v c="$1" '$1 == c' "$STATUSES"; }
 state_of() { status_line "$1" | field 2; }
 
-# set_status CONTEXT STATE DESCRIPTION [LINK]: posts it on $SHA, unless that is what the context
+# set_status CONTEXT STATE DESCRIPTION: posts it on $SHA, unless that is what the context
 # says already (a tick that is still waiting says so once). A final result is also kept in the
 # commit's log folder, so that one GitHub didn't take is posted by the next run, not run again.
 set_status() {
-    local context=$1 state=$2 description=${3:0:140} link=${4:-}
-    local line="${context}${TAB}${state}${TAB}${description}${TAB}${link}"
+    local context=$1 state=$2 description=${3:0:140}
+    local line="${context}${TAB}${state}${TAB}${description}"
     if final "$state"; then
         mkdir -p "$LOGS"
         echo "$line" > "$LOGS/result-${context#hobo/}"
@@ -106,7 +112,6 @@ set_status() {
     [ "$(status_line "$context")" != "$line" ] || return 0
     say "${context} on ${SHA:0:8}: ${state}, ${description}"
     local arguments=(-f "state=$state" -f "context=$context" -f "description=$description")
-    [ -z "$link" ] || arguments+=(-f "target_url=$link")
     if gh api -X POST "repos/${REPO}/statuses/${SHA}" "${arguments[@]}" > /dev/null; then
         awk -F '\t' -v c="$context" '$1 != c' "$STATUSES" > "$STATUSES.new"
         echo "$line" >> "$STATUSES.new"
@@ -123,17 +128,20 @@ post_kept_results() {
         [ -f "$kept" ] || continue
         context=$(field 1 < "$kept")
         final "$(state_of "$context")" ||
-            set_status "$context" "$(field 2 < "$kept")" "$(field 3 < "$kept")" "$(field 4 < "$kept")"
+            set_status "$context" "$(field 2 < "$kept")" "$(field 3 < "$kept")"
     done
 }
 
 # --- giving way ---------------------------------------------------------------------------------
 
-# The number of the issue that holds the macOS VM slot: an open one labelled slot:macos-vm with
-# an assignee. Nothing when the slot is free; fails when GitHub can't be asked.
+# The ID of the todo that holds the macOS VM slot: one labelled slot:macos-vm that is in progress.
+# Nothing when the slot is free; fails when the todos can't be synced or read, since an old copy
+# may miss a todo that has the slot now.
 slot_holder() {
-    gh issue list --repo "$REPO" --label slot:macos-vm --state open --json number,assignees \
-        --jq '[.[] | select(.assignees | length > 0)][0].number // empty'
+    local held
+    todos dolt pull > /dev/null || return 1
+    held=$(todos list --label slot:macos-vm --status in_progress --limit 0 --json) || return 1
+    jq -r '.[0].id // empty' <<< "$held"
 }
 
 # Whether no run of the integration tests holds their lock right now. make integration-test takes
@@ -205,7 +213,28 @@ vm_pass_at_night() {
     done
 }
 
-# --- failures: issues ---------------------------------------------------------------------------
+# --- failures: todos ----------------------------------------------------------------------------
+
+# todos ARGUMENT...: bd on the runner's own copy of the project's todos.
+todos() { (cd "$TODOS" && BEADS_DIR="$TODOS/.beads" bd --actor ci "$@"); }
+
+# Takes in what others changed in the todos, before a failure is filed: in an old copy, a todo that
+# was closed since looks unfinished, and the failure would only add a comment to it. When it can't,
+# the failure is filed by the copy as it is.
+refresh_todos() {
+    todos dolt pull > /dev/null 2>&1 || say "couldn't sync the todos; filing by the copy here"
+}
+
+# Sends the runner's todos, with what others changed taken in first. Says so when it can't: they
+# stay in its copy, and the next run sends them.
+send_todos() {
+    if todos dolt pull > /dev/null 2>&1 && todos dolt push > /dev/null 2>&1; then
+        rm -f "$CI_HOME/todos-unsent"
+    else
+        touch "$CI_HOME/todos-unsent"
+        say "couldn't sync the todos; the next run does"
+    fi
+}
 
 # failed_in LOG STEP: what failed in a step's log, a name per line: each failed test (Swift
 # Testing's, go test's, and the checks of the scripts' own tests), or, when the log names none,
@@ -243,20 +272,25 @@ excerpt() {
     echo "$lines"
 }
 
-# Standard input without what must not go on a public page: scripts/ci-scrub.mjs, which shares
-# the docs site's list. Nothing comes out when it can't run.
+# Standard input without what must not go on a public page, for a todo's text, which may be quoted
+# in public: scripts/ci-scrub.mjs, which shares the docs site's list. Nothing comes out when it
+# can't run.
 scrub() { node "$CHECKOUT/scripts/ci-scrub.mjs" "$HOME" "$(hostname -s)"; }
 
-# issue_number STATE TITLE: the newest issue in that state with exactly that title, if any.
-issue_number() {
-    gh issue list --repo "$REPO" --state "$1" --search "\"$2\" in:title" --json number,title \
-        --jq '.[] | [.number, .title] | @tsv' | awk -F '\t' -v t="$2" '$2 == t { print $1; exit }'
+# todo_titled STATUSES TITLE: the newest todo in one of those statuses with exactly that title, if
+# any. Fails when the todos can't be read.
+todo_titled() {
+    local found
+    found=$(todos list --label test-failure --status "$1" --limit 0 --json) || return 1
+    jq -r --arg title "$2" \
+        '[.[] | select(.title == $title)] | sort_by(.created_at) | last | .id // empty' <<< "$found"
 }
 
-# report_failure NAME LOG WHAT: files an issue for a failed test or step, or comments on the open
-# one with that title, and prints the issue's URL. WHAT says which run and how often it failed.
+# report_failure NAME LOG WHAT: files a todo for a failed test or step, or comments on the
+# unfinished one with that title, and prints the todo's ID. WHAT says which run and how often it
+# failed. Prints nothing when it couldn't be filed.
 report_failure() {
-    local name=$1 log=$2 what=$3 title="${ISSUE_PREFIX}$1" body number earlier text
+    local name=$1 log=$2 what=$3 title="${TODO_PREFIX}$1" body id earlier text
     body=$(mktemp)
     text=$(excerpt "$log" "$name" | scrub)
     {
@@ -267,27 +301,25 @@ report_failure() {
         fi
         echo "The full log is on the Mac that ran it: \`${log/#$HOME/~}\`."
     } > "$body"
-    number=$(issue_number open "$title")
-    if [ -n "$number" ]; then
-        gh issue comment "$number" --repo "$REPO" --body-file "$body" > /dev/null &&
-            echo "https://github.com/${REPO}/issues/${number}"
-    else
-        earlier=$(issue_number closed "$title")
-        [ -z "$earlier" ] || printf '\nIt failed before: #%s.\n' "$earlier" >> "$body"
-        gh label create test-failure --repo "$REPO" --color d93f0b \
-            --description "A test that failed on main, filed by scripts/ci.sh" > /dev/null 2>&1
-        gh issue create --repo "$REPO" --title "$title" --body-file "$body" \
-            --label test-failure --label P1 --label bug | tail -1
+    if id=$(todo_titled open,in_progress,blocked,deferred "$title"); then
+        if [ -n "$id" ]; then
+            todos comment "$id" --file "$body" > /dev/null || id=""
+        else
+            earlier=$(todo_titled closed "$title")
+            [ -z "$earlier" ] || printf '\nIt failed before: %s.\n' "$earlier" >> "$body"
+            id=$(todos create "$title" --body-file "$body" -l test-failure -p 1 -t bug --silent) || id=""
+        fi
     fi
     rm -f "$body"
+    if [ -n "$id" ]; then echo "$id"; else say "couldn't file a todo for ${name}" >&2; fi
 }
 
 # --- after a merge ------------------------------------------------------------------------------
 
 # single CONTEXT NAME LOG STATUS [REPORTED]: the result of a step that ran once: the status, and
-# an issue for each thing that failed in it, unless the caller reports those itself (the nightly).
+# a todo for each thing that failed in it, unless the caller reports those itself (the nightly).
 single() {
-    local context=$1 name=$2 log=$3 status=$4 reported=${5:-} failed count link="" url test
+    local context=$1 name=$2 log=$3 status=$4 reported=${5:-} failed count first="" id test
     if [ "$status" -eq 0 ]; then
         set_status "$context" success "passed"
         return
@@ -295,15 +327,20 @@ single() {
     failed=$(failed_in "$LOGS/$log" "$name")
     count=$(grep -c . <<< "$failed")
     if [ -z "$reported" ]; then
+        refresh_todos
         while IFS= read -r test; do
-            url=$(report_failure "$test" "$LOGS/$log" "in ${name} after a merge")
-            [ -n "$link" ] || link=$url
+            id=$(report_failure "$test" "$LOGS/$log" "in ${name} after a merge")
+            [ -n "$first" ] || first=$id
         done <<< "$failed"
+        send_todos
     fi
+    # A long name is cut, so that the todo's ID after it fits in a status's 140 characters.
+    test=$(head -1 <<< "$failed")
+    [ "${#test}" -le 90 ] || test="${test:0:89}…"
     if [ "$count" -eq 1 ]; then
-        set_status "$context" failure "failed: ${failed}" "$link"
+        set_status "$context" failure "failed: ${test}${first:+ ($first)}"
     else
-        set_status "$context" failure "failed: ${count} tests, $(head -1 <<< "$failed") first" "$link"
+        set_status "$context" failure "failed: ${count} tests, ${test} first${first:+ ($first)}"
     fi
 }
 
@@ -316,9 +353,9 @@ after_merge() {
         single hobo/test "make test" test.log "$status"
     fi
     final "$(state_of hobo/vm-tests)" && return 0
-    holder=$(slot_holder) || { say "couldn't ask GitHub who holds the macOS VM slot; no VM tests this time"; return 0; }
+    holder=$(slot_holder) || { say "couldn't sync the todos to see who holds the macOS VM slot; no VM tests this time"; return 0; }
     if [ -n "$holder" ]; then
-        set_status hobo/vm-tests pending "waiting for #${holder}, which holds the macOS VM slot"
+        set_status hobo/vm-tests pending "waiting for ${holder}, which holds the macOS VM slot"
         return 0
     fi
     if ! lock_free; then
@@ -413,13 +450,13 @@ nightly() {
     MACOS=1
     GAVE_UP=""
     if ! holder=$(slot_holder); then
-        waiting="couldn't ask GitHub about the macOS VM slot"
+        waiting="couldn't sync the todos for the macOS VM slot"
     elif [ -n "$holder" ]; then
         if [ "$(($(date +%s) - $(cat "$CI_HOME/last-vm-result" 2> /dev/null || echo 0)))" -gt "$((SLOT_WAIT_HOURS * 3600))" ]; then
             MACOS=""
-            notes="; no macOS (#${holder} has its slot)"
+            notes="; no macOS (${holder} has its slot)"
         else
-            waiting="#${holder} has the macOS VM slot"
+            waiting="${holder} has the macOS VM slot"
         fi
     fi
     if [ -z "$waiting" ]; then
@@ -442,17 +479,19 @@ nightly() {
     [ -z "$GAVE_UP" ] || notes+="; Mac not ready for VM tests"
     ! past_cutoff || notes+="; stopped at ${NIGHTLY_END}:00"
 
-    # An issue per test that failed, saying in how many of its kind's passes.
-    local link="" url kind test log times failures=0 summary
+    # A todo per test that failed, saying in how many of its kind's passes.
+    local kind test log times failures=0 summary
+    [ ! -s "$FAILURES" ] || refresh_todos
     while IFS="$TAB" read -r kind test; do
         [ -n "$test" ] || continue
         failures=$((failures + 1))
         log=$(awk -F '\t' -v k="$kind" -v t="$test" '$1 == k && $2 == t { print $3; exit }' "$FAILURES")
         times=$(awk -F '\t' -v k="$kind" -v t="$test" '$1 == k && $2 == t' "$FAILURES" | grep -c .)
         read -r ran passed <<< "$(counts "$kind")"
-        url=$(report_failure "$test" "$log" "in ${times} of ${ran} $(kind_name "$kind") in the nightly run of $(cat "$CI_HOME/nightly-last")")
-        [ -n "$link" ] || link=$url
+        report_failure "$test" "$log" "in ${times} of ${ran} $(kind_name "$kind") in the nightly run of $(cat "$CI_HOME/nightly-last")" > /dev/null
     done <<< "$(cut -f 1,2 "$FAILURES" | sort -u)"
+
+    [ "$failures" -eq 0 ] || send_todos
 
     summary=""
     for kind in test build fresh vm; do
@@ -462,14 +501,14 @@ nightly() {
     done
     # Short, to fit a status's 140 characters with every note: passed of run, for each kind.
     if [ "$failures" -gt 0 ]; then
-        set_status hobo/nightly failure "failed; passed ${summary:-nothing}${notes}" "$link"
+        set_status hobo/nightly failure "failed; passed ${summary:-nothing}${notes}"
     else
         set_status hobo/nightly success "passed ${summary:-nothing}${notes}"
     fi
     rm -f "$PASSES" "$FAILURES"
 }
 
-# kind_name KIND [short]: what a kind of pass is called in an issue, or in a status.
+# kind_name KIND [short]: what a kind of pass is called in a todo, or in a status.
 kind_name() {
     case "$1${2:+ short}" in
         test) echo "passes of make test" ;;
@@ -490,6 +529,8 @@ kind_name() {
 run() {
     mkdir -p "$CI_HOME"
     [ -d "$CHECKOUT/.git" ] || die "no checkout in ${CHECKOUT}: run make ci-install"
+    # Before anything is tested: a failure is reported once, and would have nowhere to go.
+    [ -d "$TODOS/.beads" ] || die "no todos in ${TODOS}: run make ci-install"
     if [ -z "${CI_RUNNING:-}" ]; then
         local status=0
         CI_RUNNING=1 lockf -s -t 0 "$CI_HOME/run.lock" "$0" "$@" || status=$?
@@ -517,6 +558,8 @@ run() {
     # tests need the screen unlocked, and it locks for want of use.
     caffeinate -d -i -s -w $$ &
     post_kept_results
+    # What an earlier run filed and couldn't send.
+    [ ! -e "$CI_HOME/todos-unsent" ] || send_todos
     # Not this commit's: a main unchanged for LOG_DAYS would lose its results and be tested again.
     find "$CI_HOME/logs" -mindepth 1 -maxdepth 1 -type d -mtime "+$LOG_DAYS" ! -name "$SHA" -exec rm -rf {} +
     case "$1" in
@@ -557,11 +600,12 @@ status() {
         if [ -z "$state" ]; then
             echo "  ${context}: not run on this commit"
         else
-            echo "  ${context}: ${state}, $(field 3 <<< "$line") $(field 4 <<< "$line")"
+            echo "  ${context}: ${state}, $(field 3 <<< "$line")"
         fi
     done
-    open=$(gh issue list --repo "$REPO" --label test-failure --state open --json number,title \
-        --jq '.[] | "  #\(.number) \(.title)"' 2> /dev/null)
+    # From this checkout's own todos, when it has any.
+    open=$(bd list --label test-failure --status open,in_progress,blocked,deferred --limit 0 --json 2> /dev/null |
+        jq -r '.[] | "  \(.id) \(.title)"' 2> /dev/null)
     [ -z "$open" ] || printf 'Open test failures:\n%s\n' "$open"
     exit "$result"
 }
@@ -569,12 +613,25 @@ status() {
 # --- the LaunchAgent ----------------------------------------------------------------------------
 
 install() {
-    local origin uid
-    command -v gh > /dev/null || die "gh not found"
+    local origin uid remote tool
+    for tool in gh bd jq; do command -v "$tool" > /dev/null || die "$tool not found"; done
     origin=$(git remote get-url origin) || die "no origin here to clone"
     mkdir -p "$CI_HOME" "$(dirname "$PLIST")"
     [ -d "$CHECKOUT/.git" ] || git clone -q "$origin" "$CHECKOUT" || die "couldn't clone ${origin}"
-    # The PATH of the shell that installs it: launchd's own has no Homebrew, so no gh, go or node.
+    if [ ! -d "$TODOS/.beads" ]; then
+        remote=$(bd dolt remote list 2> /dev/null | awk '$1 == "origin" { print $2 }')
+        [ -n "$remote" ] || die "no Beads remote here to copy the todos from: set up Beads in this checkout first"
+        # Made beside its place and moved there whole: bd makes .beads before it has the todos, so an
+        # install stopped meanwhile would leave a copy that looks complete.
+        rm -rf "$TODOS.new"
+        mkdir -p "$TODOS.new"
+        git -C "$TODOS.new" init -q
+        (cd "$TODOS.new" && bd init --remote "$remote" --setup-exclude --skip-agents --skip-hooks --non-interactive) \
+            > /dev/null || { rm -rf "$TODOS.new"; die "couldn't copy the todos from ${remote}"; }
+        rm -rf "$TODOS"
+        mv "$TODOS.new" "$TODOS" || die "couldn't move the todos to ${TODOS}"
+    fi
+    # The PATH of the shell that installs it: launchd's own has no Homebrew, so no gh, bd, go or node.
     cat > "$PLIST" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -616,7 +673,7 @@ EOF
 uninstall() {
     launchctl bootout "gui/$(id -u)/${LABEL}" 2> /dev/null
     rm -f "$PLIST"
-    echo "ci: uninstalled. ${CI_HOME} stays, with its checkout and logs."
+    echo "ci: uninstalled. ${CI_HOME} stays, with its checkout, todos and logs."
 }
 
 case "${1:-}" in

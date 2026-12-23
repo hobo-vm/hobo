@@ -1,5 +1,5 @@
-// Standard input, without what a public issue must not hold: scripts/ci.sh passes a failed test's
-// output through this before it files it. The home folder becomes ~ and the host's name
+// Standard input, without what a public page must not hold: scripts/ci.sh passes a failed test's
+// output through this before it files it in a todo. The home folder becomes ~ and the host's name
 // `the-host`, and whatever the docs site's check would refuse on a page (site/scripts/check.mjs:
 // a tailnet name or address, an email address, another home folder) becomes `[private]`.
 // Usage: node scripts/ci-scrub.mjs HOME HOSTNAME < text
