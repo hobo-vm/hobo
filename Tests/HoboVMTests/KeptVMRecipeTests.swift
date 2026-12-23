@@ -7,12 +7,15 @@ import Testing
 /// Needs no VM, so it runs without HOBO_INTEGRATION.
 @Suite struct KeptVMRecipeTests {
     let recipes = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "recipes")
+    /// What each guest gets, so that the VM tests fit a Mac with 16 GB.
+    static let memory: UInt64 = 4 << 30
 
     @Test func macOSRecipeTurnsOnGUITesting() throws {
         let recipe = try Recipe.load(from: recipes.appending(path: "macos.toml"))
         #expect(recipe.os == .macOS)
         #expect(recipe.guiTesting != nil)
         #expect(recipe.security.sip)
+        #expect(recipe.memory.bytes == Self.memory)
     }
 
     @Test func linuxRecipeIsPinnedAndInstallsTheDesktop() throws {
@@ -20,6 +23,7 @@ import Testing
         #expect(recipe.os == .linux)
         #expect(recipe.source.isPinned)
         #expect(!recipe.provisioners.isEmpty)
+        #expect(recipe.memory.bytes == Self.memory)
     }
 
     /// test-vms.sh appends `[source]` for the ISO HOBO_WINDOWS_ISO names.
@@ -29,5 +33,6 @@ import Testing
         let recipe = try Recipe.parse(toml, directory: URL(filePath: "/tmp"))
         #expect(recipe.os == .windows)
         #expect(recipe.source == .local(URL(filePath: "/isos/win.iso"), sha256: String(repeating: "a", count: 64)))
+        #expect(recipe.memory.bytes == Self.memory)
     }
 }

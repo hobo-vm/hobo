@@ -3,7 +3,7 @@
 # with it on.
 
 cpus   = 4
-memory = "8GB"
+memory = "4GB"
 disk   = "80GB"
 
 [source]
