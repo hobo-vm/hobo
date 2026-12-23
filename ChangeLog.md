@@ -27,6 +27,8 @@ says how the file is kept).
 - Interrupting `hobo create` of a Windows VM, with Ctrl-C say, while it has the installer or its install media attached can no longer affect another disk. If another disk or disk image was attached at just that moment, hobo could eject it, or, more rarely still, erase it (#133)
 - Interrupting `hobo create` of a macOS VM while it has the VM's disk mounted no longer leaves the disk attached, holding on to the space of the deleted VM until the Mac restarts (#133)
 - `hobo ui` on a Windows guest no longer now and then fails with `Could not open the process token (COMException)` when an app or one of its windows closes or crashes while hobo reads it: it reads again (#136)
+- `hobo ui <simulator> button lock` twice and then `button home` unlocks an iOS simulator, as the docs say, however quickly they follow each other. The second `button lock` could be lost while the device was still going to sleep, which left it at the lock screen. `button lock` now returns once the screen has gone dark or lit up, a second or two later. A simulator that is already running gets this when it next starts (hobo-3ar)
+- When Xcode's simulator frameworks refuse something hobo asks of an iOS simulator, such as `hobo ui <simulator> rotate`, hobo reports the reason, where the simulator's process could crash (hobo-d8d)
 
 ## 0.11.0 - 2026-12-19
 
