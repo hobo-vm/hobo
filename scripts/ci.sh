@@ -43,7 +43,7 @@
 # filed; one that couldn't be sent then goes with the next run.
 #
 # ~/.hobo/ci/config, a shell file, may set:
-#   HOBO_WINDOWS_ISO    a Windows on Arm installer: without it the nightly builds no Windows VM
+#   HOBO_WINDOWS_ISO    a Windows on Arm installer: without it no run builds a Windows VM
 #   NIGHTLY_TEST_RUNS   passes of make test in a nightly (5)
 #   NIGHTLY_VM_RUNS     passes of make integration-test in a nightly (3)
 #   NIGHTLY_START, NIGHTLY_END   the hours a nightly may start in and must stop by (1, 7)
@@ -68,7 +68,7 @@ FRESH_LINUX="nightly-linux"
 FRESH_WINDOWS="nightly-windows"
 # lockf's status when the lock is taken (EX_TEMPFAIL).
 BUSY=75
-# vm_pass's status when make integration-test ran no test, the Mac not being ready for them.
+# vm_pass's status when its make target ran no test, the Mac not being ready for them.
 NOT_RUN=76
 TAB=$'\t'
 
