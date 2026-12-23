@@ -8,6 +8,14 @@ says how the file is kept).
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## 0.12.0 - 2026-12-23
+
+### Added
+
 - The docs say what upgrading hobo keeps working (your VMs, snapshots, recipes and scripts) and what it may not, such as a suspended VM's saved memory: see Upgrading in Getting started (#92)
 - From 1.0.0, commands, flags, exit statuses and `--json` change in a way that breaks a script only in 2.0.0, unless a security fix needs it sooner. Within 1.x an old form keeps working, with a warning, when a better one is added: see Upgrading in Getting started (#135)
 - `hobo stop`, `suspend`, `discard` and `snapshot restore` give the VM's `name` in their `--json` result, as `start` does (#135)
