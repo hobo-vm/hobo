@@ -10,7 +10,7 @@ import Testing
 /// and no entitlement. `HOBO_ANDROID_EMULATOR=` set empty leaves it out; a Mac with no system
 /// image fails it rather than skip it. Emulators go to a temp `HOBO_VMS`, as in
 /// `HoboVMIntegrationTests`, run headless, and are never on the user's own adb.
-@Suite(.enabled(if: integrationEnabled && environment["HOBO_ANDROID_EMULATOR"] != ""), .serialized)
+@Suite(.enabled(if: integrationEnabled && environment["HOBO_ANDROID_EMULATOR"] != ""), .serialized, .oneGuestAtATime)
 struct AndroidIntegrationTests {
     @Test(.timeLimit(.minutes(20)))
     func androidEmulator() throws {

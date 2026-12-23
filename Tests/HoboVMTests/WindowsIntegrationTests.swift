@@ -7,7 +7,7 @@ import Testing
 /// (`HOBO_WINDOWS_ISO=<path> make integration-test`), since a build takes 8 minutes; everything
 /// that doesn't depend on the build runs on a clone of the kept VM (`WindowsGuestTests`). VMs go to
 /// a temp `HOBO_VMS`, as in `HoboVMIntegrationTests`.
-@Suite(.enabled(if: integrationEnabled && environment["HOBO_WINDOWS_ISO"] != nil), .serialized)
+@Suite(.enabled(if: integrationEnabled && environment["HOBO_WINDOWS_ISO"] != nil), .serialized, .oneGuestAtATime)
 struct WindowsIntegrationTests {
     /// The recipe's steps run with their environment and their text intact, and setup has finished,
     /// so hobo stays logged on, after a restart too.
@@ -154,7 +154,7 @@ struct WindowsIntegrationTests {
 /// Windows: exec and --gui, the clock, screenshots, SSH, copies and rm, cancelling, suspend and
 /// resume, a live snapshot, a grown disk, shares and an ephemeral clone. The clone is in a temp
 /// `HOBO_VMS`, as `WindowsIntegrationTests`' VMs are.
-@Suite(.enabled(if: KeptVM.enabled(KeptVM.windows)), .serialized)
+@Suite(.enabled(if: KeptVM.enabled(KeptVM.windows)), .serialized, .oneGuestAtATime)
 struct WindowsGuestTests {
     @Test(.timeLimit(.minutes(40)))
     func windowsGuest() throws {

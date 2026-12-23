@@ -1531,6 +1531,10 @@ global VMs on 2026-11-01.
       one before it starts, along with the screen and the macOS VM slots, which fail tests whatever
       the change (decided 2026-12-18); building Windows from its ISO, which hobo
       can't download, stays opt-in (`HOBO_WINDOWS_ISO`).
+      The suites that boot a guest take turns (`.oneGuestAtATime`), since all of them together need
+      more than the 16 GB of the Mac that tests `main`: it swapped, and tests timed out (decided
+      2026-12-23). The lock is in the tests rather than one `swift test` per guest, so a run is still
+      one run with one result, and suites that boot nothing run alongside.
       No hosted CI can run them, since they need a macOS 27 host and prepared VMs: decision 30 is
       what tests `main`.
 24. **Repo.** `hobo-vm/hobo` (a free GitHub organization), Apache-2.0, `main`. Private until the
