@@ -1523,6 +1523,10 @@ global VMs on 2026-11-01.
       one before it starts, along with the screen and the macOS VM slots, which fail tests whatever
       the change (decided 2026-12-18); building Windows from its ISO, which hobo
       can't download, stays opt-in (`HOBO_WINDOWS_ISO`).
+      macOS guests older than the host are supported back to macOS 15, so a second kept macOS VM,
+      `macos26`, gets a test of its own, of only what has to work in an older guest: hobo-agent and
+      `hobo ui`. Running the whole macOS test on it too was rejected, for the time it adds to every
+      run (decided 2026-12-23).
       The suites that boot a guest take turns (`.oneGuestAtATime`), since all of them together need
       more than the 16 GB of the Mac that tests `main`: it swapped, and tests timed out (decided
       2026-12-23). The lock is in the tests rather than one `swift test` per guest, so a run is still
@@ -1587,8 +1591,9 @@ global VMs on 2026-11-01.
       then `make integration-test`), so merges that arrive during a run are covered together by
       the next. Once a night it runs the nightly instead: `make test` five times, the kept VMs'
       recipes built from scratch under names of their own (`nightly-macos` and so on), tested
-      once and deleted, then the VM tests three times, because #75, #80, #94 and #105 each failed
-      only now and then. Rejected: a GitHub Actions self-hosted runner, which on a public repo
+      once and deleted (a macOS 26 VM among them: create sets up a guest older than macOS 27 through
+      `SeededSetup`, which no other VM test covers), then the VM tests three times, because #75, #80,
+      #94 and #105 each failed only now and then. Rejected: a GitHub Actions self-hosted runner, which on a public repo
       lets a fork's PR run code on the Mac unless that is locked down, and adds a service to
       keep; and a scheduled Claude session, which spends model usage on every merge.
     - **Where results go.** Commit statuses on the tested commit (`hobo/test`, `hobo/vm-tests`,
@@ -1622,7 +1627,7 @@ global VMs on 2026-11-01.
       Rejected: preempting the runner's own run when a worktree wants the lock, since killed runs
       are where leftover VMs come from. While a `slot:macos-vm` todo is in progress no VM test
       runs, nor when the todos can't be synced to see; such a todo can stay open for days, so a nightly that finds no VM result since the
-      night before runs them without the macOS guest and its build, and says so. A run tells
+      night before runs them without the macOS guests and the macOS build, and says so. A run tells
       `make integration-test` not to wait for the Mac to be ready (`HOBO_INTEGRATION_WAIT=0`),
       which would be waiting inside the lock; a pass that ran no test is asked for again later,
       and is not a failure, since it says nothing about `main`.

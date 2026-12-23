@@ -34,16 +34,18 @@ Creating or starting a VM needs the `com.apple.security.virtualization` entitlem
 VM tests in `Tests/HoboVMTests` drive the signed binary from `make sign`, and run only through
 `make integration-test`.
 
-Most of them run on throwaway clones of three kept VMs: `macos27`, `ubuntu26` and `windows11`.
-Build any that are missing first:
+Most of them run on throwaway clones of four kept VMs: `macos27`, `macos26`, `ubuntu26` and
+`windows11`. Everything is tested on macOS 27; on macOS 26, an older guest than the host, only that
+hobo-agent and `hobo ui` work in it. Build any that are missing first:
 
 ```sh
 make test-vms HOBO_WINDOWS_ISO=~/Downloads/Win11_Arm64.iso   # Windows needs a Windows on Arm ISO
 make integration-test
 ```
 
-- `HOBO_MACOS_VM=`, `HOBO_LINUX_VM=` or `HOBO_WINDOWS_VM=` set empty leaves that guest out. A kept VM
-  that is missing fails its tests rather than skipping them.
+- `HOBO_MACOS_VM=`, `HOBO_MACOS26_VM=`, `HOBO_LINUX_VM=` or `HOBO_WINDOWS_VM=` set empty leaves that
+  guest out; `HOBO_MACOS_VM` is the macOS 27 one. A kept VM that is missing fails its tests rather
+  than skipping them.
 - `make test-vms` leaves a kept VM that is already there as it is, so a change to its recipe
   (`Tests/HoboVMTests/recipes`) doesn't reach it. The recipes give each guest 4 GB of memory, for a Mac
   with 16 GB: `hobo set macos27 --memory 4GB` brings one built with more down to that, as it does
@@ -86,10 +88,10 @@ copies them to `~/.hobo/ci/todos`, where the runner files failures and sees who 
 - **After merges.** Every five minutes it looks at `origin/main`, and tests the newest commit
   that has no result yet: `make test`, then `make integration-test`.
 - **Every night**, from 01:00 and until 07:00 at the latest: `make test` five times, then each kept VM's
-  recipe built from scratch as `nightly-macos`, `nightly-linux` and `nightly-windows`, tested
-  once and deleted, then `make integration-test` three times. A test that fails in any pass fails the
-  night. Windows is built only when `~/.hobo/ci/config` names an installer
-  (`HOBO_WINDOWS_ISO=<path>`); the top of `scripts/ci.sh` lists what else that file may set.
+  recipe built from scratch as `nightly-macos`, `nightly-macos26`, `nightly-linux` and
+  `nightly-windows`, tested once and deleted, then `make integration-test` three times. A test that
+  fails in any pass fails the night. Windows is built only when `~/.hobo/ci/config` names an
+  installer (`HOBO_WINDOWS_ISO=<path>`); the top of `scripts/ci.sh` lists what else that file may set.
 - **Results** are commit statuses on the commit that ran: `hobo/test`, `hobo/vm-tests` and
   `hobo/nightly`. `scripts/ci.sh status` prints those of `origin/main`, and the open test
   failures. `make release` goes by them instead of running the tests, and releases only a commit
@@ -102,7 +104,7 @@ copies them to `~/.hobo/ci/todos`, where the runner files failures and sees who 
   `make integration-test` holds it, the VM tests are left for a later look, and the nightly takes
   the lock anew for each pass, so your run waits for one pass at most. While a `slot:macos-vm`
   todo is in progress, no VM test runs; a nightly that finds no VM result since the night before
-  then runs them without the macOS guest. When the Mac isn't ready for the VM tests (the screen
+  then runs them without the macOS guests. When the Mac isn't ready for the VM tests (the screen
   is locked, or a kept VM is in use) it asks again later, and the status says what it waits for.
 - The runner's own log is `~/.hobo/ci/ci.log`. launchd doesn't wake a sleeping Mac, so on a
   laptop schedule a wake before the nightly: `sudo pmset repeat wakeorpoweron MTWRFSU 00:55:00`.

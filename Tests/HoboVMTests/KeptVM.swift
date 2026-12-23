@@ -3,12 +3,13 @@ import HoboCore
 import HoboVM
 import Testing
 
-/// The kept VMs the guest tests clone (`macos27`, `ubuntu26`, `windows11` by default, built from
-/// `recipes/` by `make test-vms`): everything that doesn't depend on how a VM was built runs on a
+/// The kept VMs the guest tests clone (`macos27`, `macos26`, `ubuntu26`, `windows11` by default, built
+/// from `recipes/` by `make test-vms`): everything that doesn't depend on how a VM was built runs on a
 /// clone of one, so it needn't wait for a build. Each is named by a variable that
 /// `make integration-test` sets; set it empty to leave that guest out.
 enum KeptVM {
     static let macOS = "HOBO_MACOS_VM"
+    static let macOS26 = "HOBO_MACOS26_VM"
     static let linux = "HOBO_LINUX_VM"
     static let windows = "HOBO_WINDOWS_VM"
 

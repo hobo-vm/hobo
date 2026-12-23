@@ -19,3 +19,4 @@ hobo-2s5  our own todos moved from GitHub Issues to Beads; only for whoever work
 hobo-8t6  the VM tests run one guest suite at a time, so they fit a Mac with 16 GB; only for whoever works on hobo
 hobo-bo8  the macOS and Windows test guests get 4 GB of memory, for a Mac with 16 GB; only for whoever works on hobo
 hobo-4pn  the Android emulator test passes on a google_apis image, whose clock app is Google's; only for whoever works on hobo
+hobo-dwb  the VM tests cover a macOS 26 guest as well as a macOS 27 one; only for whoever works on hobo

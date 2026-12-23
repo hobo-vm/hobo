@@ -63,11 +63,11 @@ vm() { echo "{\"name\": \"$1\", \"state\": \"$2\", \"config\": {\"os\": \"$3\"}}
 ready() { # ready: a Mac the tests can run on
     rm -rf "$DATA"
     mkdir "$DATA"
-    kept "$(vm mac stopped macOS)" "$(vm lin stopped linux)" "$(vm win crashed windows)"
+    kept "$(vm mac stopped macOS)" "$(vm mac26 stopped macOS)" "$(vm lin stopped linux)" "$(vm win crashed windows)"
 }
 kept() { (IFS=,; echo "{\"vms\": [$*]}") >"$DATA/vms"; }
 run() { # run [VARIABLE=VALUE...]: runs the script, its exit status in $status
-    env -u HOBO_TEST_GUESTS HOBO_MACOS_VM=mac HOBO_LINUX_VM=lin HOBO_WINDOWS_VM=win HOBO_INTEGRATION_WAIT=30 "$@" \
+    env -u HOBO_TEST_GUESTS HOBO_MACOS_VM=mac HOBO_MACOS26_VM=mac26 HOBO_LINUX_VM=lin HOBO_WINDOWS_VM=win HOBO_INTEGRATION_WAIT=30 "$@" \
         "$work/repo/scripts/integration-test.sh" >"$work/out.log" 2>&1
     status=$?
 }
@@ -104,7 +104,7 @@ check "and it says what was missing" says "the screen to be unlocked"
 run HOBO_INTEGRATION_WAIT=1
 check "a screen that stays locked stops the run at the limit" refused
 check "and it says how long it waited" says "gave up after 1s"
-run HOBO_MACOS_VM= HOBO_LINUX_VM= HOBO_WINDOWS_VM=
+run HOBO_MACOS_VM= HOBO_MACOS26_VM= HOBO_LINUX_VM= HOBO_WINDOWS_VM=
 check "a locked screen is no matter when no kept VM is used" passed
 
 ready
@@ -123,7 +123,7 @@ check "a slot is waited for, without a kept macOS VM too" passed
 check "and it says so" says "a macOS VM slot"
 
 ready
-kept "$(vm mac stopped macOS)" "$(vm win stopped windows)"
+kept "$(vm mac stopped macOS)" "$(vm mac26 stopped macOS)" "$(vm win stopped windows)"
 run
 check "a missing kept VM stops the run" refused
 check "at once" never_waited
@@ -135,18 +135,32 @@ rm "$DATA/locked"
 run HOBO_LINUX_VM=
 check "but not when its guest is left out" passed
 ready
-kept "$(vm mac suspended macOS)" "$(vm lin stopped windows)" '{"name": "win", "state": "failed"}'
+kept "$(vm mac suspended macOS)" "$(vm mac26 stopped macOS)" "$(vm lin stopped windows)" '{"name": "win", "state": "failed"}'
 run
 check "kept VMs that can't be cloned stop the run" refused
 check "a suspended one" says "mac is suspended"
 check "one of another OS" says "lin is a windows VM, not a linux one"
 check "a failed one" says "win is failed"
 ready
-kept "$(vm mac running macOS)" "$(vm lin stopped linux)" "$(vm win stopped windows)"
+kept "$(vm mac running macOS)" "$(vm mac26 stopped macOS)" "$(vm lin stopped linux)" "$(vm win stopped windows)"
 echo 'sed -i "" s/running/stopped/ "$DATA/vms"' >"$DATA/on-wait"
 run
 check "a running kept VM is waited for" passed
 check "and it says so" says "the kept VM mac to stop"
+ready
+kept "$(vm mac stopped macOS)" "$(vm lin stopped linux)" "$(vm win stopped windows)"
+run
+check "a missing kept macOS 26 VM stops the run" refused
+check "and it says how to build it" says "there is no kept VM mac26: make test-vms builds it"
+run HOBO_MACOS26_VM=
+check "but not when its name is set empty" passed
+rm "$DATA/calls"
+run HOBO_TEST_GUESTS="linux windows"
+check "nor when macOS isn't tested" passed
+ready
+touch "$DATA/locked"
+run HOBO_MACOS_VM= HOBO_LINUX_VM= HOBO_WINDOWS_VM= HOBO_INTEGRATION_WAIT=0
+check "a locked screen is no matter to macOS 26 alone, which is never suspended" passed
 ready
 rm "$DATA/vms"
 run
@@ -167,7 +181,7 @@ run
 check "a screen that locks during the tests is reported, with when" \
     grep -Eq "during the tests: locked at [0-9:]+, unlocked at [0-9:]+\.$" "$work/out.log"
 check "and the exit status is still the tests'" [ "$status" = 1 ]
-run HOBO_MACOS_VM= HOBO_LINUX_VM= HOBO_WINDOWS_VM=
+run HOBO_MACOS_VM= HOBO_MACOS26_VM= HOBO_LINUX_VM= HOBO_WINDOWS_VM=
 check "but not when no kept VM is used" silent
 run HOBO_TEST_GUESTS="android ios"
 check "nor when HOBO_TEST_GUESTS has no guest with a kept VM" silent
@@ -196,11 +210,12 @@ kept
 run HOBO_TEST_GUESTS="macos windows"
 check "the kept VMs of the guests wanted must be there" refused
 check "macOS's" says "there is no kept VM mac:"
+check "macOS 26's" says "there is no kept VM mac26:"
 check "and Windows's" says "there is no kept VM win:"
 check "but not those of the others" eval '! says "there is no kept VM lin:"'
 ready
 printf '201\n202\n' >"$DATA/guests"
-run HOBO_TEST_GUESTS=macos HOBO_MACOS_VM= HOBO_INTEGRATION_WAIT=0
+run HOBO_TEST_GUESTS=macos HOBO_MACOS_VM= HOBO_MACOS26_VM= HOBO_INTEGRATION_WAIT=0
 check "macOS needs a slot without a kept VM too" refused
 check "and it says so" says "a macOS VM slot"
 

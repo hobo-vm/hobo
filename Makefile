@@ -113,9 +113,10 @@ INTEGRATION_LOCK := $(or $(HOBO_HOME),$(HOME)/.hobo)/integration.lock
 # The kept VMs the guest tests clone, built from Tests/HoboVMTests/recipes by test-vms. Set one
 # empty to leave that guest out; a missing one stops the run before its tests.
 HOBO_MACOS_VM ?= macos27
+HOBO_MACOS26_VM ?= macos26
 HOBO_LINUX_VM ?= ubuntu26
 HOBO_WINDOWS_VM ?= windows11
-KEPT_VMS = HOBO_MACOS_VM=$(HOBO_MACOS_VM) HOBO_LINUX_VM=$(HOBO_LINUX_VM) HOBO_WINDOWS_VM=$(HOBO_WINDOWS_VM)
+KEPT_VMS = HOBO_MACOS_VM=$(HOBO_MACOS_VM) HOBO_MACOS26_VM=$(HOBO_MACOS26_VM) HOBO_LINUX_VM=$(HOBO_LINUX_VM) HOBO_WINDOWS_VM=$(HOBO_WINDOWS_VM)
 # The iOS simulator test makes its own simulator, from a runtime Xcode has. Set it empty to leave it out.
 HOBO_IOS_SIMULATOR ?= 1
 # The Android emulator test makes its own too, from a system image the Android SDK here has.

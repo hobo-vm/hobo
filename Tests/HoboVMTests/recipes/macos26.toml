@@ -1,0 +1,14 @@
+# The kept macOS 26 VM the guest tests clone (HOBO_MACOS26_VM, macos26 by default): `make test-vms`
+# builds it. As macos.toml, but pinned to the last macOS 26, an older guest than the host's macOS:
+# hobo's guests go back to macOS 15.
+
+cpus   = 4
+memory = "4GB"
+disk   = "80GB"
+
+[source]
+ipsw   = "https://updates.cdn-apple.com/2026SummerFCS/fullrestores/140-75212/A2A24B94-1FC1-45A3-93F7-C51B02AF1F4D/UniversalMac_26.6.2_25G83_Restore.ipsw"
+sha256 = "885503b7f4b06609e9a512f2befd40f59730640a3f1233e3892d60affdd51c95"
+
+[gui_testing]
+enabled = true

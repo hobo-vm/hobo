@@ -32,11 +32,12 @@ say() { echo "integration-test: $*" >&2; }
 wanted() { [[ " ${HOBO_TEST_GUESTS-macos linux windows ios android} " == *" $1 "* ]]; }
 
 # The kept VMs the run clones, each empty when its guest isn't wanted or its name is set empty.
-macos_vm="" linux_vm="" windows_vm=""
-if wanted macos; then macos_vm=${HOBO_MACOS_VM-}; fi
+macos_vm="" macos26_vm="" linux_vm="" windows_vm=""
+if wanted macos; then macos_vm=${HOBO_MACOS_VM-} macos26_vm=${HOBO_MACOS26_VM-}; fi
 if wanted linux; then linux_vm=${HOBO_LINUX_VM-}; fi
 if wanted windows; then windows_vm=${HOBO_WINDOWS_VM-}; fi
-# Only the tests on kept VMs suspend and resume a guest, which is what a locked screen breaks.
+# Only the tests on kept VMs suspend and resume a guest, which is what a locked screen breaks. The
+# macOS 26 one is never suspended.
 resumes=$macos_vm$linux_vm$windows_vm
 
 # Virtualization refuses to restore a VM's saved state ("permission denied") while the screen is
@@ -90,6 +91,7 @@ check_host() {
         return
     fi
     check_kept_vm "$macos_vm" macOS
+    check_kept_vm "$macos26_vm" macOS
     check_kept_vm "$linux_vm" linux
     check_kept_vm "$windows_vm" windows
     if [ -n "$resumes" ] && screen_locked; then

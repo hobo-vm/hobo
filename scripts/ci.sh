@@ -26,7 +26,7 @@
 # until NIGHTLY_END. The nightly takes the lock anew for each pass, so a worktree's own
 # `make integration-test` waits for one pass at most. While a todo labelled slot:macos-vm is
 # in progress, no VM test runs; a nightly that finds no VM result in the last
-# SLOT_WAIT_HOURS then runs them without the macOS guest. And when make integration-test finds the
+# SLOT_WAIT_HOURS then runs them without the macOS guests. And when make integration-test finds the
 # Mac not ready for its tests (the screen locked, no macOS VM slot, a kept VM in use), the run
 # doesn't wait inside the lock: it asks again later, as for a taken lock, and files nothing.
 #
@@ -55,6 +55,7 @@ TODO_PREFIX="Test failure on main: "
 # The VMs a nightly builds from the kept VMs' recipes and deletes again. delete_fresh deletes
 # these names and no others.
 FRESH_MACOS="nightly-macos"
+FRESH_MACOS26="nightly-macos26"
 FRESH_LINUX="nightly-linux"
 FRESH_WINDOWS="nightly-windows"
 # lockf's status when the lock is taken (EX_TEMPFAIL).
@@ -172,7 +173,7 @@ step() {
 }
 
 # One pass of the integration tests, on the kept VMs unless the arguments name others. Without
-# the macOS guest ($MACOS empty) the kept macOS VM and the macOS build test are left out. With
+# the macOS guests ($MACOS empty) both kept macOS VMs and the macOS build test are left out. With
 # $WINDOWS_BUILD set, the Windows build test runs too, from the ISO. Its status is the tests', or
 # $NOT_RUN when the Mac wasn't ready for them (scripts/integration-test.sh's check, which is told
 # not to wait: it would wait inside the lock); $NOT_READY then says what for.
@@ -182,7 +183,7 @@ vm_pass() { # vm_pass LOG [MAKE ARGUMENT...]
     [ -z "${WINDOWS_BUILD:-}" ] || command+=(HOBO_WINDOWS_ISO="$HOBO_WINDOWS_ISO")
     [ -n "$MACOS" ] || command+=(HOBO_TEST_SKIP=macOSBuild "HOBO_TEST_GUESTS=linux windows ios android")
     command+=(make integration-test)
-    [ -n "$MACOS" ] || command+=(HOBO_MACOS_VM=)
+    [ -n "$MACOS" ] || command+=(HOBO_MACOS_VM= HOBO_MACOS26_VM=)
     step "$log" "${command[@]}" "$@" || status=$?
     # The two ways integration-test.sh says it ran no test, each followed by what it lacked.
     NOT_READY=$(grep -A 1 -E "^integration-test: (no tests were run|can't run the tests)" "$LOGS/$log" |
@@ -379,7 +380,7 @@ after_merge() {
 delete_fresh() {
     local hobo="$CHECKOUT/.build/hobo/bin/hobo" name
     [ -x "$hobo" ] || return 0
-    for name in "$FRESH_MACOS" "$FRESH_LINUX" "$FRESH_WINDOWS"; do
+    for name in "$FRESH_MACOS" "$FRESH_MACOS26" "$FRESH_LINUX" "$FRESH_WINDOWS"; do
         "$hobo" delete "$name" --force > /dev/null 2>&1 && say "deleted ${name}"
     done
     return 0
@@ -408,7 +409,8 @@ fresh_vms() {
         windows=$FRESH_WINDOWS
         build+=(HOBO_WINDOWS_ISO="$HOBO_WINDOWS_ISO")
     fi
-    names=(HOBO_MACOS_VM="${MACOS:+$FRESH_MACOS}" HOBO_LINUX_VM="$FRESH_LINUX" HOBO_WINDOWS_VM="$windows")
+    names=(HOBO_MACOS_VM="${MACOS:+$FRESH_MACOS}" HOBO_MACOS26_VM="${MACOS:+$FRESH_MACOS26}"
+        HOBO_LINUX_VM="$FRESH_LINUX" HOBO_WINDOWS_VM="$windows")
     delete_fresh
     while :; do
         status=0

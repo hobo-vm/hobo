@@ -108,42 +108,7 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
 
         // Never leak a running VM: only 2 macOS guests fit on a host.
         defer { _ = try? run(hobo, ["stop", "--force", "itest"], in: work, environment: env) }
-        let started = try output(hobo, ["start", "itest"], environment: env)
-        #expect(started.contains(/itest is running \(\d+\.\d+\.\d+\.\d+\)/), "\(started)")
-        #expect(try output(hobo, ["list"], environment: env).contains(/itest\s+running/))
-
-        // The guest channel: ip, exec (output and exit status), ssh, and cp both ways.
-        let ip = try output(hobo, ["ip", "itest"], environment: env).trimmingCharacters(in: .whitespacesAndNewlines)
-        #expect(started.contains("(\(ip))"))
-        let major = String(config.guestOSVersion.prefix { $0.isNumber })
-        #expect(try output(hobo, ["exec", "itest", "--", "sw_vers", "-productVersion"], environment: env).hasPrefix(major + "."))
-        #expect(try run(hobo, ["exec", "itest", "--", "sh", "-c", "exit 7"], in: work, environment: env) == 7)
-        try #require(
-            try run(hobo, ["exec", "itest", "--", "zsh", "-c", GUITestingGrants.checkCommand], in: work, environment: env) == 0,
-            "\(KeptVM.macOS)'s VM needs [gui_testing]: build it with make test-vms"
-        )
-        #expect(try output(hobo, ["ssh", "itest", "--", "whoami"], environment: env) == "hobo\n")
-        // Both run in hobo's launchd bootstrap, the desktop's once it is logged in, which --gui waits for.
-        #expect(try output(hobo, ["exec", "itest", "--", "launchctl", "managername"], environment: env) == "Aqua\n")
-        #expect(try output(hobo, ["exec", "itest", "--gui", "--", "launchctl", "managername"], environment: env) == "Aqua\n")
-        #expect(try output(hobo, ["exec", "itest", "--gui", "--", "whoami"], environment: env) == "hobo\n")
-        #expect(try run(hobo, ["exec", "itest", "--gui", "--", "sh", "-c", "exit 7"], in: work, environment: env) == 7)
-        // A screenshot is a real PNG of the headless display, and leaves nothing behind in the guest.
-        #expect(try run(hobo, ["exec", "itest", "--gui", "--", "open", "-a", "TextEdit"], in: work, environment: env) == 0)
-        let shot = work.appending(path: "shot.png")
-        #expect(try output(hobo, ["screenshot", "itest", "-o", shot.path], environment: env) == shot.standardizedFileURL.path + "\n")
-        #expect(try output("/usr/bin/sips", ["-g", "pixelWidth", shot.path], environment: env).contains("pixelWidth: 1920"))
-        #expect(try run(hobo, ["screenshot", "itest"], in: work, environment: env) == 0)
-        let saved = try FileManager.default.contentsOfDirectory(atPath: work.path).filter { $0.hasPrefix("itest-") && $0.hasSuffix(".png") }
-        #expect(saved.count == 1, "\(saved)")
-        #expect(try output(hobo, ["exec", "itest", "--", "sh", "-c", "ls /tmp | grep -c hobo-screenshot || true"], environment: env) == "0\n")
-        try checkUI("itest", hobo: hobo, work: work, env: env)
-        let payload = work.appending(path: "payload.txt")
-        try "over and back\n".write(to: payload, atomically: true, encoding: .utf8)
-        #expect(try run(hobo, ["cp", payload.path, "itest:/tmp/payload.txt"], in: work, environment: env) == 0)
-        #expect(try run(hobo, ["cp", "itest:/tmp/payload.txt", "back.txt"], in: work, environment: env) == 0)
-        #expect(try String(contentsOf: work.appending(path: "back.txt"), encoding: .utf8) == "over and back\n")
-        try checkAgent("itest", hobo: hobo, work: work, env: env, nicDown: ["sudo", "-n", "ifconfig", "en0", "down"], nicUp: ["sudo", "-n", "ifconfig", "en0", "up"])
+        try checkMacOSGuest("itest", kept: KeptVM.macOS, config: config, hobo: hobo, work: work, env: env)
         #expect(try run(hobo, ["rename", "itest", "itest2"], in: work, environment: env) != 0, "running")
         #expect(try run(hobo, ["delete", "itest", "--yes"], in: work, environment: env) != 0, "running")
         #expect(try output(hobo, ["start", "itest"], environment: env).contains("already running"))
@@ -277,6 +242,74 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         #expect(try run(hobo, ["delete", "itest2"], in: work, environment: env) != 0, "no terminal and no --yes")
         #expect(try run(hobo, ["delete", "itest2", "--yes"], in: work, environment: env) == 0)
         #expect(try FileManager.default.contentsOfDirectory(atPath: vms.path).isEmpty)
+    }
+
+    /// hobo-agent and `hobo ui` in a macOS 26 guest (`KeptVM.macOS26`), older than the host: what
+    /// `macOSGuest` checks first, then stop and delete. The rest of that test isn't run on 26, to
+    /// keep a run short.
+    @Test(.enabled(if: KeptVM.enabled(KeptVM.macOS26)), .timeLimit(.minutes(30)))
+    func macOS26Guest() throws {
+        let hobo = try #require(environment["HOBO_BIN"], "run via make integration-test")
+        let work = FileManager.default.temporaryDirectory.appending(path: "hobo-macos26-\(UUID().uuidString)")
+        let vms = work.appending(path: "vms")
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: work) }
+        let env = ["HOBO_VMS": vms.path]
+        let config = try KeptVM.clone(KeptVM.macOS26, os: .macOS, to: "itest", vms: vms, work: work)
+        try #require(
+            config.guestOSVersion.hasPrefix("26."),
+            "\(KeptVM.macOS26)'s VM has macOS \(config.guestOSVersion), not 26: delete it and build it with make test-vms"
+        )
+
+        // Never leak a running VM: only 2 macOS guests fit on a host.
+        defer { _ = try? run(hobo, ["stop", "--force", "itest"], in: work, environment: env) }
+        try checkMacOSGuest("itest", kept: KeptVM.macOS26, config: config, hobo: hobo, work: work, env: env)
+
+        #expect(try output(hobo, ["stop", "itest"], environment: env).contains("Stopped itest"))
+        #expect(try run(hobo, ["delete", "itest", "--yes"], in: work, environment: env) == 0)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: vms.path).isEmpty)
+    }
+
+    /// What has to work in every macOS guest hobo supports, whatever its version: `vm`, a stopped clone
+    /// of the kept VM `kept` names, through start, the guest channel, a screenshot, `hobo ui` and
+    /// hobo-agent. Leaves it running.
+    private func checkMacOSGuest(_ vm: String, kept: String, config: VMConfig, hobo: String, work: URL, env: [String: String]) throws {
+        let started = try output(hobo, ["start", vm], environment: env)
+        #expect(started.contains(try Regex("\(vm) is running \\(\\d+\\.\\d+\\.\\d+\\.\\d+\\)")), "\(started)")
+        #expect(try output(hobo, ["list"], environment: env).contains(try Regex("\(vm)\\s+running")))
+
+        // The guest channel: ip, exec (output and exit status), ssh, and cp both ways.
+        let ip = try output(hobo, ["ip", vm], environment: env).trimmingCharacters(in: .whitespacesAndNewlines)
+        #expect(started.contains("(\(ip))"))
+        let major = String(config.guestOSVersion.prefix { $0.isNumber })
+        #expect(try output(hobo, ["exec", vm, "--", "sw_vers", "-productVersion"], environment: env).hasPrefix(major + "."))
+        #expect(try run(hobo, ["exec", vm, "--", "sh", "-c", "exit 7"], in: work, environment: env) == 7)
+        try #require(
+            try run(hobo, ["exec", vm, "--", "zsh", "-c", GUITestingGrants.checkCommand], in: work, environment: env) == 0,
+            "\(kept)'s VM needs [gui_testing]: build it with make test-vms"
+        )
+        #expect(try output(hobo, ["ssh", vm, "--", "whoami"], environment: env) == "hobo\n")
+        // Both run in hobo's launchd bootstrap, the desktop's once it is logged in, which --gui waits for.
+        #expect(try output(hobo, ["exec", vm, "--", "launchctl", "managername"], environment: env) == "Aqua\n")
+        #expect(try output(hobo, ["exec", vm, "--gui", "--", "launchctl", "managername"], environment: env) == "Aqua\n")
+        #expect(try output(hobo, ["exec", vm, "--gui", "--", "whoami"], environment: env) == "hobo\n")
+        #expect(try run(hobo, ["exec", vm, "--gui", "--", "sh", "-c", "exit 7"], in: work, environment: env) == 7)
+        // A screenshot is a real PNG of the headless display, and leaves nothing behind in the guest.
+        #expect(try run(hobo, ["exec", vm, "--gui", "--", "open", "-a", "TextEdit"], in: work, environment: env) == 0)
+        let shot = work.appending(path: "shot.png")
+        #expect(try output(hobo, ["screenshot", vm, "-o", shot.path], environment: env) == shot.standardizedFileURL.path + "\n")
+        #expect(try output("/usr/bin/sips", ["-g", "pixelWidth", shot.path], environment: env).contains("pixelWidth: 1920"))
+        #expect(try run(hobo, ["screenshot", vm], in: work, environment: env) == 0)
+        let saved = try FileManager.default.contentsOfDirectory(atPath: work.path).filter { $0.hasPrefix("\(vm)-") && $0.hasSuffix(".png") }
+        #expect(saved.count == 1, "\(saved)")
+        #expect(try output(hobo, ["exec", vm, "--", "sh", "-c", "ls /tmp | grep -c hobo-screenshot || true"], environment: env) == "0\n")
+        try checkUI(vm, hobo: hobo, work: work, env: env)
+        let payload = work.appending(path: "payload.txt")
+        try "over and back\n".write(to: payload, atomically: true, encoding: .utf8)
+        #expect(try run(hobo, ["cp", payload.path, "\(vm):/tmp/payload.txt"], in: work, environment: env) == 0)
+        #expect(try run(hobo, ["cp", "\(vm):/tmp/payload.txt", "back.txt"], in: work, environment: env) == 0)
+        #expect(try String(contentsOf: work.appending(path: "back.txt"), encoding: .utf8) == "over and back\n")
+        try checkAgent(vm, hobo: hobo, work: work, env: env, nicDown: ["sudo", "-n", "ifconfig", "en0", "down"], nicUp: ["sudo", "-n", "ifconfig", "en0", "up"])
     }
 
     /// Creates an Ubuntu server VM from the recipe `init --os linux --server` pins (the newest LTS),

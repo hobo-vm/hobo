@@ -483,8 +483,8 @@ check "but not those of the commit under test, though as old, so a main unchange
 
 # --- the nightly ---
 
-fresh="HOBO_MACOS_VM=nightly-macos HOBO_LINUX_VM=nightly-linux HOBO_WINDOWS_VM="
-deletes=$(printf 'hobo delete %s --force\n' nightly-macos nightly-linux nightly-windows)
+fresh="HOBO_MACOS_VM=nightly-macos HOBO_MACOS26_VM=nightly-macos26 HOBO_LINUX_VM=nightly-linux HOBO_WINDOWS_VM="
+deletes=$(printf 'hobo delete %s --force\n' nightly-macos nightly-macos26 nightly-linux nightly-windows)
 
 reset
 at 2
@@ -562,9 +562,9 @@ printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=1\nNIGHTLY_PAUSE=0\n' >"$ci_home/co
 echo hobo-7 >"$data/slot-holder"
 echo $((day - 30 * 3600)) >"$ci_home/last-vm-result"
 ci tick
-nomac="HOBO_MACOS_VM= HOBO_LINUX_VM=nightly-linux HOBO_WINDOWS_VM="
-check "but with no VM result since the night before last, it runs them without the macOS guest or its build" \
-    [ "$(made)" = "$(printf 'make %s\n' test "test-vms $nomac" "integration-test HOBO_MACOS_VM= $nomac skip=macOSBuild" "integration-test HOBO_MACOS_VM= skip=macOSBuild")" ]
+nomac="HOBO_MACOS_VM= HOBO_MACOS26_VM= HOBO_LINUX_VM=nightly-linux HOBO_WINDOWS_VM="
+check "but with no VM result since the night before last, it runs them without the macOS guests or the macOS build" \
+    [ "$(made)" = "$(printf 'make %s\n' test "test-vms $nomac" "integration-test HOBO_MACOS_VM= HOBO_MACOS26_VM= $nomac skip=macOSBuild" "integration-test HOBO_MACOS_VM= HOBO_MACOS26_VM= skip=macOSBuild")" ]
 check "and says so" has "$data/statuses/$sha" "VM tests 1/1; no macOS (hobo-7 has its slot); no Windows build (no ISO)"
 check "and tells the check of the Mac that no macOS guest is tested" has "$data/make-env.log" "integration-test wait=0 guests=linux windows ios android"
 check "leaving the commit's own VM result to a run with macOS" [ -z "$(status_of hobo/vm-tests)" ]

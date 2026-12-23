@@ -18,6 +18,16 @@ import Testing
         #expect(recipe.memory.bytes == Self.memory)
     }
 
+    /// Pinned, so that it stays a macOS 26 guest; hobo-agent and `hobo ui` are tested in it.
+    @Test func macOS26RecipeIsPinnedAndTurnsOnGUITesting() throws {
+        let recipe = try Recipe.load(from: recipes.appending(path: "macos26.toml"))
+        #expect(recipe.os == .macOS)
+        #expect(recipe.source.isPinned)
+        #expect(recipe.guiTesting != nil)
+        #expect(recipe.security.sip)
+        #expect(recipe.memory.bytes == Self.memory)
+    }
+
     @Test func linuxRecipeIsPinnedAndInstallsTheDesktop() throws {
         let recipe = try Recipe.load(from: recipes.appending(path: "linux.toml"))
         #expect(recipe.os == .linux)

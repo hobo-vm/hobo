@@ -1,7 +1,8 @@
 #!/bin/bash
 # Builds the kept VMs the guest tests clone (Tests/HoboVMTests/KeptVM.swift), any that are missing, from
-# Tests/HoboVMTests/recipes: $HOBO_MACOS_VM, $HOBO_LINUX_VM and $HOBO_WINDOWS_VM, each skipped when
-# set empty. Windows needs $HOBO_WINDOWS_ISO, a Windows on Arm installer, which hobo can't download.
+# Tests/HoboVMTests/recipes: $HOBO_MACOS_VM, $HOBO_MACOS26_VM, $HOBO_LINUX_VM and $HOBO_WINDOWS_VM,
+# each skipped when set empty. Windows needs $HOBO_WINDOWS_ISO, a Windows on Arm installer, which
+# hobo can't download.
 set -euo pipefail
 
 hobo=${HOBO_BIN:-hobo}
@@ -22,6 +23,7 @@ build() {  # <vm> <recipe>
 }
 
 build "${HOBO_MACOS_VM-macos27}" "$recipes/macos.toml"
+build "${HOBO_MACOS26_VM-macos26}" "$recipes/macos26.toml"
 build "${HOBO_LINUX_VM-ubuntu26}" "$recipes/linux.toml"
 
 windows=${HOBO_WINDOWS_VM-windows11}
