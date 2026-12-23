@@ -362,7 +362,8 @@ Both files merge with `merge=union` (`.gitattributes`), so branches that each ad
 conflict. Add lines, and never reorder or reword what is there.
 
 `scripts/changelog.sh check` lists the closed todos with neither, and `make release` refuses
-while there is one. `scripts/changelog.sh notes VERSION` prints a version's section. The script
+while there is one. A todo closed without being done needs neither, once it has the label
+`abandoned`. `scripts/changelog.sh notes VERSION` prints a version's section. The script
 and its test (`Tests/release/changelog-test.sh`, run by `make test`) are shared with other
 projects and name nothing of hobo's.
 
@@ -383,6 +384,7 @@ For maintainers, `bd ready` lists what can be started, and `bd update <id> --cla
 | Type | `bug`, `feature`, `task`, or `spike`, which finds out whether something can work |
 | Status `deferred` | Shelved |
 | Label `slot:macos-vm` | Needs to boot macOS VMs by hand. Only one such todo is in progress at a time, since a Mac runs two macOS guests at most |
+| Label `abandoned` | Closed without being done, so it needs no changelog entry |
 | Label `test-failure` | A test that failed on `main`, filed by `scripts/ci.sh` |
 | External ref `gh-<number>` | The GitHub issue that reported it |
 
