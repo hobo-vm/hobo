@@ -1,9 +1,9 @@
 #!/bin/bash
 # Whether a change needs `make build-test`, the from-scratch OS builds, which the normal run of the
 # VM tests leaves out: whether anything they cover differs between the commit SINCE and this
-# checkout, uncommitted edits included. What they cover is the list in CONTRIBUTING.md ("The build
-# tests"), between its build-test-paths markers: git pathspecs in backquotes, on lines that
-# start with "- ". That list is the only copy.
+# checkout, uncommitted edits and new files included. What they cover is the list in CONTRIBUTING.md
+# ("The build tests"), between its build-test-paths markers: git pathspecs in backquotes, on lines
+# that start with "- ". That list is the only copy.
 #
 # Prints the changed files, and exits 0 when the tests are needed, 1 when they aren't, and 2 when it
 # can't tell (a commit that isn't here, no list), which scripts/ci.sh takes as needed.
@@ -29,5 +29,8 @@ fi
 since=${1:-$(git merge-base origin/main HEAD)}
 [ -n "$since" ] || die "no origin/main to compare with: name a commit"
 changed=$(git diff --name-only --no-renames "$since" -- "${paths[@]}") || die "couldn't compare with ${since}"
+# git diff leaves out a new file until it is added.
+new=$(git ls-files --others --exclude-standard -- "${paths[@]}") || die "couldn't list the new files"
+changed+=${new:+${changed:+$'\n'}$new}
 [ -n "$changed" ] || exit 1
 echo "$changed"

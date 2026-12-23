@@ -67,6 +67,9 @@ check "no change needs no build tests" needed 1 ""
 echo x >>"$repo/other.txt"
 g commit -q -a -m other
 check "nor does one to a file that isn't listed" needed 1 ""
+touch "$repo/NewBundle.swift" "$repo/new.txt"
+check "a new file that is listed does, before it is added" needed 0 "NewBundle.swift"
+rm "$repo/NewBundle.swift" "$repo/new.txt"
 echo x >>"$repo/setup/a.sh"
 check "an uncommitted change to a listed folder's file does" needed 0 "setup/a.sh"
 g commit -q -a -m setup
