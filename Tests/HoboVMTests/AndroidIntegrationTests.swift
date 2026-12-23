@@ -67,8 +67,12 @@ struct AndroidIntegrationTests {
             #expect(try session.run(["rm", "droid:\(home)/tree"]).status != 0, "already gone")
         }
 
-        // An app: one the image has, its APK copied out and installed again.
-        let clock = "com.android.deskclock"
+        // An app: one the image has, its APK copied out and installed again. It is the clock, which is
+        // Google's in a google_apis image and Android's own in a default one.
+        let packages = try sh("droid", "pm list packages deskclock").split(separator: "\n").map { $0.dropFirst("package:".count) }
+        let clock = try #require(
+            ["com.google.android.deskclock", "com.android.deskclock"].first { packages.contains($0[...]) },
+            "the image has no clock app: \(packages)")
         let apk = try sh("droid", "pm path \(clock)").split(separator: "\n")[0].dropFirst("package:".count)
         _ = try succeed("cp", "droid:\(apk)", "clock.apk")
         #expect(try succeed("app", "install", "droid", "clock.apk") == "Installed clock.apk in droid\n")
@@ -163,7 +167,9 @@ struct AndroidIntegrationTests {
         #expect(try succeed("ui", "droid", "button", "back") == "pressed back\n")
         _ = try succeed("ui", "droid", "wait", "--text", "Search Settings")
         _ = try succeed("ui", "droid", "click", "--text", "Search Settings")
-        _ = try succeed("ui", "droid", "wait", "--text", "Search…", "--role", "textbox")
+        // "Search settings" in a google_apis image, "Search…" in a default one. Google's is an app of
+        // its own, slow to open the first time.
+        _ = try succeed("ui", "droid", "wait", "--text", "Search", "--role", "textbox", "--timeout", "60")
         _ = try succeed("ui", "droid", "type", "wifi it's")
         _ = try succeed("ui", "droid", "wait", "--text", "wifi it's", "--role", "textbox")
         _ = try succeed("ui", "droid", "type", "--replace", "東京 Tokyo")
