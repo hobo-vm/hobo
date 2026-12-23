@@ -524,8 +524,7 @@ final class SimulatorBackend: UIBackend {
 
     static func frame(of element: NSObject) -> CGRect? {
         typealias Frame = @convention(c) (AnyObject, Selector) -> CGRect
-        let frame = objcMethod(element, "accessibilityFrame", as: Frame.self)(element, NSSelectorFromString("accessibilityFrame"))
-        return frame.isNull ? nil : frame
+        return objcMethod(element, "accessibilityFrame", as: Frame.self)(element, NSSelectorFromString("accessibilityFrame")).ifUsable
     }
 
     func checkAccess() throws {}

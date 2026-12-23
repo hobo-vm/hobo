@@ -289,6 +289,26 @@ func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> CGRect { CGRect
             """)
     }
 
+    // The iOS home screen gives such frames while it comes back (hobo-cvu).
+    @Test(arguments: [
+        CGRect.null, .infinite, rect(.nan, 0, 10, 10), rect(0, -.infinity, 10, 10), rect(0, 0, .infinity, 10),
+        rect(0, 0, 10, .nan), rect(1e300, 0, 10, 10), rect(0, 0, 10, 1e19),
+    ])
+    func aFrameThatIsNoPlaceOnAScreenIsNoFrame(frame: CGRect) {
+        var refs = RefMap()
+        let app = Fake("AXApplication", [Fake("AXWindow", "Main", [Fake("AXButton", "Photos", frame: frame)])])
+        #expect(snapshot(app, refs: &refs).text == """
+            app Demo (com.example.Demo) pid 7
+            - window "Main" [e1]
+              - button "Photos" [e2]
+            """)
+    }
+
+    @Test func aFrameFarOffTheScreenIsKept() {
+        let far = rect(-10_000_000, 0, 10_000_000, 20)
+        #expect(ElementAttributes(role: "AXButton", frame: far).frame == far)
+    }
+
     @Test func findsTextAnywhere() {
         let app = Fake("AXApplication", [Fake("AXWindow", "Main", [Fake("AXGroup", [Fake("AXStaticText", value: "14 photos")])])])
         let found = allElements(under: app, locator: Locator()).filter { $0.1.contains("photos") }

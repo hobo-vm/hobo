@@ -31,6 +31,7 @@ says how the file is kept).
 - When Xcode's simulator frameworks refuse something hobo asks of an iOS simulator, such as `hobo ui <simulator> rotate`, hobo reports the reason, where the simulator's process could crash (hobo-d8d)
 - Starting an Android emulator no longer has macOS ask whether to allow hobo to find devices on local networks, which it did again for each ad-hoc build from source. An app in the emulator that looks for devices on your network can still bring up that question, once, for `qemu-system-aarch64-headless`, Google's emulator (hobo-27a)
 - `make sign` and `make install` sign hobo with the Developer ID in your keychain when there is one, so macOS takes each build from source for the same app. Without one they sign ad hoc, as before, and `HOBO_SIGN_IDENTITY=-` asks for that (hobo-27a)
+- `hobo ui` on an iOS simulator no longer now and then ends with `the VM process closed the connection without answering`, and the simulator's hobo process with it, while the home screen or an app is coming up. An element that gives no usable position is shown without one (hobo-cvu)
 
 ## 0.11.0 - 2026-12-19
 

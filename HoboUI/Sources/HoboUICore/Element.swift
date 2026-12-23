@@ -14,6 +14,7 @@ public struct ElementAttributes: Equatable, Sendable {
     /// `AXDescription`: the label of an element with no title, such as an icon button.
     public var label: String?
     public var value: String?
+    /// Nil for an element that has none, or none that is usable (`CGRect.ifUsable`).
     public var frame: CGRect?
     public var enabled: Bool
     public var focused: Bool
@@ -36,7 +37,7 @@ public struct ElementAttributes: Equatable, Sendable {
         self.identifier = identifier.nonEmpty.flatMap { $0.hasPrefix("_NS:") ? nil : $0 }
         self.label = label.nonEmpty
         self.value = value.nonEmpty
-        self.frame = frame
+        self.frame = frame?.ifUsable
         self.enabled = enabled
         self.focused = focused
         self.selected = selected
@@ -63,6 +64,14 @@ public struct ElementAttributes: Equatable, Sendable {
 public protocol AccessibleElement {
     func attributes() -> ElementAttributes
     func children() -> [Self]
+}
+
+extension CGRect {
+    /// The rectangle, or nil when a coordinate is infinite, NaN or larger than any screen's, as an
+    /// element can give while its app comes or goes: converting one to whole pixels would crash.
+    public var ifUsable: CGRect? {
+        [minX, minY, width, height].allSatisfy { $0.isFinite && abs($0) < 1e15 } ? self : nil
+    }
 }
 
 extension Optional where Wrapped == String {
