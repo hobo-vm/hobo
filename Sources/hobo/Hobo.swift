@@ -997,7 +997,7 @@ struct Screenshot: OutputCommand {
             and on Linux a desktop (left out by init --os linux --server). \
             Prints the file's path; by default it is a new <vm>-<timestamp>.png in the current directory. \
             --crop keeps one rectangle of the screen; --app keeps an app's windows and --ref one element, \
-            as hobo ui finds them (on macOS that needs a guest hobo ui runs on).
+            as hobo ui finds them.
             """
     )
 
