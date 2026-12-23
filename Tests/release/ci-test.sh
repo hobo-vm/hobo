@@ -663,6 +663,15 @@ check "the time of the VM result is kept" [ "$(cat "$ci_home/last-vm-result")" -
 
 reset
 at 2
+printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=1\nNIGHTLY_PAUSE=0\n' >"$ci_home/config"
+echo hobo-7 >"$data/slot-holder"
+echo $((day - 30 * 3600)) >"$ci_home/last-vm-result"
+swift_failure 'linuxBuild()' >"$data/make-build-test"
+ci tick
+check "a build that fails without the macOS guest forgets the last pass all the same" [ ! -e "$ci_home/build-tests-passed" ]
+
+reset
+at 2
 printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=2\nNIGHTLY_PAUSE=0\n' >"$ci_home/config"
 # Not ready the first two times it is asked, then ready.
 cat >"$data/make-integration-test" <<EOF
