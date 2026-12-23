@@ -36,6 +36,9 @@ the last one, while builds signed with a Developer ID are all one app. `HOBO_SIG
 another identity, and `HOBO_SIGN_IDENTITY=-` signs ad hoc. Only a named identity adds Apple's secure
 timestamp, which needs the network and which only a release needs.
 
+Signing with a certificate needs its key, and the keychain is locked in an SSH session, where codesign
+then fails with `errSecInternalComponent`. Run `security unlock-keychain` first, or sign ad hoc.
+
 An Android emulator can put up one dialog of its own, for `qemu-system-aarch64-headless`, when an
 app in it looks for devices on the local network. It is Google's program under Google's signature,
 so one answer lasts, and hobo works the same either way.
