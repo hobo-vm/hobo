@@ -189,6 +189,13 @@ check "check fails and names a closed todo with neither" names "t-2000|t-30|t-31
 echo "closed-before 2026-01-15" >>"$repo/ChangeLog-skip"
 echo "t-2000  # a comment" >>"$repo/ChangeLog-skip"
 check "closed-before in ChangeLog-skip excuses the todos closed before that day" names "t-30|"
+cat >"$work/data/closed.json" <<'EOF'
+[{"id": "t-50", "title": "Abandoned", "closed_at": "2026-02-02T10:00:00Z", "labels": ["abandoned"]},
+ {"id": "t-51", "title": "Abandoned, with another label", "closed_at": "2026-02-02T10:00:00Z", "labels": ["test-failure", "abandoned"]},
+ {"id": "t-52", "title": "Another label only", "closed_at": "2026-02-02T10:00:00Z", "labels": ["not-abandoned"]},
+ {"id": "t-53", "title": "No label", "closed_at": "2026-02-02T10:00:00Z", "close_reason": "abandoned: but not labelled"}]
+EOF
+check "check names no todo labelled abandoned, and still names those without that label" names "t-52|t-53|"
 rm "$work/data/closed.json"
 check "check fails when bd does" sh -c "! '$changelog' check 2>/dev/null"
 

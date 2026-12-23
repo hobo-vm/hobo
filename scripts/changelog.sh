@@ -22,10 +22,10 @@
 # "closed-before 2026-01-31" says that todos closed before that day need no entry, for a
 # project that had closed todos before it had a changelog. "#" starts a comment.
 #
-# check reads the todos from Beads (bd), or from GitHub Issues (gh) when the repo's git
-# config sets todo.tracker to github, where an ID is "#14" and an issue closed as not
-# planned or as a duplicate needs no entry. Nothing here is particular to one project:
-# another copies this file.
+# check reads the todos from Beads (bd), where a closed todo with the label "abandoned"
+# needs no entry, or from GitHub Issues (gh) when the repo's git config sets todo.tracker
+# to github, where an ID is "#14" and an issue closed as not planned or as a duplicate
+# needs no entry. Nothing here is particular to one project: another copies this file.
 
 set -euo pipefail
 
@@ -153,7 +153,7 @@ closed_todos() {
         command -v jq >/dev/null || die "jq is not installed"
         local json
         json="$(cd "$root" && bd list --status closed --limit 0 --json)" || die "could not list the closed todos (bd failed)"
-        jq -r '.[] | [.id, (.closed_at // "")[0:10], .title] | @tsv' <<<"$json"
+        jq -r '.[] | select((.labels // []) | index("abandoned") | not) | [.id, (.closed_at // "")[0:10], .title] | @tsv' <<<"$json"
     fi
 }
 

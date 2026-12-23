@@ -21,3 +21,4 @@ hobo-bo8  the macOS and Windows test guests get 4 GB of memory, for a Mac with 1
 hobo-4pn  the Android emulator test passes on a google_apis image, whose clock app is Google's; only for whoever works on hobo
 hobo-dwb  the VM tests cover a macOS 26 guest as well as a macOS 27 one; only for whoever works on hobo
 hobo-111  the from-scratch OS builds have their own target, make build-test, run nightly and when what they cover changed; only for whoever works on hobo
+hobo-mr6  the changelog check asks for no entry for an abandoned todo; only for whoever cuts a release
