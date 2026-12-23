@@ -45,6 +45,8 @@ enum SimulatorUI {
 /// The Objective-C runtime's way to a private method: its implementation, cast to `F`, a
 /// `@convention(c)` type taking the receiver and selector first. An object a method returns
 /// retained (`alloc`, `init…`) comes back `Unmanaged` and is taken as such.
+/// An `NSError **` is always an `NSErrorPointer`, which is autoreleasing, as the error comes back
+/// unretained: a plain `UnsafeMutablePointer` would release it twice and crash the process.
 private func objcMethod<F>(_ receiver: AnyObject, _ name: String, as type: F.Type) -> F {
     let selector = NSSelectorFromString(name)
     return unsafeBitCast(class_getMethodImplementation(object_getClass(receiver), selector), to: type)
@@ -176,7 +178,7 @@ final class SimulatorUIDevice: @unchecked Sendable {
         frameworks = try SimulatorFrameworks.load()
         self.udid = udid
         self.deviceSet = deviceSet
-        typealias Make = @convention(c) (AnyObject, Selector, NSString, UnsafeMutablePointer<NSError?>?) -> Unmanaged<AnyObject>?
+        typealias Make = @convention(c) (AnyObject, Selector, NSString, NSErrorPointer) -> Unmanaged<AnyObject>?
         var error: NSError?
         guard let contextClass = NSClassFromString("SimServiceContext"),
             let context = objcMethod(contextClass, "sharedServiceContextForDeveloperDir:error:", as: Make.self)(
@@ -204,7 +206,7 @@ final class SimulatorUIDevice: @unchecked Sendable {
         isPad = objcMethod(type, "productFamilyID", as: Family.self)(type, NSSelectorFromString("productFamilyID")) == 2
 
         typealias Alloc = @convention(c) (AnyObject, Selector) -> Unmanaged<AnyObject>
-        typealias InitHID = @convention(c) (Unmanaged<AnyObject>, Selector, AnyObject, UnsafeMutablePointer<NSError?>?) -> Unmanaged<AnyObject>?
+        typealias InitHID = @convention(c) (Unmanaged<AnyObject>, Selector, AnyObject, NSErrorPointer) -> Unmanaged<AnyObject>?
         let hidClass: AnyClass = NSClassFromString("SimulatorKit.SimDeviceLegacyHIDClient")!
         let allocated = objcMethod(hidClass, "alloc", as: Alloc.self)(hidClass, NSSelectorFromString("alloc"))
         let initialize = unsafeBitCast(
@@ -283,8 +285,7 @@ final class SimulatorUIDevice: @unchecked Sendable {
     func screenIsBlanked() -> Bool? {
         let name = "darwinNotificationGetState:name:error:"
         guard device.responds(to: NSSelectorFromString(name)) else { return nil }
-        // Autoreleasing, as the error comes back unretained: a plain pointer would release it twice and crash.
-        typealias GetState = @convention(c) (AnyObject, Selector, UnsafeMutablePointer<UInt64>, NSString, AutoreleasingUnsafeMutablePointer<NSError?>?) -> Bool
+        typealias GetState = @convention(c) (AnyObject, Selector, UnsafeMutablePointer<UInt64>, NSString, NSErrorPointer) -> Bool
         var state: UInt64 = 0
         var error: NSError?
         guard objcMethod(device, name, as: GetState.self)(device, NSSelectorFromString(name), &state, "com.apple.springboard.hasBlankedScreen", &error)
@@ -296,7 +297,7 @@ final class SimulatorUIDevice: @unchecked Sendable {
     /// to its PurpleWorkspacePort, laid out as idb's `FBSimulatorPurpleHID` lays it out: the event's
     /// type right after the Mach header, its data's size at 0x48 and the orientation at 0x4c.
     func rotate(to orientation: HoboUI.Orientation) throws(SimulatorUIError) {
-        typealias Lookup = @convention(c) (AnyObject, Selector, NSString, UnsafeMutablePointer<NSError?>?) -> mach_port_t
+        typealias Lookup = @convention(c) (AnyObject, Selector, NSString, NSErrorPointer) -> mach_port_t
         var error: NSError?
         let port = objcMethod(device, "lookup:error:", as: Lookup.self)(device, NSSelectorFromString("lookup:error:"), "PurpleWorkspacePort", &error)
         guard port != MACH_PORT_NULL else {
@@ -321,7 +322,7 @@ final class SimulatorUIDevice: @unchecked Sendable {
 
     /// Connects a hardware keyboard, which hides the on-screen one, or disconnects it.
     func connectHardwareKeyboard(_ connected: Bool) throws(SimulatorUIError) {
-        typealias Connect = @convention(c) (AnyObject, Selector, Bool, UInt8, UnsafeMutablePointer<NSError?>?) -> Bool
+        typealias Connect = @convention(c) (AnyObject, Selector, Bool, UInt8, NSErrorPointer) -> Bool
         var error: NSError?
         let selector = NSSelectorFromString("setHardwareKeyboardEnabled:keyboardType:error:")
         guard objcMethod(device, "setHardwareKeyboardEnabled:keyboardType:error:", as: Connect.self)(device, selector, connected, 0, &error) else {
