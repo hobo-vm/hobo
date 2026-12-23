@@ -237,7 +237,8 @@ final class AndroidEmulator: HostedDevice {
 
 /// A long-running child process, whose output goes to a log. Spawned with responsibility disclaimed
 /// (`DisclaimedProcess`), so that what an app in the emulator does on the local network is the
-/// emulator's to be allowed, under Google's signature, and not hobo's.
+/// emulator's to be allowed, under Google's signature, and not hobo's. In a process group of its own,
+/// so that it outlives a hobo process that is killed, and Android can still be shut down gently.
 final class HostChild: Sendable {
     private final class Exit: Sendable { let status = Mutex<Int32?>(nil) }
     private let exit = Exit()
@@ -246,7 +247,7 @@ final class HostChild: Sendable {
         let output = DisclaimedProcess.Stream.fileDescriptor(log.fileDescriptor)
         let process = try DisclaimedProcess.spawn(
             executable.path, arguments, environment: ProcessInfo.processInfo.environment.merging(environment) { _, added in added },
-            stdout: output, stderr: output
+            stdout: output, stderr: output, ownProcessGroup: true
         )
         Task { [exit] in
             let status = await process.waitForExit()

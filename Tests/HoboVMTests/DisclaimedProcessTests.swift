@@ -54,6 +54,22 @@ import Testing
         _ = await process.waitForExit()
     }
 
+    /// launchd kills the rest of a job's process group with it, and an emulator is to outlive a hobo
+    /// process that is killed.
+    @Test func aHostChildLeadsAProcessGroupOfItsOwn() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "hobo-child-\(UUID().uuidString)")
+        #expect(FileManager.default.createFile(atPath: file.path, contents: nil))
+        defer { try? FileManager.default.removeItem(at: file) }
+        let log = try FileHandle(forWritingTo: file)
+        let child = try HostChild(URL(filePath: "/bin/sh"), ["-c", "echo $$; ps -o pgid= -p $$"], environment: [:], log: log)
+        try log.close()
+        let deadline = Date.now.addingTimeInterval(10)
+        while child.exitStatus == nil, Date.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(child.exitStatus == 0)
+        let ids = try String(contentsOf: file, encoding: .utf8).split(whereSeparator: \.isWhitespace)
+        #expect(ids.count == 2 && ids.first == ids.last, "\(ids)")
+    }
+
     @Test func aHostChildLogsItsOutputAndReportsItsExit() async throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "hobo-child-\(UUID().uuidString)")
         #expect(FileManager.default.createFile(atPath: file.path, contents: nil))

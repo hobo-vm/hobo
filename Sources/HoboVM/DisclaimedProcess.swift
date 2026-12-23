@@ -20,10 +20,12 @@ struct DisclaimedProcess: Sendable {
         case fileDescriptor(Int32)
     }
 
-    /// Spawns `executable`; no other descriptors are inherited.
+    /// Spawns `executable`; no other descriptors are inherited. With `ownProcessGroup` it leaves this
+    /// process's group, as a child of `Process` does: launchd kills what is left of a job's group
+    /// when the job's process dies, and a terminal's ^C goes to the whole group.
     static func spawn(
         _ executable: String, _ arguments: [String], environment: [String: String]? = nil,
-        stdin: Stream = .null, stdout: Stream = .inherit, stderr: Stream = .inherit
+        stdin: Stream = .null, stdout: Stream = .inherit, stderr: Stream = .inherit, ownProcessGroup: Bool = false
     ) throws -> DisclaimedProcess {
         var attributes: posix_spawnattr_t?
         posix_spawnattr_init(&attributes)
@@ -31,7 +33,8 @@ struct DisclaimedProcess: Sendable {
         // Every signal back to its default action and unblocked, as `Process` does: a child inherits
         // the ones this process ignores (SIGTERM while a create or the VM runs), and `terminate`
         // would then do nothing.
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+        let group = ownProcessGroup ? POSIX_SPAWN_SETPGROUP : 0  // led by the child, as 0 is the default group
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | group))
         var allSignals = sigset_t(), noSignals = sigset_t()
         sigfillset(&allSignals)
         sigemptyset(&noSignals)
