@@ -1,18 +1,18 @@
 #!/bin/bash
 # The integration tests, as `make integration-test` runs them inside its host-wide lock, with the
-# environment it sets (HOBO_BIN and the rest). Stops what an earlier run that was killed left
-# running, checks that the Mac is in a state the tests can pass in, then runs the tests, then stops
-# what this run left (scripts/stop-test-vms.sh): a test that the runner kills, or that a Ctrl-C
-# ends, doesn't stop its own VMs.
+# environment it sets (HOBO_BIN and the rest). With the argument `builds`, as `make build-test` runs
+# it, the from-scratch OS builds instead (Tests/HoboVMTests/OSBuildTests.swift), of the guests
+# HOBO_OS_BUILDS names (macos linux windows), which use no kept VM.
+#
+# It stops what an earlier run that was killed left running, checks that the Mac is in a state the
+# tests can pass in, then runs the tests, then stops what this run left (scripts/stop-test-vms.sh):
+# a test that the runner kills, or that a Ctrl-C ends, doesn't stop its own VMs.
 #
 # The check is of what would otherwise fail tests up to half an hour in, whatever the change: a
 # locked screen, no free macOS VM slot, or a kept VM that can't be cloned. What may come right by
 # itself is waited for, HOBO_INTEGRATION_WAIT seconds at most (600; 0 doesn't wait); what won't
 # stops the run at once. The display is kept awake for the length of the run, so that the screen
 # doesn't lock for want of use, and the end of the run says if it locked all the same.
-#
-# HOBO_TEST_SKIP, a regular expression, leaves out the tests whose names it matches (scripts/ci.sh,
-# for the macOS build).
 set -u
 cd "$(dirname "$0")/.."
 
@@ -26,6 +26,31 @@ esac
 limit=$((10#$limit)) # 08 is eight, not a bad octal number
 poll=5
 say() { echo "integration-test: $*" >&2; }
+
+# The guests to build from scratch, separated by spaces; empty in a normal run.
+builds=""
+case "${1:-}" in
+    '') unset HOBO_OS_BUILDS ;;
+    builds)
+        read -r -a guests <<< "${HOBO_OS_BUILDS:-}"
+        # A misspelled guest would otherwise build nothing, and pass.
+        [ "${#guests[@]}" -gt 0 ] || { say "HOBO_OS_BUILDS names no guest to build: macos, linux or windows"; exit 1; }
+        for guest in "${guests[@]}"; do
+            case "$guest" in
+                macos | linux | windows) ;;
+                *) say "HOBO_OS_BUILDS names \"$guest\", which isn't macos, linux or windows"; exit 1 ;;
+            esac
+        done
+        export HOBO_OS_BUILDS="${guests[*]}"
+        # No kept VMs, and the only guests are the ones it builds.
+        HOBO_MACOS_VM="" HOBO_LINUX_VM="" HOBO_WINDOWS_VM=""
+        builds="$HOBO_OS_BUILDS"
+        if [[ " $builds " == *" windows "* ]] && [ -z "${HOBO_WINDOWS_ISO:-}" ]; then
+            say "no Windows build: HOBO_WINDOWS_ISO names no installer"
+        fi
+        ;;
+    *) say "unknown argument \"$1\""; exit 1 ;;
+esac
 
 # Whether the run tests the guest $1: HOBO_TEST_GUESTS names those it does, separated by spaces, and
 # unset means all of them.
@@ -95,9 +120,8 @@ check_host() {
     if [ -n "$resumes" ] && screen_locked; then
         waiting+="  the screen to be unlocked: a suspended VM can't be resumed while it is locked"$'\n'
     fi
-    # Whatever HOBO_MACOS_VM is: macOSBuild runs whenever macos is wanted. The tests run one macOS
-    # guest at a time.
-    wanted macos || return 0
+    # The tests run one macOS guest at a time: a clone of the kept VM, or the one they build.
+    [ -n "$macos_vm" ] || [[ " $builds " == *" macos "* ]] || return 0
     guests=$(macos_guests)
     if [ "$(grep -c . <<< "$guests")" -ge 2 ]; then
         waiting+="  a macOS VM slot: a Mac runs two macOS VMs at most, and these are running:"$'\n'
@@ -156,7 +180,9 @@ watcher=$!
 # to clean up, and the tests still get it.
 trap : INT TERM HUP
 status=0
-swift test --filter HoboVMTests ${HOBO_TEST_SKIP:+--skip "$HOBO_TEST_SKIP"} || status=$?
+tests=HoboVMTests
+[ -z "$builds" ] || tests='HoboVMTests\.OSBuildTests'
+swift test --filter "$tests" || status=$?
 kill "$watcher" 2> /dev/null
 wait "$watcher" 2> /dev/null
 scripts/stop-test-vms.sh "$HOBO_BIN"

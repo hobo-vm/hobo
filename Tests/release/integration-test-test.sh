@@ -54,6 +54,7 @@ kill -0 "$PPID" 2>/dev/null || exit 0
 SH
 stand_in "$work/bin/swift" <<'SH'
 echo "swift $*" >>"$DATA/calls"
+echo "builds: ${HOBO_OS_BUILDS-unset}" >>"$DATA/calls"
 [ ! -e "$DATA/on-test" ] || . "$DATA/on-test"
 SH
 export PATH="$work/bin:$PATH"
@@ -66,12 +67,14 @@ ready() { # ready: a Mac the tests can run on
     kept "$(vm mac stopped macOS)" "$(vm lin stopped linux)" "$(vm win crashed windows)"
 }
 kept() { (IFS=,; echo "{\"vms\": [$*]}") >"$DATA/vms"; }
-run() { # run [VARIABLE=VALUE...]: runs the script, its exit status in $status
-    env -u HOBO_TEST_GUESTS HOBO_MACOS_VM=mac HOBO_LINUX_VM=lin HOBO_WINDOWS_VM=win HOBO_INTEGRATION_WAIT=30 "$@" \
-        "$work/repo/scripts/integration-test.sh" >"$work/out.log" 2>&1
+run() { # run [VARIABLE=VALUE...]: runs the script, its exit status in $status, with the argument $mode
+    env -u HOBO_TEST_GUESTS -u HOBO_WINDOWS_ISO HOBO_MACOS_VM=mac HOBO_LINUX_VM=lin HOBO_WINDOWS_VM=win HOBO_INTEGRATION_WAIT=30 "$@" \
+        "$work/repo/scripts/integration-test.sh" ${mode:+"$mode"} >"$work/out.log" 2>&1
     status=$?
 }
+mode=""
 tested() { grep -qx 'swift test --filter HoboVMTests' "$DATA/calls"; }
+lacks_swift() { ! grep -q '^swift ' "$DATA/calls"; }
 passed() { [ "$status" = 0 ] && tested; }
 refused() { [ "$status" != 0 ] && ! tested; }
 says() { grep -qF -- "$1" "$work/out.log"; }
@@ -118,8 +121,8 @@ check "two macOS guests leave none" refused
 check "and it says where the first is" says "    /Users/me/VMs/mac201"
 check "and the second" says "    /Users/me/VMs/mac202"
 echo 'echo 201 >"$DATA/guests"' >"$DATA/on-wait"
-run HOBO_MACOS_VM=
-check "a slot is waited for, without a kept macOS VM too" passed
+run
+check "a slot is waited for" passed
 check "and it says so" says "a macOS VM slot"
 
 ready
@@ -200,9 +203,44 @@ check "and Windows's" says "there is no kept VM win:"
 check "but not those of the others" eval '! says "there is no kept VM lin:"'
 ready
 printf '201\n202\n' >"$DATA/guests"
-run HOBO_TEST_GUESTS=macos HOBO_MACOS_VM= HOBO_INTEGRATION_WAIT=0
-check "macOS needs a slot without a kept VM too" refused
+run HOBO_MACOS_VM= HOBO_INTEGRATION_WAIT=0
+check "without a kept macOS VM, no macOS guest runs, so none of the slots is needed" passed
+
+# --- the from-scratch builds ---
+
+ready
+run HOBO_OS_BUILDS=macos
+check "a normal run builds no OS, whatever the environment says" grep -qx 'builds: unset' "$DATA/calls"
+
+mode=builds
+built() { [ "$status" = 0 ] && grep -qxF 'swift test --filter HoboVMTests\.OSBuildTests' "$DATA/calls" && ! tested; }
+ready
+kept
+touch "$DATA/locked"
+run HOBO_OS_BUILDS="macos linux windows" HOBO_WINDOWS_ISO=/isos/windows.iso
+check "the builds run alone, and need no kept VM or unlocked screen" built
+check "of the guests named" grep -qx 'builds: macos linux windows' "$DATA/calls"
+check "and nothing is said" silent
+run HOBO_OS_BUILDS="macos linux windows"
+check "without an ISO they run too" built
+check "and it says that Windows isn't built" says "no Windows build: HOBO_WINDOWS_ISO names no installer"
+printf '201\n202\n' >"$DATA/guests"
+rm "$DATA/calls"
+run HOBO_OS_BUILDS="linux macos" HOBO_INTEGRATION_WAIT=0
+check "building macOS needs a slot" [ "$status" != 0 ]
+check "and runs nothing without one" lacks_swift
 check "and it says so" says "a macOS VM slot"
+run HOBO_OS_BUILDS=linux HOBO_INTEGRATION_WAIT=0
+check "building Linux needs none" built
+for guests in "" "linux macOS"; do
+    rm -f "$DATA/calls"
+    run HOBO_OS_BUILDS="$guests"
+    check "\"$guests\" as the guests to build is refused, rather than build less than asked" [ "$status" != 0 ]
+    check "before anything runs" [ ! -e "$DATA/calls" ]
+done
+mode=build
+run
+check "an argument it doesn't know is refused" [ "$status" != 0 ]
 
 echo
 if [ "$failures" -eq 0 ]; then echo "all checks passed"; else echo "$failures check(s) failed"; exit 1; fi

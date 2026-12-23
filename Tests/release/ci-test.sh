@@ -38,7 +38,7 @@ export TZ=UTC
 cat >"$work/bin/make" <<'EOF'
 #!/bin/bash
 [ "$*" = "-s integration-lock" ] && { echo "$CI_TEST_DATA/integration.lock"; exit 0; }
-echo "make $*${HOBO_TEST_SKIP:+ skip=$HOBO_TEST_SKIP}${HOBO_WINDOWS_ISO:+ iso=$HOBO_WINDOWS_ISO}" >>"$CI_TEST_DATA/make.log"
+echo "make $*${HOBO_WINDOWS_ISO:+ iso=$HOBO_WINDOWS_ISO}" >>"$CI_TEST_DATA/make.log"
 echo "$1 wait=${HOBO_INTEGRATION_WAIT-unset} guests=${HOBO_TEST_GUESTS-unset}" >>"$CI_TEST_DATA/make-env.log"
 step="$CI_TEST_DATA/make-$1"
 [ -f "$step" ] && exec /bin/bash "$step"
@@ -143,7 +143,8 @@ chmod +x "$work/bin/make" "$work/bin/gh" "$work/bin/bd" "$work/bin/date" "$work/
 dev="$work/dev"
 origin="$work/origin.git"
 mkdir -p "$dev/scripts" "$dev/site/scripts"
-cp "$repo_root/scripts/ci.sh" "$repo_root/scripts/ci-scrub.mjs" "$dev/scripts/"
+cp "$repo_root/scripts/ci.sh" "$repo_root/scripts/ci-scrub.mjs" "$repo_root/scripts/build-test-needed.sh" "$dev/scripts/"
+printf '%s\n' '<!-- build-test-paths:start -->' '- Creating: `create.swift`' '<!-- build-test-paths:end -->' >"$dev/CONTRIBUTING.md"
 cp "$repo_root/site/scripts/check.mjs" "$repo_root/site/scripts/features.mjs" "$dev/site/scripts/"
 echo "/.build/" >"$dev/.gitignore"
 g() { git -C "$dev" "$@"; }
@@ -174,11 +175,20 @@ merge() {
     g push -q origin main
     sha=$(g rev-parse HEAD)
 }
-# reset: a new commit to test, with everything passing, nobody in the way, no todos, at noon
+# reset: a new commit to test, with everything passing, nobody in the way, no todos, at noon. The
+# build tests passed on the commit before it, so it needs none.
 reset() {
     rm -f "${data:?}"/make-* "$data"/*.log "$data"/slot-holder "$data"/todos-* "$data"/todo-* \
         "$data"/bd-fails "$data"/sync-fails "$data"/on-pull "$ci_home"/todos-unsent "$data"/gh-fails "$data"/post-fails "$ci_home"/config "$ci_home"/nightly-last "$ci_home"/last-vm-result
     at 12
+    builds_passed "$(g rev-parse HEAD)"
+    merge
+}
+builds_passed() { echo "$1" >"$ci_home/build-tests-passed"; }
+# merge_create: as merge, of a change to what the build tests cover
+merge_create() {
+    echo x >>"$dev/create.swift"
+    g add -A
     merge
 }
 status_of() { awk -F '\t' -v c="$1" '$1 == c { print $2 ": " $3 }' "$data/statuses/$sha" 2>/dev/null; }
@@ -242,7 +252,7 @@ check "it moves the checkout to origin's main" [ "$(git -C "$checkout" rev-parse
 check "and runs make test, then the VM tests" [ "$(made)" = "$(printf 'make test\nmake integration-test')" ]
 check "make test's result is on the commit" [ "$(status_of hobo/test)" = "success: passed" ]
 check "and the VM tests'" [ "$(status_of hobo/vm-tests)" = "success: passed" ]
-check "each said to be running first" [ "$(cut -f 2,3 "$data/posts.log" | tr '\t\n' ' |')" = "hobo/test pending|hobo/test success|hobo/vm-tests pending|hobo/vm-tests success|" ]
+check "each said to be running first" [ "$(cut -f 2,3 "$data/posts.log" | tr '\t\n' ' |')" = "hobo/test pending|hobo/test success|hobo/build-tests success|hobo/vm-tests pending|hobo/vm-tests success|" ]
 check "the logs are kept under the commit" [ -f "$ci_home/logs/$sha/test.log" ]
 check "the VM tests are told not to wait for the Mac inside the lock" has "$data/make-env.log" "integration-test wait=0 guests=unset"
 rm "$data/make.log" "$data/posts.log"
@@ -405,6 +415,85 @@ ci tick
 check "what the Mac lacks goes in the status without the home folder" \
     [ "$(status_of hobo/vm-tests)" = "pending: waiting for the Mac: ~/ci/checkout/.build/hobo/bin/hobo list failed" ]
 
+# --- the build tests ---
+
+reset
+ci tick
+check "a commit that changes nothing the build tests cover gets their pass without a run" \
+    [ "$(status_of hobo/build-tests)" = "success: not needed: nothing they cover changed since $(g rev-parse HEAD^ | cut -c 1-8), where they passed" ]
+passed=$(cat "$ci_home/build-tests-passed")
+merge_create
+rm "$data/make.log"
+ci tick
+check "one that does runs them, last" [ "$(made)" = "$(printf 'make %s\n' test integration-test build-test)" ]
+check "with the result on the commit" [ "$(status_of hobo/build-tests)" = "success: passed" ]
+check "and told not to wait for the Mac inside the lock" has "$data/make-env.log" "build-test wait=0"
+check "which is then the last they passed on" [ "$(cat "$ci_home/build-tests-passed")" = "$sha" ]
+merge
+rm "$data/make.log"
+ci tick
+check "the next merge needs none" [ "$(made)" = "$(printf 'make %s\n' test integration-test)" ]
+
+reset
+merge_create
+merge
+ci tick
+check "a change is seen when a later merge is the one tested" has "$data/make.log" "make build-test"
+
+reset
+rm "$ci_home/build-tests-passed"
+ci tick
+check "with no pass on record, they run" [ "$(status_of hobo/build-tests)" = "success: passed" ]
+
+reset
+builds_passed 0123456789abcdef0123456789abcdef01234567
+ci tick
+check "and when the last pass was on a commit that isn't there" [ "$(status_of hobo/build-tests)" = "success: passed" ]
+
+reset
+merge_create
+swift_failure 'linuxBuild()' >"$data/make-build-test"
+ci tick
+check "a failed build fails the commit, and is filed" [ "$(status_of hobo/build-tests)" = "failure: failed: linuxBuild() (hobo-101)" ]
+check "the VM tests' own result stands" [ "$(status_of hobo/vm-tests)" = "success: passed" ]
+(cd "$dev" && scripts/ci.sh status "$sha" >"$work/out.log" 2>&1)
+check "and there is no release from it" [ $? = 1 ]
+merge
+rm "$data/make-build-test"
+ci tick
+check "after a failure they run on the next merge, whatever it changes" [ "$(status_of hobo/build-tests)" = "success: passed" ]
+
+reset
+merge_create
+not_ready >"$data/make-build-test"
+ci tick
+check "builds the Mac isn't ready for are waited for" \
+    [ "$(status_of hobo/build-tests)" = "pending: waiting for the Mac: the screen to be unlocked: a suspended VM can't be resumed while it is locked" ]
+check "and keep a release waiting" eval '(cd "$dev" && scripts/ci.sh status "$sha" >/dev/null 2>&1); [ $? = 2 ]'
+rm "$data/make-build-test" "$data/make.log"
+ci tick
+check "a later tick runs them alone" [ "$(made)" = "make build-test" ]
+
+reset
+merge_create
+echo hobo-7 >"$data/slot-holder"
+ci tick
+check "they wait for the macOS VM slot too" [ "$(status_of hobo/build-tests)" = "pending: waiting for hobo-7, which holds the macOS VM slot" ]
+
+reset
+at 2
+printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=1\nNIGHTLY_PAUSE=0\n' >"$ci_home/config"
+swift_failure 'linuxBuild()' >"$data/make-build-test"
+ci tick
+check "a nightly runs them though nothing they cover changed, and fails with them" \
+    [ "$(status_of hobo/nightly)" = "failure: failed; passed make test 1/1, fresh builds 1/1, fresh VM tests 1/1, build tests 0/1, VM tests 1/1; no Windows ISO" ]
+check "which it files" has "$data/todo-hobo-101" "in 1 of 1 passes of the build tests in the nightly run of"
+at 12
+merge
+rm "$data/make-build-test" "$data/make.log"
+ci tick
+check "and the next merge isn't given a pass without a run" has "$data/make.log" "make build-test"
+
 # --- GitHub out of reach ---
 
 reset
@@ -492,12 +581,12 @@ printf 'NIGHTLY_TEST_RUNS=2\nNIGHTLY_VM_RUNS=2\nNIGHTLY_PAUSE=0\n' >"$ci_home/co
 ci tick
 check "a tick at two at night runs the nightly" [ $? = 0 ]
 check "make test as often as the config says, the kept VMs' recipes from scratch, the tests on them, then the VM tests as often" \
-    [ "$(made)" = "$(printf 'make %s\n' test test "test-vms $fresh" "integration-test $fresh" integration-test integration-test)" ]
+    [ "$(made)" = "$(printf 'make %s\n' test test "test-vms $fresh" "integration-test $fresh" build-test integration-test integration-test)" ]
 check "the fresh VMs are deleted before the build, in case a killed run left them, and after the tests" \
     [ "$(cat "$data/hobo.log")" = "$(printf '%s\n%s' "$deletes" "$deletes")" ]
 check "the nightly's result is on the commit" \
-    [ "$(status_of hobo/nightly)" = "success: passed make test 2/2, fresh builds 1/1, fresh VM tests 1/1, VM tests 2/2; no Windows build (no ISO)" ]
-check "and the commit's own results, from the first passes" [ "$(status_of hobo/test)$(status_of hobo/vm-tests)" = "success: passedsuccess: passed" ]
+    [ "$(status_of hobo/nightly)" = "success: passed make test 2/2, fresh builds 1/1, fresh VM tests 1/1, build tests 1/1, VM tests 2/2; no Windows ISO" ]
+check "and the commit's own results, from the first passes" [ "$(status_of hobo/test)$(status_of hobo/vm-tests)$(status_of hobo/build-tests)" = "success: passedsuccess: passedsuccess: passed" ]
 rm "$data/make.log"
 ci tick
 check "a later tick the same night runs no second nightly" [ ! -e "$data/make.log" ]
@@ -515,9 +604,9 @@ reset
 at 2
 printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=1\nNIGHTLY_PAUSE=0\nHOBO_WINDOWS_ISO=/isos/windows.iso\n' >"$ci_home/config"
 ci tick
-check "with an ISO, Windows is built from scratch too, and its build test runs on the fresh VMs' pass only" \
-    [ "$(made)" = "$(printf 'make %s\n' test "test-vms ${fresh}nightly-windows iso=/isos/windows.iso" "integration-test ${fresh}nightly-windows iso=/isos/windows.iso" integration-test)" ]
-check "and the result doesn't say Windows was left out" lacks "$data/statuses/$sha" "no Windows build"
+check "with an ISO, Windows is built from scratch too, by the recipe and by the build tests" \
+    [ "$(made)" = "$(printf 'make %s\n' test "test-vms ${fresh}nightly-windows iso=/isos/windows.iso" "integration-test ${fresh}nightly-windows" "build-test iso=/isos/windows.iso" integration-test)" ]
+check "and the result doesn't say Windows was left out" lacks "$data/statuses/$sha" "no Windows ISO"
 
 reset
 at 2
@@ -529,7 +618,7 @@ $(swift_failure 'clipboardSync()')
 EOF
 ci tick
 check "a test that fails in one pass of three fails the nightly" \
-    [ "$(status_of hobo/nightly)" = "failure: failed; passed make test 1/1, fresh builds 1/1, fresh VM tests 1/1, VM tests 2/3; no Windows build (no ISO)" ]
+    [ "$(status_of hobo/nightly)" = "failure: failed; passed make test 1/1, fresh builds 1/1, fresh VM tests 1/1, build tests 1/1, VM tests 2/3; no Windows ISO" ]
 check "and its todo says in how many" has "$data/todo-hobo-101" "in 1 of 3 passes of the VM tests in the nightly run of 2027-01-15."
 check "once" [ "$(grep -c 'failed on' "$data/todo-hobo-101")" = 1 ]
 check "with the log of the pass that failed" has "$data/todo-hobo-101" "logs/$sha/nightly-vm-2.log"
@@ -544,7 +633,7 @@ printf 'echo "create: the installer failed"\nexit 1\n' >"$data/make-test-vms"
 ci tick
 check "a from-scratch build that fails is filed as its step" [ "$(cat "$data/todos-open")" = "hobo-101	Test failure on main: make test-vms" ]
 check "the tests on the fresh VMs don't run, and those on the kept VMs do" \
-    [ "$(made)" = "$(printf 'make %s\n' test "test-vms $fresh" integration-test)" ]
+    [ "$(made)" = "$(printf 'make %s\n' test "test-vms $fresh" build-test integration-test)" ]
 check "and what the build left is deleted" [ "$(cat "$data/hobo.log")" = "$(printf '%s\n%s' "$deletes" "$deletes")" ]
 
 reset
@@ -564,10 +653,11 @@ echo $((day - 30 * 3600)) >"$ci_home/last-vm-result"
 ci tick
 nomac="HOBO_MACOS_VM= HOBO_LINUX_VM=nightly-linux HOBO_WINDOWS_VM="
 check "but with no VM result since the night before last, it runs them without the macOS guest or its build" \
-    [ "$(made)" = "$(printf 'make %s\n' test "test-vms $nomac" "integration-test HOBO_MACOS_VM= $nomac skip=macOSBuild" "integration-test HOBO_MACOS_VM= skip=macOSBuild")" ]
-check "and says so" has "$data/statuses/$sha" "VM tests 1/1; no macOS (hobo-7 has its slot); no Windows build (no ISO)"
+    [ "$(made)" = "$(printf 'make %s\n' test "test-vms $nomac" "integration-test HOBO_MACOS_VM= $nomac" "build-test HOBO_OS_BUILDS=linux windows" "integration-test HOBO_MACOS_VM=")" ]
+check "and says so" has "$data/statuses/$sha" "VM tests 1/1; no macOS (hobo-7 has its slot); no Windows ISO"
 check "and tells the check of the Mac that no macOS guest is tested" has "$data/make-env.log" "integration-test wait=0 guests=linux windows ios android"
-check "leaving the commit's own VM result to a run with macOS" [ -z "$(status_of hobo/vm-tests)" ]
+check "leaving the commit's own VM results to a run with macOS" [ -z "$(status_of hobo/vm-tests)$(status_of hobo/build-tests)" ]
+check "and the last pass of the build tests as it was" [ "$(cat "$ci_home/build-tests-passed")" = "$(g rev-parse HEAD^)" ]
 check "the time of the VM result is kept" [ "$(cat "$ci_home/last-vm-result")" -gt "$day" ]
 
 reset
@@ -581,7 +671,7 @@ $(not_ready)
 EOF
 ci tick
 check "a nightly asks again when the Mac isn't ready for the VM tests, and counts only passes that ran" \
-    [ "$(status_of hobo/nightly)" = "success: passed make test 1/1, fresh builds 1/1, fresh VM tests 1/1, VM tests 2/2; no Windows build (no ISO)" ]
+    [ "$(status_of hobo/nightly)" = "success: passed make test 1/1, fresh builds 1/1, fresh VM tests 1/1, build tests 1/1, VM tests 2/2; no Windows ISO" ]
 check "having asked five times for three passes" [ "$(grep -c . "$data/vm-passes.log")" = 5 ]
 rm -f "$data/vm-passes.log"
 
@@ -592,7 +682,7 @@ not_ready >"$data/make-integration-test"
 echo 300 >"$data/now-step"
 ci tick
 check "a Mac that isn't ready all night leaves the nightly without VM tests, and says so" \
-    has "$data/statuses/$sha" "hobo/nightly	success	passed make test 1/1, fresh builds 1/1; no Windows build (no ISO); Mac not ready for VM tests; stopped at 7:00"
+    has "$data/statuses/$sha" "hobo/nightly	success	passed make test 1/1, fresh builds 1/1; no Windows ISO; Mac not ready for VM tests; stopped at 7:00"
 check "and that is no failure to file" [ ! -e "$data/todos-open" ]
 
 reset
@@ -601,7 +691,7 @@ printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=2\nNIGHTLY_PAUSE=0\n' >"$ci_home/co
 not_ready >"$data/make-integration-test"
 ci nightly
 check "a nightly started by hand has no cut-off, and doesn't wait for the Mac" \
-    has "$data/statuses/$sha" "hobo/nightly	success	passed make test 1/1, fresh builds 1/1; no Windows build (no ISO); Mac not ready for VM tests"
+    has "$data/statuses/$sha" "hobo/nightly	success	passed make test 1/1, fresh builds 1/1, build tests 1/1; no Windows ISO; Mac not ready for VM tests"
 
 reset
 at 2
@@ -622,6 +712,7 @@ ci tick
 (cd "$dev" && scripts/ci.sh status "$sha" >"$work/out.log" 2>&1)
 check "status of a commit whose tests passed succeeds" [ $? = 0 ]
 check "and prints each result" said "  hobo/vm-tests: success, passed"
+check "the build tests' too" said "  hobo/build-tests: success, not needed"
 check "and that no nightly ran on it" said "  hobo/nightly: not run on this commit"
 g fetch -q origin
 (cd "$dev" && scripts/ci.sh status >"$work/out.log" 2>&1)

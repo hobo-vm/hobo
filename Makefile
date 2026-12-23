@@ -7,7 +7,7 @@ BIN := $(STAGE)/bin/hobo
 PREFIX ?= /usr/local
 
 .DEFAULT_GOAL := help
-.PHONY: help build sign install install-release release release-test test integration-test integration-lock test-vms ci-install ci-uninstall readme readme-check windows-ui windows-ui-check android-ui android-ui-check site site-preview site-deploy site-test clean
+.PHONY: help build sign install install-release release release-test test integration-test build-test integration-lock test-vms ci-install ci-uninstall readme readme-check windows-ui windows-ui-check android-ui android-ui-check site site-preview site-deploy site-test clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -60,6 +60,7 @@ test: readme-check windows-ui-check android-ui-check site-test ## README and hob
 	Tests/release/changelog-test.sh
 	Tests/release/stop-test-vms-test.sh
 	Tests/release/integration-test-test.sh
+	Tests/release/build-test-needed-test.sh
 	Tests/release/release-test.sh
 	Tests/release/guest-check-test.sh
 	Tests/release/notarize-test.sh
@@ -120,9 +121,16 @@ KEPT_VMS = HOBO_MACOS_VM=$(HOBO_MACOS_VM) HOBO_LINUX_VM=$(HOBO_LINUX_VM) HOBO_WI
 HOBO_IOS_SIMULATOR ?= 1
 # The Android emulator test makes its own too, from a system image the Android SDK here has.
 HOBO_ANDROID_EMULATOR ?= 1
-integration-test: sign ## Tests that drive the signed binary
+integration-test: sign ## Tests that drive the signed binary, on clones of the kept VMs
 	@mkdir -p $(dir $(INTEGRATION_LOCK))
 	$(KEPT_VMS) HOBO_IOS_SIMULATOR=$(HOBO_IOS_SIMULATOR) HOBO_ANDROID_EMULATOR=$(HOBO_ANDROID_EMULATOR) HOBO_INTEGRATION=1 HOBO_BIN=$(abspath $(BIN)) lockf $(INTEGRATION_LOCK) scripts/integration-test.sh
+
+# The builds take longer than all the other tests and test only create, so they run nightly and for
+# a change to what they cover (scripts/build-test-needed.sh; CONTRIBUTING.md lists it).
+HOBO_OS_BUILDS ?= macos linux windows
+build-test: sign ## Build each guest OS from scratch with the signed binary and check it (HOBO_OS_BUILDS="linux" for some; Windows needs HOBO_WINDOWS_ISO)
+	@mkdir -p $(dir $(INTEGRATION_LOCK))
+	HOBO_OS_BUILDS="$(HOBO_OS_BUILDS)" HOBO_INTEGRATION=1 HOBO_BIN=$(abspath $(BIN)) lockf $(INTEGRATION_LOCK) scripts/integration-test.sh builds
 
 integration-lock: ## Print the path of the integration tests' lock (scripts/ci.sh looks whether it is free)
 	@echo $(INTEGRATION_LOCK)

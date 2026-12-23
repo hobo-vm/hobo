@@ -10,7 +10,7 @@ import Testing
 let environment = ProcessInfo.processInfo.environment
 let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
 
-@Suite(.enabled(if: integrationEnabled), .serialized, .oneGuestAtATime) struct HoboVMIntegrationTests {
+@Suite(.enabled(if: integrationEnabled), .serialized, .oneGuestAtATime) struct HoboVMIntegrationTests: DrivesHobo {
     /// `hobo init` writes a recipe that `hobo validate` accepts.
     @Test func initWritesAValidRecipe() throws {
         let hobo = try #require(environment["HOBO_BIN"], "run via make integration-test")
@@ -24,78 +24,10 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         #expect(try run(hobo, ["validate"], in: work) == 0)
     }
 
-    /// Creates a macOS VM from the latest IPSW. The recipe's step asserts the guest conventions and a
-    /// GUI session from inside the guest, so a VM that builds has them. It enables `[gui_testing]`:
-    /// create checks its grants, and the test checks them again on a later boot, and that a capture
-    /// then raises no approval dialog. Everything that doesn't depend on the build runs on a clone of the kept VM
-    /// (`macOSGuest`). VMs go to a temp `HOBO_VMS`, whose store hash keeps their launchd jobs apart
-    /// from real ones; the IPSW goes through the real image index, so it downloads only once.
-    @Test(.timeLimit(.minutes(120)))
-    func macOSBuild() throws {
-        let hobo = try #require(environment["HOBO_BIN"], "run via make integration-test")
-        let work = FileManager.default.temporaryDirectory.appending(path: "hobo-create-\(UUID().uuidString)")
-        let vms = work.appending(path: "vms")
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: work) }
-        let env = ["HOBO_VMS": vms.path]
-
-        let recipe = work.appending(path: "Hobo.toml")
-        try """
-        disk = "64GB"
-
-        [source]
-        ipsw = "latest"
-
-        [[provision]]
-        type = "shell"
-        privileged = false
-        inline = '''
-        set -eu
-        sudo -n true
-        grep -q 'hobo insecure public key' ~/.ssh/authorized_keys
-        test "$(pmset -g | awk '$1 == "sleep" { print $2 }')" = 0
-        # For any host, which a clone keeps: its own identifier would lose a -currentHost one.
-        test "$(defaults read com.apple.screensaver idleTime)" = 0
-        mdutil -s / | grep -q 'Indexing disabled'
-        launchctl print gui/$(id -u) >/dev/null
-        '''
-
-        [gui_testing]
-        enabled = true
-        """.write(to: recipe, atomically: true, encoding: .utf8)
-
-        try #require(try run(hobo, ["create", "itest", recipe.path], in: work, environment: env) == 0)
-
-        let config = try VMConfig.load(from: vms.appending(path: "itest.hobovm/config.json"))
-        #expect(config.os == .macOS)
-        #expect(config.guestOSVersion.hasPrefix("27."))
-        #expect(config.disk == 64 << 30)
-        #expect(!config.macAddress.isEmpty)
-        #expect(try output(hobo, ["list"], environment: env).contains(/itest\s+stopped\s+macOS 27\./))
-
-        // Never leak a running VM: only 2 macOS guests fit on a host.
-        defer { _ = try? run(hobo, ["stop", "--force", "itest"], in: work, environment: env) }
-        let started = try output(hobo, ["start", "itest"], environment: env)
-        #expect(started.contains(/itest is running \(\d+\.\d+\.\d+\.\d+\)/), "\(started)")
-        #expect(try run(hobo, ["exec", "itest", "--", "zsh", "-c", GUITestingGrants.checkCommand], in: work, environment: env) == 0)
-
-        // Create seeded the approval, so a capture raises no dialog. replayd logs its decision at the
-        // capture; finding the check it ran means this isn't passing on a log that says nothing.
-        #expect(try run(hobo, ["exec", "itest", "--gui", "--", "open", "-a", "TextEdit"], in: work, environment: env) == 0)
-        #expect(try run(hobo, ["screenshot", "itest", "-o", work.appending(path: "shot.png").path], in: work, environment: env) == 0)
-        let replayd = try output(hobo, ["exec", "itest", "--", "/usr/bin/log", "show", "--last", "10m", "--predicate", #"process == "replayd""#, "--style", "compact"], environment: env)
-        #expect(replayd.contains("requireAlertWithCanonicalBundleID"), "replayd's log has changed wording")
-        #expect(!replayd.contains("userAcknowledgementAlert"), "the approval dialog was raised")
-
-        #expect(try output(hobo, ["stop", "itest"], environment: env).contains("Stopped itest"))
-        #expect(try run(hobo, ["delete", "itest", "--yes"], in: work, environment: env) == 0)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: vms.path).isEmpty)
-    }
-
     /// A clone of the kept macOS VM (`KeptVM.macOS`) through start and stop under launchd, the guest
     /// channel and `hobo ui`, the window, suspend and resume, snapshots, its hardware and shares
     /// changed with set, a folder shared for one run, steps re-run with provision, then rename and
-    /// delete. The clone is in a temp `HOBO_VMS`, as `macOSBuild`'s VM is.
+    /// delete. The clone is in a temp `HOBO_VMS`, as `OSBuildTests`' VMs are.
     @Test(.enabled(if: KeptVM.enabled(KeptVM.macOS)), .timeLimit(.minutes(90)))
     func macOSGuest() throws {
         let hobo = try #require(environment["HOBO_BIN"], "run via make integration-test")
@@ -277,104 +209,6 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         #expect(try run(hobo, ["delete", "itest2"], in: work, environment: env) != 0, "no terminal and no --yes")
         #expect(try run(hobo, ["delete", "itest2", "--yes"], in: work, environment: env) == 0)
         #expect(try FileManager.default.contentsOfDirectory(atPath: vms.path).isEmpty)
-    }
-
-    /// Creates an Ubuntu server VM from the recipe `init --os linux --server` pins (the newest LTS),
-    /// and checks what create made of it: the conventions cloud-init applied, which the recipe's step
-    /// asserts from inside the guest, cloud-init off since, the root filesystem grown to the recipe's
-    /// disk, and no desktop. Everything else runs on a clone of the kept VM (`linuxGuest`).
-    @Test(.timeLimit(.minutes(30)))
-    func linuxBuild() throws {
-        let hobo = try #require(environment["HOBO_BIN"], "run via make integration-test")
-        let work = FileManager.default.temporaryDirectory.appending(path: "hobo-linux-\(UUID().uuidString)")
-        let vms = work.appending(path: "vms")
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: work) }
-        let env = ["HOBO_VMS": vms.path]
-
-        // --server: installing the desktop takes many minutes, and linuxDesktopBuild does it.
-        #expect(try run(hobo, ["init", "--os", "linux", "--server"], in: work) == 0)
-        let recipe = work.appending(path: "Hobo.toml")
-        let pinned = try String(contentsOf: recipe, encoding: .utf8)
-        try (pinned + """
-
-        [[provision]]
-        type = "shell"
-        privileged = false
-        inline = '''
-        set -eu
-        sudo -n true
-        grep -q 'hobo insecure public key' ~/.ssh/authorized_keys
-        test "$(hostname)" = litest
-        '''
-        """).write(to: recipe, atomically: true, encoding: .utf8)
-        #expect(try output(hobo, ["validate", recipe.path], environment: env).contains("Linux"))
-
-        try #require(try run(hobo, ["create", "litest", recipe.path], in: work, environment: env) == 0)
-        let bundle = vms.appending(path: "litest.hobovm")
-        let config = try VMConfig.load(from: bundle.appending(path: "config.json"))
-        #expect(config.os == .linux)
-        #expect(config.guestOSVersion.hasPrefix("Ubuntu ") && config.guestOSVersion.hasSuffix(" arm64"), "\(config.guestOSVersion)")
-        #expect(config.disk == 32 << 30 && config.memory == 4 << 30)
-        #expect(!FileManager.default.fileExists(atPath: bundle.appending(path: "cidata.iso").path), "the seed is only for create")
-        #expect(try output(hobo, ["list"], environment: env).contains(/litest\s+stopped\s+Ubuntu\s/))
-
-        defer { _ = try? run(hobo, ["stop", "--force", "litest"], in: work, environment: env) }
-        let started = try output(hobo, ["start", "litest"], environment: env)
-        #expect(started.contains(/litest is running \(\d+\.\d+\.\d+\.\d+\)/), "\(started)")
-        #expect(try output(hobo, ["exec", "litest", "--", "uname", "-m"], environment: env) == "aarch64\n")
-        // --server left the desktop out, so --gui fails at once rather than waiting for one.
-        let noDesktop = Date.now
-        #expect(try run(hobo, ["exec", "litest", "--gui", "--", "true"], in: work, environment: env) == 125)
-        #expect(try run(hobo, ["screenshot", "litest"], in: work, environment: env) != 0)
-        #expect(Date.now.timeIntervalSince(noDesktop) < 30)
-        // Cloud-init ran once, at create, and stays off.
-        #expect(try run(hobo, ["exec", "litest", "--", "test", "-e", "/etc/cloud/cloud-init.disabled"], in: work, environment: env) == 0)
-        // The root filesystem grew to the recipe's disk.
-        let rootBytes = try output(hobo, ["exec", "litest", "--", "df", "--output=size", "-B1", "/"], environment: env)
-        let rootSize = rootBytes.split(separator: "\n").last.flatMap { UInt64($0.trimmingCharacters(in: .whitespaces)) }
-        #expect((rootSize ?? 0) > 28 << 30, "\(rootBytes)")
-        // The console's login prompt comes a little after the agent answers.
-        try quietView("litest", env: env)
-        let console = bundle.appending(path: "console.log")
-        let promptBy = Date.now.addingTimeInterval(60)
-        while !((try? String(contentsOf: console, encoding: .utf8))?.contains("litest login:") ?? false), Date.now < promptBy {
-            Thread.sleep(forTimeInterval: 1)
-        }
-        #expect(try String(contentsOf: console, encoding: .utf8).contains("litest login:"))
-
-        #expect(try output(hobo, ["stop", "litest"], environment: env).contains("Stopped litest"))
-        #expect(try run(hobo, ["delete", "litest", "--yes"], in: work, environment: env) == 0)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: vms.path).isEmpty)
-    }
-
-    /// Creates an Ubuntu VM with the desktop `init --os linux` adds by default, and checks what the
-    /// recipe's desktop steps made of it (decision 21): auto-login to a Wayland session that
-    /// `exec --gui` reaches, accessibility on and hobo's GNOME Shell extension enabled, and apps
-    /// reachable over AT-SPI. `linuxGuest` tests GUI work itself, on a clone of the kept VM.
-    @Test(.timeLimit(.minutes(40)))
-    func linuxDesktopBuild() throws {
-        let hobo = try #require(environment["HOBO_BIN"], "run via make integration-test")
-        let work = FileManager.default.temporaryDirectory.appending(path: "hobo-linux-desktop-\(UUID().uuidString)")
-        let vms = work.appending(path: "vms")
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: work) }
-        let env = ["HOBO_VMS": vms.path]
-
-        #expect(try run(hobo, ["init", "--os", "linux"], in: work) == 0)
-        try #require(try run(hobo, ["create", "ldesk", work.appending(path: "Hobo.toml").path], in: work, environment: env) == 0)
-        defer { _ = try? run(hobo, ["stop", "--force", "ldesk"], in: work, environment: env) }
-        #expect(try run(hobo, ["start", "ldesk"], in: work, environment: env) == 0)
-
-        let session = try output(hobo, ["exec", "ldesk", "--gui", "--", "sh", "-c", "echo $XDG_SESSION_TYPE $WAYLAND_DISPLAY; whoami"], environment: env)
-        #expect(session == "wayland wayland-0\nhobo\n", "\(session)")
-        #expect(try output(hobo, ["exec", "ldesk", "--gui", "--", "gsettings", "get", "org.gnome.desktop.interface", "toolkit-accessibility"], environment: env) == "true\n")
-        #expect(try output(hobo, ["exec", "ldesk", "--gui", "--", "gsettings", "get", "org.gnome.shell", "enabled-extensions"], environment: env).contains("hobo@gsquared.app"))
-        #expect(try run(hobo, ["exec", "ldesk", "--gui", "--", "sh", "-c", "gnome-calculator >/dev/null 2>&1 &"], in: work, environment: env) == 0)
-        #expect(try run(hobo, ["ui", "ldesk", "wait", "--app", "org.gnome.Calculator", "--timeout", "30"], in: work, environment: env) == 0)
-
-        #expect(try output(hobo, ["stop", "ldesk"], environment: env).contains("Stopped ldesk"))
-        #expect(try run(hobo, ["delete", "ldesk", "--yes"], in: work, environment: env) == 0)
     }
 
     /// A clone of the kept Linux VM (`KeptVM.linux`, which has the desktop) through start, the guest
@@ -984,14 +818,6 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
         #expect(try run(hobo, ["exec", vm, "--", "test", "-f", "DragTest/Folder/a.txt"], in: work, environment: env) == 0)
     }
 
-    /// What `hobo view` does, but behind every other window and without activating hobo: these
-    /// tests run while someone works at the Mac, and must take nothing from them.
-    private func quietView(_ vm: String, env: [String: String]) throws {
-        let vms = URL(filePath: try #require(env["HOBO_VMS"]))
-        let reply = try ControlClient.send(.view(activate: false), to: VMStore(directory: vms).job(for: vm).socket)
-        #expect(reply == .accepted, "\(reply)")
-    }
-
     private func uiSnapshot(_ vm: String, app: String, hobo: String, env: [String: String]) throws -> [SnapshotNode] {
         let json = try output(hobo, ["ui", vm, "snapshot", "--app", app, "--all", "--json"], environment: env)
         struct Reply: Decodable { var snapshot: AppSnapshot }
@@ -1004,30 +830,5 @@ let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
             if let found = find(node.children, match) { return found }
         }
         return nil
-    }
-
-    private func run(_ executable: String, _ arguments: [String], in directory: URL, environment extra: [String: String] = [:]) throws -> Int32 {
-        let process = Process()
-        process.executableURL = URL(filePath: executable)
-        process.arguments = arguments
-        process.currentDirectoryURL = directory
-        process.environment = environment.merging(extra) { $1 }
-        process.standardInput = FileHandle.nullDevice
-        try process.run()
-        process.waitUntilExit()
-        return process.terminationStatus
-    }
-
-    private func output(_ executable: String, _ arguments: [String], environment extra: [String: String]) throws -> String {
-        let process = Process()
-        process.executableURL = URL(filePath: executable)
-        process.arguments = arguments
-        process.environment = environment.merging(extra) { $1 }
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        try process.run()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return String(decoding: data, as: UTF8.self)
     }
 }

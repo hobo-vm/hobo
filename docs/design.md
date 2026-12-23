@@ -1521,8 +1521,13 @@ global VMs on 2026-11-01.
       test's own store (`VMStore.clone(from:)`), keeping its launchd job apart from real ones. A
       missing kept VM fails its tests rather than skip them, and `make integration-test` checks for
       one before it starts, along with the screen and the macOS VM slots, which fail tests whatever
-      the change (decided 2026-12-18); building Windows from its ISO, which hobo
-      can't download, stays opt-in (`HOBO_WINDOWS_ISO`).
+      the change (decided 2026-12-18).
+      The build tests (`OSBuildTests`) are a target of their own, `make build-test`, and not in the
+      normal run (decided 2026-12-23, hobo-111): they took 15½ of a full run's 28½ minutes, test
+      only `create`, which most changes don't touch, and fail when a download does. `CONTRIBUTING.md`
+      lists the paths that need them, and `scripts/build-test-needed.sh` reads the list there, so
+      the rule people read is the one the runner goes by. Building Windows also needs its ISO
+      (`HOBO_WINDOWS_ISO`), which hobo can't download.
       The suites that boot a guest take turns (`.oneGuestAtATime`), since all of them together need
       more than the 16 GB of the Mac that tests `main`: it swapped, and tests timed out (decided
       2026-12-23). The lock is in the tests rather than one `swift test` per guest, so a run is still
@@ -1587,12 +1592,19 @@ global VMs on 2026-11-01.
       then `make integration-test`), so merges that arrive during a run are covered together by
       the next. Once a night it runs the nightly instead: `make test` five times, the kept VMs'
       recipes built from scratch under names of their own (`nightly-macos` and so on), tested
-      once and deleted, then the VM tests three times, because #75, #80, #94 and #105 each failed
+      once and deleted, then the build tests, then the VM tests three times, because #75, #80, #94 and #105 each failed
       only now and then. Rejected: a GitHub Actions self-hosted runner, which on a public repo
       lets a fork's PR run code on the Mac unless that is locked down, and adds a service to
       keep; and a scheduled Claude session, which spends model usage on every merge.
+    - **The build tests** (decided 2026-12-23, hobo-111) run every night, and after a merge only when
+      a path they cover changed since the last commit they passed on, whose name the runner keeps
+      (`~/.hobo/ci/build-tests-passed`). Otherwise it posts their pass as "not needed", so
+      `make release` still goes by the statuses of one commit and needs no history. The cost is that
+      a break from outside, such as a new Ubuntu image, is caught that night rather than at the
+      release. A failure forgets the last pass, so that a break the nightly found isn't called "not
+      needed" on the next merge.
     - **Where results go.** Commit statuses on the tested commit (`hobo/test`, `hobo/vm-tests`,
-      `hobo/nightly`), which any Mac reads with `gh` and GitHub shows beside the commit. Rejected:
+      `hobo/build-tests`, `hobo/nightly`), which any Mac reads with `gh` and GitHub shows beside the commit. Rejected:
       git notes (every reader fetches another ref, and nothing shows on GitHub) and a file on the
       testing Mac (`make release` may run elsewhere). Logs stay on the testing Mac, 30 days.
     - **`make release`** (#113) goes by them (`ci.sh status`) instead of running the tests again,

@@ -298,8 +298,8 @@ PREFIX=~/.local make install # install somewhere else
 make install-release         # back to the release: brew install hobo-vm/tap/hobo, and remove the make install copy
 make test                    # README check, then unit tests
 make test-vms                # build the kept VMs the guest tests clone (macos27, ubuntu26; windows11 with HOBO_WINDOWS_ISO=<path>)
-make integration-test        # tests that drive the signed binary: builds, and clones of the kept VMs
-HOBO_WINDOWS_ISO=<path> make integration-test   # also build a Windows guest from that ISO
+make integration-test        # tests that drive the signed binary, on clones of the kept VMs
+make build-test              # build each guest OS from scratch and check it (Windows with HOBO_WINDOWS_ISO=<path>)
 make readme                  # regenerate the README's features from docs/features
 ```
 

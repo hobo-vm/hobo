@@ -67,6 +67,44 @@ make integration-test
   display awake while it runs, and says at the end if the screen locked all the same.
 - Run it for a change that touches VMs, guests or the agent. Say in the PR which guests you ran.
 
+### The build tests
+
+`make integration-test` builds no OS. The tests that do, a `hobo create` of macOS, of Ubuntu without
+and with its desktop, and of Windows (`Tests/HoboVMTests/OSBuildTests.swift`), take longer than all
+the others together, depend on downloads and test only `create`. They have a target of their own:
+
+```sh
+make build-test HOBO_WINDOWS_ISO=~/Downloads/Win11_Arm64.iso   # without an ISO, no Windows build
+make build-test HOBO_OS_BUILDS=linux                           # some guests only: macos linux windows
+```
+
+They use no kept VMs, and take the same lock. The Mac that tests `main` runs them every night, and
+after a merge that needs them. Run them yourself for a change to creation, provisioning or a guest's
+setup, which is one that touches any of these:
+
+<!-- build-test-paths:start -->
+- Creating a VM: `Sources/HoboVM/VMCreator.swift`, `Sources/HoboVM/*VMBundle.swift`,
+  `Sources/HoboVM/GuestVM.swift`, `Sources/HoboVM/GuestSSH.swift`,
+  `Sources/HoboVM/AttachedDisks.swift`, `Sources/HoboVM/GuestDataVolume.swift`,
+  `Sources/HoboVM/SIPRecoveryStep.swift`, `Sources/HoboCore/GPTHeader.swift`
+- Install images: `Sources/HoboCore/ImageIndex.swift`, `Sources/HoboCore/IPSWCatalog.swift`,
+  `Sources/HoboCore/UbuntuCatalog.swift`, `Sources/HoboVM/WindowsInstallMedia.swift`,
+  `Firmware/WindowsBoot`, `Plugins/WindowsBootPlugin`
+- Recipes and provisioning: `Sources/HoboCore/Recipe*.swift`, `Sources/HoboCore/Provisioner.swift`,
+  `Sources/HoboVM/Provisioning.swift`
+- A guest's setup: `Sources/HoboCore/Conventions.swift`, `Sources/HoboCore/SeededSetup.swift`,
+  `Sources/HoboCore/GUITestingGrants.swift`, `Sources/HoboCore/CloudInit.swift`,
+  `Sources/HoboCore/WindowsGuest.swift`, `Sources/HoboVM/Resources/Windows`
+- What create installs of the agent: `Agent/stub.go`, `Agent/main.go`, `Agent/protocol.go`,
+  `Agent/platform_*.go`, `Agent/vsock_*.go`, `Agent/gnome_linux.go`, `Agent/gnome-extension`,
+  `Agent/build.sh`, `Plugins/HoboAgentPlugin`
+- The tests: `Tests/HoboVMTests/OSBuildTests.swift`
+<!-- build-test-paths:end -->
+
+`scripts/build-test-needed.sh` reads that list, and prints which of them your branch changed; the
+runner that tests `main` goes by it too. Add a file here when it starts to decide what `create`
+makes, and change its entry when it moves: `make test` fails for an entry that matches nothing.
+
 ### Tests of main
 
 Nobody has to remember to test `main`: the Mac that does hobo's testing does it, after merges and
@@ -84,14 +122,17 @@ make ci-uninstall    # stops it; the checkout, the todos and the logs stay
 copies them to `~/.hobo/ci/todos`, where the runner files failures and sees who has the macOS VM slot.
 
 - **After merges.** Every five minutes it looks at `origin/main`, and tests the newest commit
-  that has no result yet: `make test`, then `make integration-test`.
+  that has no result yet: `make test`, then `make integration-test`, then, when something
+  [the build tests](#the-build-tests) cover changed since they last passed, `make build-test`.
+  Otherwise their result is a pass that says "not needed". Once they have failed, in a nightly too,
+  they run on each new commit until they pass.
 - **Every night**, from 01:00 and until 07:00 at the latest: `make test` five times, then each kept VM's
   recipe built from scratch as `nightly-macos`, `nightly-linux` and `nightly-windows`, tested
-  once and deleted, then `make integration-test` three times. A test that fails in any pass fails the
+  once and deleted, then `make build-test`, then `make integration-test` three times. A test that fails in any pass fails the
   night. Windows is built only when `~/.hobo/ci/config` names an installer
   (`HOBO_WINDOWS_ISO=<path>`); the top of `scripts/ci.sh` lists what else that file may set.
-- **Results** are commit statuses on the commit that ran: `hobo/test`, `hobo/vm-tests` and
-  `hobo/nightly`. `scripts/ci.sh status` prints those of `origin/main`, and the open test
+- **Results** are commit statuses on the commit that ran: `hobo/test`, `hobo/vm-tests`,
+  `hobo/build-tests` and `hobo/nightly`. `scripts/ci.sh status` prints those of `origin/main`, and the open test
   failures. `make release` goes by them instead of running the tests, and releases only a commit
   that passed (see [Releasing](#releasing)).
 - **A failure** files a todo (see [Issues and todos](#issues-and-todos)) titled
@@ -161,10 +202,11 @@ No file states the version: a build takes it from the checkout's tags (`git desc
 
 What it releases is the newest commit of `origin`'s `main`, and only once that commit's tests have
 passed on the Mac that tests `main` (see [Tests of main](#tests-of-main)): push, wait for the
-result (`scripts/ci.sh status`), then release. It runs no tests itself, unless you ask:
+result (`scripts/ci.sh status`), then release. The build tests need a run for it only when something
+they cover changed since they last passed. It runs no tests itself, unless you ask:
 
 ```sh
-make release FULL_TEST=1     # make test and make integration-test here, whatever is recorded
+make release FULL_TEST=1     # make test, integration-test and build-test here, whatever is recorded
 make release UNPUSHED=1      # your own main, with commits origin doesn't have yet
 ```
 

@@ -5,7 +5,8 @@
 # It runs no tests of its own: the runner that tests main (scripts/ci.sh) recorded what it found on
 # that commit, and the release refuses unless its tests passed there. The release's own commit, on
 # top of it, changes only ChangeLog.md. FULL_TEST=1 doesn't ask for the recorded result, and runs
-# `make test` and `make integration-test` here instead, on the build signed for the release.
+# `make test`, `make integration-test` and `make build-test` here instead, on the build signed for
+# the release.
 #
 # UNPUSHED=1 releases the newest commit of this repo's own main instead, for a fix that mustn't be
 # public before the version that has it. Nothing is recorded for a commit that isn't on origin, so
@@ -66,8 +67,8 @@ STEP_NAME=""
 # so a step stopped from the handler couldn't be killed with a second Ctrl-C.
 INTERRUPTED=""
 
-# Runs a long step (make test, make integration-test, make release-test) in a process group of its
-# own and waits for it. Bash runs a trap only once a foreground command has exited, so a step that
+# Runs a long step (make test, make integration-test, make build-test, make release-test) in a
+# process group of its own and waits for it. Bash runs a trap only once a foreground command has exited, so a step that
 # doesn't stop at Ctrl-C would hold the trap back with nothing said; a `wait` is interrupted at
 # once. The step gets back the default SIGINT that an asynchronous command starts without; in a
 # group of its own, the terminal's Ctrl-C doesn't reach it, and stop_step sends it one instead.
@@ -272,6 +273,7 @@ git tag -a "$TAG" -m "hobo ${VERSION}"
 if [ -n "${FULL_TEST:-}" ]; then
     run_step make test
     run_step make integration-test
+    run_step make build-test
 fi
 run_step make release-test
 # package.sh names the tarball after the version the binary reports, so this is also the check
