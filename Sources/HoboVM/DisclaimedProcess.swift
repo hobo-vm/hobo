@@ -7,8 +7,8 @@ import Foundation
 /// the guest network, and an ad-hoc build is a new app on every rebuild: each one asked again,
 /// and until someone clicked Allow, every SSH probe failed silently (2026-11-02). `/usr/bin/ssh`
 /// responsible for itself needs no such permission. Terminals launch shells the same way.
-/// An Android emulator needs one, for the traffic of the apps in it, but asks as itself: Google signs
-/// it, so one answer lasts, whatever hobo is running it.
+/// An Android emulator does need the permission, for the traffic of the apps in it, but asks for it
+/// as itself: Google signs it, so one answer lasts, whichever hobo build runs it.
 struct DisclaimedProcess: Sendable {
     let pid: pid_t
 

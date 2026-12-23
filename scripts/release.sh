@@ -24,10 +24,11 @@
 # version (scripts/version.sh). `make release-test` then builds it signed with hobo's Developer ID,
 # packages it, installs the formula with Homebrew from the local tarball, and boots a macOS and a
 # Linux guest with the hobo that installed (scripts/guest-check.sh): the recorded tests ran on a
-# build signed ad hoc. Last, Apple notarizes the tarball's binaries (scripts/notarize.sh). The
-# identity is HOBO_SIGN_IDENTITY, or else the one Developer ID Application identity in the
-# keychain; the notary service is signed in to with the App Store Connect API key that ASC_ENV
-# describes (scripts/notarize.sh says where it lives). Both are checked before the build.
+# development build, not signed as a release is. Last, Apple notarizes the tarball's binaries
+# (scripts/notarize.sh). The identity is HOBO_SIGN_IDENTITY, or else the one Developer ID
+# Application identity in the keychain; the notary service is signed in to with the App Store
+# Connect API key that ASC_ENV describes (scripts/notarize.sh says where it lives). Both are checked
+# before the build.
 #
 # If any of that fails, or you answer no at the prompt, the clone is deleted, and nothing has left
 # this machine. Ctrl-C does the same at any point before publishing: it says so at once, stops the

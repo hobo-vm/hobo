@@ -3,8 +3,9 @@
 # kept Linux VM, headless, and runs a command in each. Usage: guest-check.sh <hobo binary>
 #
 # Run by `make release-test` on the hobo it installed with Homebrew. The tests of main ran on a
-# build signed ad hoc, so this is what shows that the signature and the entitlement a release ships
-# with let it create a VM and reach the guest. What a guest can do is the integration tests' matter.
+# development build, not signed as a release is, so this is what shows that the signature and the
+# entitlement a release ships with let it create a VM and reach the guest. What a guest can do is the
+# integration tests' matter.
 #
 # HOBO_MACOS_VM and HOBO_LINUX_VM name the kept VMs (make test-vms builds them); one set empty
 # leaves that guest out. The clones are deleted at the end, whatever happened, and are ephemeral with

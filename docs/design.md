@@ -1603,10 +1603,10 @@ global VMs on 2026-11-01.
       which took 26 of a release's 33 minutes and started it over at any failure. It releases
       `origin/main`'s newest commit, the only one the runner tests, and refuses without a pass. The
       release's own commit changes only `ChangeLog.md`, so its parent's result counts for it.
-      What the recorded tests didn't cover is the Developer ID build, they having run on an ad-hoc
-      one: `make release-test` boots a macOS and a Linux guest with the hobo it installed and runs a
-      command in each (`scripts/guest-check.sh`). `FULL_TEST=1` runs all the tests in the release
-      instead, whatever is recorded; there is no way to release with neither.
+      What the recorded tests didn't cover is the build as a release signs it, they having run on a
+      development one: `make release-test` boots a macOS and a Linux guest with the hobo it
+      installed and runs a command in each (`scripts/guest-check.sh`). `FULL_TEST=1` runs all the
+      tests in the release instead, whatever is recorded; there is no way to release with neither.
       `UNPUSHED=1` releases this repo's own `main` instead, also with all the tests, since the
       runner tests only what is on origin: a security fix pushed first, to be tested, would be
       public before the version that has it. The tag, pushed only after the yes, is what makes the
