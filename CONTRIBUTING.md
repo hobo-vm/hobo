@@ -44,6 +44,10 @@ make integration-test
 
 - `HOBO_MACOS_VM=`, `HOBO_LINUX_VM=` or `HOBO_WINDOWS_VM=` set empty leaves that guest out. A kept VM
   that is missing fails its tests rather than skipping them.
+- `make test-vms` leaves a kept VM that is already there as it is, so a change to its recipe
+  (`Tests/HoboVMTests/recipes`) doesn't reach it. The recipes give each guest 4 GB of memory, for a Mac
+  with 16 GB: `hobo set macos27 --memory 4GB` brings one built with more down to that, as it does
+  `windows11`. For any other change, delete the kept VM and build it again.
 - The iOS simulator test makes its own simulator, so it needs Xcode with an iOS runtime
   (`xcodebuild -downloadPlatform iOS`). `HOBO_IOS_SIMULATOR=` set empty leaves it out.
 - The Android emulator test makes its own emulator, so it needs the Android SDK's `emulator`,
