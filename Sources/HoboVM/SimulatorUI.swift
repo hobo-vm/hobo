@@ -278,6 +278,19 @@ final class SimulatorUIDevice: @unchecked Sendable {
         send(message)
     }
 
+    /// Whether the device sleeps with its screen dark, which SpringBoard keeps as a notification's
+    /// state; nil when the device doesn't say.
+    func screenIsBlanked() -> Bool? {
+        let name = "darwinNotificationGetState:name:error:"
+        guard device.responds(to: NSSelectorFromString(name)) else { return nil }
+        typealias GetState = @convention(c) (AnyObject, Selector, UnsafeMutablePointer<UInt64>, NSString, UnsafeMutablePointer<NSError?>?) -> Bool
+        var state: UInt64 = 0
+        var error: NSError?
+        guard objcMethod(device, name, as: GetState.self)(device, NSSelectorFromString(name), &state, "com.apple.springboard.hasBlankedScreen", &error)
+        else { return nil }
+        return state != 0
+    }
+
     /// Turns the device: a GraphicsServices device-orientation event (50, with the host's flag)
     /// to its PurpleWorkspacePort, laid out as idb's `FBSimulatorPurpleHID` lays it out: the event's
     /// type right after the Mach header, its data's size at 0x48 and the orientation at 0x4c.
@@ -756,6 +769,7 @@ final class SimulatorBackend: UIBackend {
     func showKeyboard(_ shown: Bool) throws { try device.connectHardwareKeyboard(!shown) }
 
     func press(_ button: HoboUI.Button.Which, hold seconds: Double, count: Int) throws {
+        let asleep = button == .lock ? device.screenIsBlanked() : nil
         for press in 0..<count {
             // Well inside the double-press time iOS allows, which an app switcher needs.
             if press > 0 { pause(0.1) }
@@ -763,6 +777,16 @@ final class SimulatorBackend: UIBackend {
             pause(seconds)
             device.button(button, down: false)
         }
+        // iOS ignores a lock press that comes while the device is still going to sleep, so one right
+        // after this, meant to wake it, would leave it asleep: this ends once the screen has changed.
+        // A longer hold or a double press does something else (Siri, Wallet).
+        if button == .lock, count == 1, seconds < 0.5, let asleep { waitForScreen(blanked: !asleep) }
+    }
+
+    /// Waits for the screen to go dark or light up, which takes a second or two, and gives up after five.
+    private func waitForScreen(blanked: Bool) {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while device.screenIsBlanked() == !blanked, ContinuousClock.now < deadline { pause(0.05) }
     }
 
     func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }

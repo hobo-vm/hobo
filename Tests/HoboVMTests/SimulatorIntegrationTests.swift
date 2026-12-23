@@ -100,9 +100,10 @@ struct SimulatorIntegrationTests {
     /// Option's dead keys, and pasted), keys, a scroll, the on-screen keyboard, turning, a long press,
     /// the Home and lock buttons, screenshots of an app and an element, and the probe app's sheet.
     private func driveTheUI(_ session: WindowsSession, work: URL) throws {
-        func ui(_ arguments: String...) throws -> String {
+        // Reported at the step that called it: several wait for the same thing.
+        func ui(_ arguments: String..., at step: SourceLocation = #_sourceLocation) throws -> String {
             let result = try session.run(["ui", "sim"] + arguments)
-            try #require(result.status == 0, "hobo ui \(arguments.joined(separator: " ")): \(result.text)")
+            try #require(result.status == 0, "hobo ui \(arguments.joined(separator: " ")): \(result.text)", sourceLocation: step)
             return result.text
         }
         func generalY() throws -> Int {
@@ -192,6 +193,11 @@ struct SimulatorIntegrationTests {
         _ = try ui("wait", "--text", "Photos", "--role", "button")
         _ = try ui("button", "lock")
         _ = try ui("wait", "--gone", "--text", "Photos", "--role", "button")
+        _ = try ui("button", "lock")
+        _ = try ui("button", "home")
+        _ = try ui("wait", "--text", "Photos", "--role", "button")
+        // Back to back too: iOS ignores a press while it is going to sleep, so button lock waits for that (hobo-3ar).
+        _ = try ui("button", "lock")
         _ = try ui("button", "lock")
         _ = try ui("button", "home")
         _ = try ui("wait", "--text", "Photos", "--role", "button")

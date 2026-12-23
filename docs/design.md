@@ -1360,7 +1360,9 @@ global VMs on 2026-11-01.
         `scroll` a swipe the other way (down shows what is below, as on a Mac). New: `rotate`,
         `keyboard show|hide` (the latter connects or disconnects a hardware keyboard, as
         Simulator.app's menu does) and `button home|lock` (#68: SimulatorKit's
-        `IndigoHIDMessageForButton`, `--count` for the app switcher's double press, `--hold` for Siri). `hover`, `menu`, `choose`, `--right`, `--double`, `--mods` on
+        `IndigoHIDMessageForButton`, `--count` for the app switcher's double press, `--hold` for Siri;
+        iOS ignores a lock press while it is still going to sleep, so `button lock` waits for
+        SpringBoard's `hasBlankedScreen` state to change, hobo-3ar). `hover`, `menu`, `choose`, `--right`, `--double`, `--mods` on
         a touch and `fn` refuse with the reason. Only the app in front can be driven, so `--app`
         names it or fails pointing at `hobo app launch`, and `wait --app` waits for it in front.
       - Points stay in the screenshot's pixels; touches go in portrait device points, mapped by

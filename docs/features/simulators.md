@@ -153,7 +153,9 @@ hobo screenshot iphone --ref e9 -o button.png
   touch-screen counterpart, and refuse with the reason.
 - `button home` works on a device with Face ID too, which has no Home button: it goes home as a
   swipe up would. After `button lock`, a second `button lock` wakes the device and
-  `button home` unlocks it.
+  `button home` unlocks it. On a device that is still asleep, `button home` only wakes it, and a
+  second one unlocks it. `button lock` returns once the screen has gone dark or lit up, which takes
+  a second or two.
 
 ## Its window
 
