@@ -17,7 +17,7 @@ and update it when a decision changes.
 | --- | --- |
 | `swift build` | Debug build |
 | `make test` | README and Windows backend checks, the docs site's checks (`make site-test`), the scripts' own tests, `swift test`, and `go test` in `Agent/` |
-| `make sign` | Release build staged in `.build/hobo` (`bin/hobo`, `share/hobo`), signed ad hoc (or with `HOBO_SIGN_IDENTITY`), the CLI with the virtualization entitlement |
+| `make sign` | Release build staged in `.build/hobo` (`bin/hobo`, `share/hobo`), signed (see [Signing](#signing)), the CLI with the virtualization entitlement |
 | `make install` | `make sign`, then copies it under `/usr/local` (`PREFIX`), uninstalling a hobo Homebrew installed |
 | `make install-release` | The way back: installs the newest release with Homebrew (`brew install hobo-vm/tap/hobo`, or `brew upgrade`), then removes the `make install` copy under `PREFIX`, and says which hobo is now on `PATH` |
 | `make help` | Every target |
@@ -26,6 +26,19 @@ After either switch, a shell that already ran `hobo` remembers the old path: run
 or open a new one, or bash fails with `No such file or directory`.
 
 `make test` is what a change has to pass. It needs no VMs.
+
+### Signing
+
+`make sign`, and so every target that builds on it, signs with the first Developer ID Application
+certificate in your keychain, and ad hoc when there is none, which works too. The difference is what
+macOS remembers: it takes every ad-hoc build for a new app, and asks again for whatever you allowed
+the last one, while builds signed with a Developer ID are all one app. `HOBO_SIGN_IDENTITY` names
+another identity, and `HOBO_SIGN_IDENTITY=-` signs ad hoc. Only a named identity adds Apple's secure
+timestamp, which needs the network and which only a release needs.
+
+An Android emulator can put up one dialog of its own, for `qemu-system-aarch64-headless`, when an
+app in it looks for devices on the local network. It is Google's program under Google's signature,
+so one answer lasts, and hobo works the same either way.
 
 ### Tests that boot VMs
 

@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import HoboVM
 
-/// Every ssh and scp to a guest goes through `DisclaimedProcess`. Needs no VM, so it runs without
-/// HOBO_INTEGRATION.
+/// Every ssh and scp to a guest goes through `DisclaimedProcess`, and so do an Android emulator and
+/// its adb server (`HostChild`). Needs no VM, so it runs without HOBO_INTEGRATION.
 @Suite struct DisclaimedProcessTests {
     @Test func reportsTheExitStatus() async throws {
         let process = try DisclaimedProcess.spawn("/bin/sh", ["-c", "exit 7"])
@@ -42,5 +42,30 @@ import Testing
 
     @Test func aMissingExecutableThrows() {
         #expect(throws: VMError.self) { try DisclaimedProcess.spawn("/nonexistent/hobo-test", []) }
+    }
+
+    @Test func theChildIsResponsibleForItself() async throws {
+        typealias ResponsiblePID = @convention(c) (pid_t) -> pid_t
+        let symbol = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid"))
+        let responsible = unsafeBitCast(symbol, to: ResponsiblePID.self)
+        let process = try DisclaimedProcess.spawn("/bin/sleep", ["60"])
+        #expect(responsible(process.pid) == process.pid)
+        process.terminate()
+        _ = await process.waitForExit()
+    }
+
+    @Test func aHostChildLogsItsOutputAndReportsItsExit() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "hobo-child-\(UUID().uuidString)")
+        #expect(FileManager.default.createFile(atPath: file.path, contents: nil))
+        defer { try? FileManager.default.removeItem(at: file) }
+        let log = try FileHandle(forWritingTo: file)
+        let child = try HostChild(
+            URL(filePath: "/bin/sh"), ["-c", #"echo "$GREETING"; echo oops >&2; exit 7"#], environment: ["GREETING": "hi"], log: log
+        )
+        try log.close()
+        let deadline = Date.now.addingTimeInterval(10)
+        while child.exitStatus == nil, Date.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(child.exitStatus == 7)
+        #expect(try String(contentsOf: file, encoding: .utf8) == "hi\noops\n")
     }
 }

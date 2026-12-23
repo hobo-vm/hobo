@@ -235,24 +235,23 @@ final class AndroidEmulator: HostedDevice {
     }
 }
 
-/// A long-running child process, whose output goes to a log.
+/// A long-running child process, whose output goes to a log. Spawned with responsibility disclaimed
+/// (`DisclaimedProcess`), so that what an app in the emulator does on the local network is the
+/// emulator's to be allowed, under Google's signature, and not hobo's.
 final class HostChild: Sendable {
     private final class Exit: Sendable { let status = Mutex<Int32?>(nil) }
     private let exit = Exit()
 
     init(_ executable: URL, _ arguments: [String], environment: [String: String], log: FileHandle) throws {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = arguments
-        process.environment = ProcessInfo.processInfo.environment.merging(environment) { _, added in added }
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = log
-        process.standardError = log
-        process.terminationHandler = { [exit] process in
-            let status = process.terminationReason == .uncaughtSignal ? 128 + process.terminationStatus : process.terminationStatus
+        let output = DisclaimedProcess.Stream.fileDescriptor(log.fileDescriptor)
+        let process = try DisclaimedProcess.spawn(
+            executable.path, arguments, environment: ProcessInfo.processInfo.environment.merging(environment) { _, added in added },
+            stdout: output, stderr: output
+        )
+        Task { [exit] in
+            let status = await process.waitForExit()
             exit.status.withLock { $0 = status }
         }
-        try process.run()
     }
 
     /// Its exit status once it has exited, 128 + the signal if one ended it.

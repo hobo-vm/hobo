@@ -167,10 +167,12 @@ public struct Adb: Sendable {
 
     /// The server's own command line, for the AVD `id`, which marks it as that one's. It is told to
     /// take only a USB device that isn't there, and the variables keep it off the emulators and
-    /// wireless devices it would otherwise look for.
+    /// wireless devices it would otherwise look for. `ADB_MDNS` is what stops it looking:
+    /// `ADB_MDNS_AUTO_CONNECT` alone has it search the local network all the same, for which macOS
+    /// asks the user to allow hobo, whose child it is.
     public static func serverArguments(ports: AndroidPorts, id: String) -> [String] {
         ["-P", String(ports.server), AndroidProcess.serverMark, id, "nodaemon", "server"]
     }
 
-    public static let serverEnvironment = ["ADB_LOCAL_TRANSPORT_MAX_PORT": "5554", "ADB_MDNS_AUTO_CONNECT": "0"]
+    public static let serverEnvironment = ["ADB_LOCAL_TRANSPORT_MAX_PORT": "5554", "ADB_MDNS": "0", "ADB_MDNS_AUTO_CONNECT": "0"]
 }

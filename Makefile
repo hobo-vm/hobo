@@ -1,4 +1,3 @@
-HOBO_SIGN_IDENTITY ?= -
 RELEASE := .build/release
 # Laid out as Homebrew lays out a formula (docs/design.md decision 22): the CLI in bin/hobo and the
 # payloads (agents, hobo-ui, Windows boot files and scripts, VM icon signs) in share/hobo beside it.
@@ -15,13 +14,18 @@ help: ## List targets
 build: ## Release build
 	swift build -c release
 
-# The staged tree, signed ad hoc unless HOBO_SIGN_IDENTITY names an identity (make release uses its
-# Developer ID). Its Mach-O files are signed with the hardened runtime, and with a secure timestamp
-# under an identity, which notarization needs of each: the CLI with the virtualization entitlement,
-# and the two that run in macOS guests.
+# The staged tree, signed with the identity HOBO_SIGN_IDENTITY names ("-" is ad hoc), else with the
+# first Developer ID in the keychain, else ad hoc. macOS takes each ad-hoc build for a new app, and
+# asks again for what the last was allowed; under a Developer ID they are all one app. Its Mach-O
+# files are signed with the hardened runtime: the CLI with the virtualization entitlement, and the two
+# that run in macOS guests. Under a named identity, as in make release, each gets a secure timestamp
+# too, which notarization needs; under one found here none does, so a build needs no network.
 GUEST_MACHO := $(STAGE)/share/hobo/hobo-ui $(STAGE)/share/hobo/hobo-agent-darwin
+# By its SHA-1, as a renewed certificate has the name of the one before it.
+FOUND_IDENTITY = $(shell security find-identity -v -p codesigning 2>/dev/null | awk '/"Developer ID Application: / {print $$2; exit}')
 # filter-out, not filter: an identity's name is several words, and one of them may be a "-".
-CODESIGN = codesign --force --sign "$(HOBO_SIGN_IDENTITY)" --options runtime $(if $(filter-out -,$(HOBO_SIGN_IDENTITY)),--timestamp)
+SIGN_AS = $(if $(HOBO_SIGN_IDENTITY),"$(HOBO_SIGN_IDENTITY)" $(if $(filter-out -,$(HOBO_SIGN_IDENTITY)),--timestamp),"$(or $(FOUND_IDENTITY),-)" --timestamp=none)
+CODESIGN = codesign --force --options runtime --sign $(SIGN_AS)
 sign: build ## Stage .build/hobo (bin/hobo, share/hobo) and sign it: the CLI with the virtualization entitlement
 	rm -rf $(STAGE)
 	install -d $(STAGE)/bin $(STAGE)/share/hobo
