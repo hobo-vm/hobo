@@ -11,7 +11,7 @@ import Testing
 /// out; a Mac with no iOS runtime fails it rather than skip it. Simulators go to a temp `HOBO_VMS`,
 /// as in `HoboVMIntegrationTests`, and Simulator.app must never open: hobo draws a simulator's
 /// window itself, and opens it here behind every other window without activating.
-@Suite(.enabled(if: integrationEnabled && environment["HOBO_IOS_SIMULATOR"] != ""), .serialized)
+@Suite(.enabled(if: integrationEnabled && environment["HOBO_IOS_SIMULATOR"] != ""), .serialized, .oneGuestAtATime)
 struct SimulatorIntegrationTests {
     /// A command-line program in an app bundle: all a simulator needs to install and launch it.
     /// It stays up a moment, since the simulator may start an app that exits at once a second time,

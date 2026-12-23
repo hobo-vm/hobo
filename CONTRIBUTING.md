@@ -48,6 +48,9 @@ make integration-test
   (`xcodebuild -downloadPlatform iOS`). `HOBO_IOS_SIMULATOR=` set empty leaves it out.
 - The Android emulator test makes its own emulator, so it needs the Android SDK's `emulator`,
   `platform-tools` and an `arm64-v8a` system image. `HOBO_ANDROID_EMULATOR=` set empty leaves it out.
+- The guests are tested one after another, so that a Mac with 16 GB of memory can run them all. A
+  suite that boots a guest says so with `.oneGuestAtATime` (`Tests/HoboVMTests/OneGuestAtATime.swift`);
+  the others run alongside.
 - A Mac runs at most two macOS guests at once, so `make integration-test` takes a host-wide lock,
   and runs from different checkouts queue. Inside it, before the tests and after them, it stops the
   VMs a killed run of this checkout left running (`scripts/stop-test-vms.sh`): a test that is

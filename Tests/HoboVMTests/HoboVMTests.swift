@@ -10,7 +10,7 @@ import Testing
 let environment = ProcessInfo.processInfo.environment
 let integrationEnabled = environment["HOBO_INTEGRATION"] == "1"
 
-@Suite(.enabled(if: integrationEnabled), .serialized) struct HoboVMIntegrationTests {
+@Suite(.enabled(if: integrationEnabled), .serialized, .oneGuestAtATime) struct HoboVMIntegrationTests {
     /// `hobo init` writes a recipe that `hobo validate` accepts.
     @Test func initWritesAValidRecipe() throws {
         let hobo = try #require(environment["HOBO_BIN"], "run via make integration-test")
