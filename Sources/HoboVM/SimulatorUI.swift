@@ -283,7 +283,8 @@ final class SimulatorUIDevice: @unchecked Sendable {
     func screenIsBlanked() -> Bool? {
         let name = "darwinNotificationGetState:name:error:"
         guard device.responds(to: NSSelectorFromString(name)) else { return nil }
-        typealias GetState = @convention(c) (AnyObject, Selector, UnsafeMutablePointer<UInt64>, NSString, UnsafeMutablePointer<NSError?>?) -> Bool
+        // Autoreleasing, as the error comes back unretained: a plain pointer would release it twice and crash.
+        typealias GetState = @convention(c) (AnyObject, Selector, UnsafeMutablePointer<UInt64>, NSString, AutoreleasingUnsafeMutablePointer<NSError?>?) -> Bool
         var state: UInt64 = 0
         var error: NSError?
         guard objcMethod(device, name, as: GetState.self)(device, NSSelectorFromString(name), &state, "com.apple.springboard.hasBlankedScreen", &error)
