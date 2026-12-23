@@ -1496,8 +1496,8 @@ global VMs on 2026-11-01.
     unaffected: each belongs to its `_vm-run` process.
     `start` refuses a binary without the virtualization entitlement, since a VM process failing
     that way would only say so in its log.
-23. **Layout.** One Swift package, with `hobo ui`'s in a local one beside it (`HoboUI/`), whose `hobo` executable is installed with its payloads
-    (decision 22):
+23. **Layout.** One Swift package, whose `hobo` executable is installed with its payloads
+    (decision 22), and a local one it depends on, `HoboUI/`, for `hobo ui` (decision 17):
     - `HoboCore`: recipes, the VM store (`VMStore`: bundle paths, names, list, rename, delete) and
       `config.json` (`VMConfig`), image index, provisioners
     - `HoboVM`: VM bundles (`VMBundle`: `MacVMBundle`, `LinuxVMBundle`, `WindowsVMBundle`, each
@@ -1505,8 +1505,8 @@ global VMs on 2026-11-01.
       process (`VMRunner`), display, and the host's side of the guest channel (`GuestShell`:
       `GuestAgent`, `GuestSSH`)
     - `Agent`: hobo-agent, in Go, built as resources of `HoboVM` by `HoboAgentPlugin` (decision 15)
-    - `HoboUICore` and `hobo-ui`, in the package `HoboUI/`: `hobo ui`'s commands and the guest-side driver, a resource of
-      `HoboVM` through `HoboUIPlugin` (decision 17)
+    - `HoboUICore` and `hobo-ui`, in `HoboUI/`: `hobo ui`'s commands and the guest-side driver, a
+      resource of `HoboVM` through `HoboUIPlugin` (decision 17)
     - `HoboControl`: client ↔ VM-process socket protocol, and the client side of `start`/`stop` (`VMLifecycle`)
     - `HoboMCP`: MCP tools
     - `hobo`: CLI plus hidden `_vm-run` and `mcp` subcommands
