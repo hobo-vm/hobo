@@ -29,6 +29,8 @@ says how the file is kept).
 - `hobo ui` on a Windows guest no longer now and then fails with `Could not open the process token (COMException)` when an app or one of its windows closes or crashes while hobo reads it: it reads again (#136)
 - `hobo ui <simulator> button lock` twice and then `button home` unlocks an iOS simulator, as the docs say, however quickly they follow each other. The second `button lock` could be lost while the device was still going to sleep, which left it at the lock screen. `button lock` now returns once the screen has gone dark or lit up, a second or two later. A simulator that is already running gets this when it next starts (hobo-3ar)
 - When Xcode's simulator frameworks refuse something hobo asks of an iOS simulator, such as `hobo ui <simulator> rotate`, hobo reports the reason, where the simulator's process could crash (hobo-d8d)
+- Starting an Android emulator no longer has macOS ask whether to allow hobo to find devices on local networks, which it did again for each ad-hoc build from source. An app in the emulator that looks for devices on your network can still bring up that question, once, for `qemu-system-aarch64-headless`, Google's emulator (hobo-27a)
+- `make sign` and `make install` sign hobo with the Developer ID in your keychain when there is one, so macOS takes each build from source for the same app. Without one they sign ad hoc, as before, and `HOBO_SIGN_IDENTITY=-` asks for that (hobo-27a)
 
 ## 0.11.0 - 2026-12-19
 

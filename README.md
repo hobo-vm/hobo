@@ -291,8 +291,8 @@ Building needs Xcode 27 (Swift 6.4+) and `brew install lld go`: the Windows boot
 guest agent are compiled from source during the build.
 
 ```sh
-make install                 # release build, ad-hoc signed: /usr/local/bin/hobo and /usr/local/share/hobo
-HOBO_SIGN_IDENTITY="Developer ID Application: …" make install
+make install                 # release build, signed with your Developer ID or else ad hoc: /usr/local/bin/hobo and /usr/local/share/hobo
+HOBO_SIGN_IDENTITY="Developer ID Application: …" make install   # sign with another identity
 make sign                    # stage and sign .build/hobo (bin/hobo, share/hobo) without installing it
 PREFIX=~/.local make install # install somewhere else
 make install-release         # back to the release: brew install hobo-vm/tap/hobo, and remove the make install copy
