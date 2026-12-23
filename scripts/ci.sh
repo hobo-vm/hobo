@@ -411,7 +411,7 @@ vm_tests() {
 
 after_merge() {
     local status holder
-    if ! final "$(state_of hobo/test)"; then
+    if ! has_result hobo/test; then
         set_status hobo/test pending "running"
         status=0
         step test.log make test || status=$?
@@ -496,7 +496,7 @@ nightly() {
         step "nightly-test-$i.log" make test || status=$?
         pass test "nightly-test-$i.log" "make test" "$status"
         # The commit's own result too, when no run after a merge got to it.
-        if [ "$i" -eq 1 ] && ! final "$(state_of hobo/test)"; then
+        if [ "$i" -eq 1 ] && ! has_result hobo/test; then
             single hobo/test "make test" "nightly-test-$i.log" "$status" reported
         fi
     done
@@ -521,7 +521,7 @@ nightly() {
             vm_pass_at_night nightly-builds.log build-test || status=$?
             if [ "$status" -ne "$NOT_RUN" ]; then
                 pass builds nightly-builds.log "make build-test" "$status"
-                if [ -n "$MACOS" ] && ! final "$(state_of hobo/build-tests)"; then
+                if [ -n "$MACOS" ] && ! has_result hobo/build-tests; then
                     single hobo/build-tests "make build-test" nightly-builds.log "$status" reported
                 fi
             fi
@@ -532,7 +532,7 @@ nightly() {
             vm_pass_at_night "nightly-vm-$i.log" integration-test || status=$?
             [ "$status" -ne "$NOT_RUN" ] || break
             pass vm "nightly-vm-$i.log" "make integration-test" "$status"
-            if [ "$i" -eq 1 ] && [ -n "$MACOS" ] && ! final "$(state_of hobo/vm-tests)"; then
+            if [ "$i" -eq 1 ] && [ -n "$MACOS" ] && ! has_result hobo/vm-tests; then
                 single hobo/vm-tests "make integration-test" "nightly-vm-$i.log" "$status" reported
             fi
             [ "$i" -eq "$NIGHTLY_VM_RUNS" ] || sleep "$NIGHTLY_PAUSE"

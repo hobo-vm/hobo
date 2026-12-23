@@ -507,10 +507,24 @@ touch "$data/post-fails"
 ci tick
 check "results GitHub didn't take are not on the commit" [ -z "$(status_of hobo/test)" ]
 check "and the build tests that aren't needed don't run for it" [ "$(made)" = "$(printf 'make %s\n' test integration-test)" ]
-rm "$data/post-fails" "$data/make.log"
+rm "$data/make.log"
+ci tick
+check "while GitHub still takes none, a tick runs no tests again" [ ! -e "$data/make.log" ]
+rm "$data/post-fails"
 ci tick
 check "the next tick posts them" [ "$(status_of hobo/test)$(status_of hobo/vm-tests)" = "success: passedsuccess: passed" ]
 check "without running the tests again" [ ! -e "$data/make.log" ]
+
+reset
+swift_failure 'guestCopy()' >"$data/make-test"
+touch "$data/post-fails"
+ci tick
+rm "$data/make-test"
+printf 'NIGHTLY_TEST_RUNS=1\nNIGHTLY_VM_RUNS=1\nNIGHTLY_PAUSE=0\n' >"$ci_home/config"
+ci nightly
+rm "$data/post-fails" "$ci_home/config"
+ci after-merge
+check "a failure GitHub didn't take isn't replaced by a nightly's pass" [ "$(status_of hobo/test)" = "failure: failed: guestCopy() (hobo-101)" ]
 
 # --- the todos out of reach ---
 
