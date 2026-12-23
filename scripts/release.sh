@@ -5,7 +5,8 @@
 # It runs no tests of its own: the runner that tests main (scripts/ci.sh) recorded what it found on
 # that commit, and the release refuses unless its tests passed there. The release's own commit, on
 # top of it, changes only ChangeLog.md. FULL_TEST=1 doesn't ask for the recorded result, and runs
-# `make test` and `make integration-test` here instead, on the build signed for the release.
+# `make test`, `make integration-test` and `make build-test` here instead, on the build signed for
+# the release.
 #
 # UNPUSHED=1 releases the newest commit of this repo's own main instead, for a fix that mustn't be
 # public before the version that has it. Nothing is recorded for a commit that isn't on origin, so
@@ -24,10 +25,11 @@
 # version (scripts/version.sh). `make release-test` then builds it signed with hobo's Developer ID,
 # packages it, installs the formula with Homebrew from the local tarball, and boots a macOS and a
 # Linux guest with the hobo that installed (scripts/guest-check.sh): the recorded tests ran on a
-# build signed ad hoc. Last, Apple notarizes the tarball's binaries (scripts/notarize.sh). The
-# identity is HOBO_SIGN_IDENTITY, or else the one Developer ID Application identity in the
-# keychain; the notary service is signed in to with the App Store Connect API key that ASC_ENV
-# describes (scripts/notarize.sh says where it lives). Both are checked before the build.
+# development build, not signed as a release is. Last, Apple notarizes the tarball's binaries
+# (scripts/notarize.sh). The identity is HOBO_SIGN_IDENTITY, or else the one Developer ID
+# Application identity in the keychain; the notary service is signed in to with the App Store
+# Connect API key that ASC_ENV describes (scripts/notarize.sh says where it lives). Both are checked
+# before the build.
 #
 # If any of that fails, or you answer no at the prompt, the clone is deleted, and nothing has left
 # this machine. Ctrl-C does the same at any point before publishing: it says so at once, stops the
@@ -66,8 +68,8 @@ STEP_NAME=""
 # so a step stopped from the handler couldn't be killed with a second Ctrl-C.
 INTERRUPTED=""
 
-# Runs a long step (make test, make integration-test, make release-test) in a process group of its
-# own and waits for it. Bash runs a trap only once a foreground command has exited, so a step that
+# Runs a long step (make test, make integration-test, make build-test, make release-test) in a
+# process group of its own and waits for it. Bash runs a trap only once a foreground command has exited, so a step that
 # doesn't stop at Ctrl-C would hold the trap back with nothing said; a `wait` is interrupted at
 # once. The step gets back the default SIGINT that an asynchronous command starts without; in a
 # group of its own, the terminal's Ctrl-C doesn't reach it, and stop_step sends it one instead.
@@ -272,6 +274,7 @@ git tag -a "$TAG" -m "hobo ${VERSION}"
 if [ -n "${FULL_TEST:-}" ]; then
     run_step make test
     run_step make integration-test
+    run_step make build-test
 fi
 run_step make release-test
 # package.sh names the tarball after the version the binary reports, so this is also the check

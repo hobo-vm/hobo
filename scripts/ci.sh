@@ -1,8 +1,8 @@
 #!/bin/bash
 # Tests `main` on the Mac that does hobo's testing, with nobody asking: after merges and every
 # night. Each result is a commit status on the commit it ran on (hobo/test, hobo/vm-tests,
-# hobo/nightly), which `make release` goes by instead of testing, and a failure files a todo, or adds
-# to the open one for that test. docs/design.md decision 30 says why it works this way.
+# hobo/build-tests, hobo/nightly), which `make release` goes by instead of testing, and a failure
+# files a todo, or adds to the open one for that test. docs/design.md decision 30 says why it works this way.
 #
 #   ci.sh install        Clone the repo to ~/.hobo/ci/checkout and load a LaunchAgent that runs
 #                        `tick` every five minutes (make ci-install)
@@ -10,9 +10,9 @@
 #   ci.sh tick           What the LaunchAgent runs: `nightly` once a night, between NIGHTLY_START
 #                        and NIGHTLY_END, and `after-merge` otherwise
 #   ci.sh after-merge    `make test` and `make integration-test` on the newest main, each unless
-#                        that commit already has its result
+#                        that commit already has its result, and `make build-test` when it needs it
 #   ci.sh nightly        `make test` several times, the kept VMs' recipes built from scratch and
-#                        tested, then `make integration-test` several times
+#                        tested, `make build-test`, then `make integration-test` several times
 #   ci.sh status [SHA]   Print the results of a commit (default: origin/main here), and the open
 #                        test failures. Exits 0 when its tests passed, 1 when one failed, 2 when
 #                        one hasn't run yet or is running, 3 when GitHub couldn't be asked
@@ -30,13 +30,20 @@
 # Mac not ready for its tests (the screen locked, no macOS VM slot, a kept VM in use), the run
 # doesn't wait inside the lock: it asks again later, as for a taken lock, and files nothing.
 #
+# The build tests. `make build-test` builds each guest OS from scratch, which takes long and tests
+# only what few changes touch. So a commit is given a pass without a run when nothing they cover
+# (scripts/build-test-needed.sh) changed since the last commit they passed on, which
+# ~/.hobo/ci/build-tests-passed names. A failure, a nightly's too, deletes that file, so they
+# then run on each new main until they pass. The nightly always runs them, for what breaks from
+# outside.
+#
 # Todos. Failures are filed in the project's Beads database, and the macOS VM slot is read there.
 # The runner has a copy of its own in ~/.hobo/ci/todos, which install makes from the Beads remote
 # of the checkout it is run from. It is synced before the slot is read and around each failure
 # filed; one that couldn't be sent then goes with the next run.
 #
 # ~/.hobo/ci/config, a shell file, may set:
-#   HOBO_WINDOWS_ISO    a Windows on Arm installer: without it the nightly builds no Windows VM
+#   HOBO_WINDOWS_ISO    a Windows on Arm installer: without it no run builds a Windows VM
 #   NIGHTLY_TEST_RUNS   passes of make test in a nightly (5)
 #   NIGHTLY_VM_RUNS     passes of make integration-test in a nightly (3)
 #   NIGHTLY_START, NIGHTLY_END   the hours a nightly may start in and must stop by (1, 7)
@@ -51,6 +58,8 @@ CHECKOUT="$CI_HOME/checkout"
 TODOS="$CI_HOME/todos"
 LABEL="com.hobo.ci"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+# The last commit the build tests passed on, while they haven't failed since.
+BUILDS_PASSED="$CI_HOME/build-tests-passed"
 TODO_PREFIX="Test failure on main: "
 # The VMs a nightly builds from the kept VMs' recipes and deletes again. delete_fresh deletes
 # these names and no others.
@@ -60,7 +69,7 @@ FRESH_LINUX="nightly-linux"
 FRESH_WINDOWS="nightly-windows"
 # lockf's status when the lock is taken (EX_TEMPFAIL).
 BUSY=75
-# vm_pass's status when make integration-test ran no test, the Mac not being ready for them.
+# vm_pass's status when its make target ran no test, the Mac not being ready for them.
 NOT_RUN=76
 TAB=$'\t'
 
@@ -122,6 +131,9 @@ set_status() {
     fi
 }
 
+# has_result CONTEXT: whether the commit has its final result, one GitHub didn't take included.
+has_result() { final "$(state_of "$1")" || [ -f "$LOGS/result-${1#hobo/}" ]; }
+
 # Posts the results an earlier run reached on this commit and GitHub doesn't have.
 post_kept_results() {
     local kept context
@@ -172,18 +184,23 @@ step() {
     (cd "$CHECKOUT" && "$@") > "$log" 2>&1
 }
 
-# One pass of the integration tests, on the kept VMs unless the arguments name others. Without
-# the macOS guests ($MACOS empty) both kept macOS VMs and the macOS build test are left out. With
-# $WINDOWS_BUILD set, the Windows build test runs too, from the ISO. Its status is the tests', or
+# One pass of the VM tests: TARGET is integration-test, on the kept VMs unless the arguments name
+# others, or build-test, which builds Windows when there is an ISO. Without the macOS guests
+# ($MACOS empty) both kept macOS VMs or the macOS build are left out. Its status is the tests', or
 # $NOT_RUN when the Mac wasn't ready for them (scripts/integration-test.sh's check, which is told
 # not to wait: it would wait inside the lock); $NOT_READY then says what for.
-vm_pass() { # vm_pass LOG [MAKE ARGUMENT...]
-    local log=$1 command=(env HOBO_INTEGRATION_WAIT=0) status=0
-    shift
-    [ -z "${WINDOWS_BUILD:-}" ] || command+=(HOBO_WINDOWS_ISO="$HOBO_WINDOWS_ISO")
-    [ -n "$MACOS" ] || command+=(HOBO_TEST_SKIP=macOSBuild "HOBO_TEST_GUESTS=linux windows ios android")
-    command+=(make integration-test)
-    [ -n "$MACOS" ] || command+=(HOBO_MACOS_VM= HOBO_MACOS26_VM=)
+vm_pass() { # vm_pass LOG TARGET [MAKE ARGUMENT...]
+    local log=$1 target=$2 command=(env HOBO_INTEGRATION_WAIT=0) status=0
+    shift 2
+    if [ "$target" = build-test ]; then
+        [ -z "$HOBO_WINDOWS_ISO" ] || command+=(HOBO_WINDOWS_ISO="$HOBO_WINDOWS_ISO")
+        command+=(make build-test)
+        [ -n "$MACOS" ] || command+=("HOBO_OS_BUILDS=linux windows")
+    else
+        [ -n "$MACOS" ] || command+=("HOBO_TEST_GUESTS=linux windows ios android")
+        command+=(make "$target")
+        [ -n "$MACOS" ] || command+=(HOBO_MACOS_VM= HOBO_MACOS26_VM=)
+    fi
     step "$log" "${command[@]}" "$@" || status=$?
     # The two ways integration-test.sh says it ran no test, each followed by what it lacked.
     NOT_READY=$(grep -A 1 -E "^integration-test: (no tests were run|can't run the tests)" "$LOGS/$log" |
@@ -194,7 +211,16 @@ vm_pass() { # vm_pass LOG [MAKE ARGUMENT...]
         say "the Mac isn't ready for the VM tests: ${NOT_READY}"
         return "$NOT_RUN"
     fi
-    date +%s > "$CI_HOME/last-vm-result"
+    if [ "$target" = build-test ]; then
+        # Without macOS a pass says too little to go by, and a failure still counts.
+        if [ "$status" -ne 0 ]; then
+            rm -f "$BUILDS_PASSED"
+        elif [ -n "$MACOS" ]; then
+            echo "$SHA" > "$BUILDS_PASSED"
+        fi
+    else
+        date +%s > "$CI_HOME/last-vm-result"
+    fi
     return "$status"
 }
 
@@ -345,33 +371,63 @@ single() {
     fi
 }
 
+# Gives the commit its build tests' result without a run when nothing they cover changed since they
+# last passed.
+skip_build_tests() {
+    local passed needed=0
+    passed=$(cat "$BUILDS_PASSED" 2> /dev/null)
+    if [ -z "$passed" ] || has_result hobo/build-tests; then return 0; fi
+    "$CHECKOUT/scripts/build-test-needed.sh" "$passed" > /dev/null || needed=$?
+    # Any other status than 1, "not needed", is a need or a doubt.
+    [ "$needed" -ne 1 ] ||
+        set_status hobo/build-tests success "not needed: nothing they cover changed since ${passed:0:8}, where they passed"
+}
+
+# vm_tests_wait WHAT_FOR: says what the VM tests and the build tests, those with no result, wait for.
+vm_tests_wait() {
+    local context
+    for context in hobo/vm-tests hobo/build-tests; do
+        has_result "$context" || set_status "$context" pending "waiting for $1"
+    done
+}
+
+# vm_tests CONTEXT TARGET LOG: one of the two on this commit, unless it has its result. Fails when
+# they have to wait.
+vm_tests() {
+    local context=$1 target=$2 log=$3 status=0
+    ! has_result "$context" || return 0
+    if ! lock_free; then
+        vm_tests_wait "the integration tests' lock"
+        return 1
+    fi
+    set_status "$context" pending "running"
+    MACOS=1
+    vm_pass "$log" "$target" || status=$?
+    if [ "$status" -eq "$NOT_RUN" ]; then
+        vm_tests_wait "the Mac: ${NOT_READY}"
+        return 1
+    fi
+    single "$context" "make $target" "$log" "$status"
+}
+
 after_merge() {
     local status holder
-    if ! final "$(state_of hobo/test)"; then
+    if ! has_result hobo/test; then
         set_status hobo/test pending "running"
         status=0
         step test.log make test || status=$?
         single hobo/test "make test" test.log "$status"
     fi
-    final "$(state_of hobo/vm-tests)" && return 0
+    skip_build_tests
+    has_result hobo/vm-tests && has_result hobo/build-tests && return 0
     holder=$(slot_holder) || { say "couldn't sync the todos to see who holds the macOS VM slot; no VM tests this time"; return 0; }
     if [ -n "$holder" ]; then
-        set_status hobo/vm-tests pending "waiting for ${holder}, which holds the macOS VM slot"
+        vm_tests_wait "${holder}, which holds the macOS VM slot"
         return 0
     fi
-    if ! lock_free; then
-        set_status hobo/vm-tests pending "waiting for the integration tests' lock"
-        return 0
-    fi
-    set_status hobo/vm-tests pending "running"
-    MACOS=1
-    status=0
-    vm_pass vm-tests.log || status=$?
-    if [ "$status" -eq "$NOT_RUN" ]; then
-        set_status hobo/vm-tests pending "waiting for the Mac: ${NOT_READY}"
-        return 0
-    fi
-    single hobo/vm-tests "make integration-test" vm-tests.log "$status"
+    vm_tests hobo/vm-tests integration-test vm-tests.log &&
+        vm_tests hobo/build-tests build-test build-tests.log
+    return 0
 }
 
 # --- the nightly --------------------------------------------------------------------------------
@@ -401,8 +457,8 @@ pass() {
 counts() { awk -F '\t' -v k="$1" '$1 == k { ran++; if ($2 == 0) passed++ } END { print ran + 0, passed + 0 }' "$PASSES"; }
 
 # The kept VMs' recipes built from scratch under the nightly's own names, inside the integration
-# lock, and one pass of the tests on them, with the Windows build test when there is an ISO. The
-# VMs are deleted whatever happens. Fails when the lock stayed taken until the cut-off.
+# lock, and one pass of the tests on them. The VMs are deleted whatever happens. Fails when the lock
+# stayed taken until the cut-off.
 fresh_vms() {
     local windows="" status names build=(env)
     if [ -n "$HOBO_WINDOWS_ISO" ]; then
@@ -423,9 +479,7 @@ fresh_vms() {
     pass build nightly-build.log "make test-vms" "$status"
     if [ "$status" -eq 0 ] && ! past_cutoff && wait_for_lock; then
         status=0
-        WINDOWS_BUILD=$HOBO_WINDOWS_ISO
-        vm_pass_at_night nightly-fresh.log "${names[@]}" || status=$?
-        WINDOWS_BUILD=""
+        vm_pass_at_night nightly-fresh.log integration-test "${names[@]}" || status=$?
         [ "$status" -eq "$NOT_RUN" ] || pass fresh nightly-fresh.log "make integration-test" "$status"
     fi
     delete_fresh
@@ -444,7 +498,7 @@ nightly() {
         step "nightly-test-$i.log" make test || status=$?
         pass test "nightly-test-$i.log" "make test" "$status"
         # The commit's own result too, when no run after a merge got to it.
-        if [ "$i" -eq 1 ] && ! final "$(state_of hobo/test)"; then
+        if [ "$i" -eq 1 ] && ! has_result hobo/test; then
             single hobo/test "make test" "nightly-test-$i.log" "$status" reported
         fi
     done
@@ -462,15 +516,25 @@ nightly() {
         fi
     fi
     if [ -z "$waiting" ]; then
-        [ -n "$HOBO_WINDOWS_ISO" ] || notes+="; no Windows build (no ISO)"
+        [ -n "$HOBO_WINDOWS_ISO" ] || notes+="; no Windows ISO"
         past_cutoff || fresh_vms || true
+        if ! past_cutoff && wait_for_lock; then
+            status=0
+            vm_pass_at_night nightly-builds.log build-test || status=$?
+            if [ "$status" -ne "$NOT_RUN" ]; then
+                pass builds nightly-builds.log "make build-test" "$status"
+                if [ -n "$MACOS" ] && ! has_result hobo/build-tests; then
+                    single hobo/build-tests "make build-test" nightly-builds.log "$status" reported
+                fi
+            fi
+        fi
         for ((i = 1; i <= NIGHTLY_VM_RUNS; i++)); do
             if past_cutoff || ! wait_for_lock; then break; fi
             status=0
-            vm_pass_at_night "nightly-vm-$i.log" || status=$?
+            vm_pass_at_night "nightly-vm-$i.log" integration-test || status=$?
             [ "$status" -ne "$NOT_RUN" ] || break
             pass vm "nightly-vm-$i.log" "make integration-test" "$status"
-            if [ "$i" -eq 1 ] && [ -n "$MACOS" ] && ! final "$(state_of hobo/vm-tests)"; then
+            if [ "$i" -eq 1 ] && [ -n "$MACOS" ] && ! has_result hobo/vm-tests; then
                 single hobo/vm-tests "make integration-test" "nightly-vm-$i.log" "$status" reported
             fi
             [ "$i" -eq "$NIGHTLY_VM_RUNS" ] || sleep "$NIGHTLY_PAUSE"
@@ -496,7 +560,7 @@ nightly() {
     [ "$failures" -eq 0 ] || send_todos
 
     summary=""
-    for kind in test build fresh vm; do
+    for kind in test build fresh builds vm; do
         read -r ran passed <<< "$(counts "$kind")"
         [ "$ran" -gt 0 ] || continue
         summary+="${summary:+, }$(kind_name "$kind" short) ${passed}/${ran}"
@@ -516,10 +580,12 @@ kind_name() {
         test) echo "passes of make test" ;;
         build) echo "builds of the kept VMs from scratch" ;;
         fresh) echo "passes of the VM tests on fresh VMs" ;;
+        builds) echo "passes of the build tests" ;;
         vm) echo "passes of the VM tests" ;;
         "test short") echo "make test" ;;
         "build short") echo "fresh builds" ;;
         "fresh short") echo "fresh VM tests" ;;
+        "builds short") echo "build tests" ;;
         "vm short") echo "VM tests" ;;
     esac
 }
@@ -591,7 +657,7 @@ status() {
     [ -n "$sha" ] || sha=$(git rev-parse origin/main) || die "no origin/main here: name a commit"
     lines=$(statuses "$sha") || { echo "ci: couldn't read ${sha:0:8}'s test results from GitHub" >&2; exit 3; }
     echo "main's tests at ${sha:0:8}:"
-    for context in hobo/test hobo/vm-tests hobo/nightly; do
+    for context in hobo/test hobo/vm-tests hobo/build-tests hobo/nightly; do
         line=$(awk -F '\t' -v c="$context" '$1 == c' <<< "$lines")
         state=$(field 2 <<< "$line")
         case "$state" in

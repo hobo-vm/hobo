@@ -426,7 +426,8 @@ global VMs on 2026-11-01.
     (`responsibility_spawnattrs_setdisclaim`, as terminals do), so macOS's Local Network privacy
     sees Apple's `ssh` rather than hobo (decided 2026-11-02): the VM process runs under launchd as
     its own app, an ad-hoc build is a new app on every rebuild, and each one put up an Allow dialog
-    that silently failed every SSH probe until someone clicked it. `hobo exec`/`cp`/`screenshot` go through the
+    that silently failed every SSH probe until someone clicked it. The Android emulator and its adb
+    server are spawned the same way (decision 29). `hobo exec`/`cp`/`screenshot` go through the
     control socket, which renews leases (decision 18); agents should use them rather than raw `ssh`.
     **hobo-agent** (decided 2026-11-08, hobo-yis), replacing SSH for Hobo's own traffic:
     - Why: no network in the way (no DHCP lease to find, no Local Network prompt, a guest with its
@@ -1409,6 +1410,11 @@ global VMs on 2026-11-01.
       the address to `adb connect` to. A listening socket claims each group of ports. hobo names the
       server by address (`-H 127.0.0.1`), since adb given only a port starts a background server when
       none answers, which was left running by a boot that was cut short.
+    - **The local network.** adb's server looks for wireless devices over mDNS, for which macOS put up
+      a Local Network dialog in hobo's name, again for each ad-hoc build; `ADB_MDNS=0` stops that.
+      The traffic of Android's own apps can set one off too, so the server and the emulator are spawned
+      with responsibility disclaimed (`HostChild`), and it is Google's signed emulator that asks,
+      once. A dialog nobody answers fails nothing hobo does (hobo-27a, seen 2026-12-23).
     - **Shutting down** is `sync; svc power shutdown`. `reboot -p` lost settings just written, and
       `svc power shutdown` alone left files written in the last few seconds empty (seen 2026-12-15).
     - **exec, cp, rm** go over adb, as Android's `shell` user. `cp` is a tar stream each way and a
@@ -1432,14 +1438,16 @@ global VMs on 2026-11-01.
     bare build (`swift build`, `swift test`). A VM's launchd plist runs that resolved binary
     (`HoboInstall.cli`), so client and VM process are the same build, and in Homebrew a Cellar path.
     `make sign` stages `.build/hobo/{bin,share/hobo}` from SwiftPM's products and signs its Mach-O
-    files with the hardened runtime, `bin/hobo` with `entitlements.plist` (ad-hoc by default,
-    `HOBO_SIGN_IDENTITY` for Developer ID);
+    files with the hardened runtime, `bin/hobo` with `entitlements.plist` (see Signing);
     `make integration-test` runs the staged binary, so the tests use the installed layout. `make install`
     copies the tree under `PREFIX` (`/usr/local`, with `sudo` if needed).
     **Signing.** An ad-hoc signature can carry `com.apple.security.virtualization`, which isn't a
-    restricted entitlement (so no provisioning profile either way), and that is what dev builds and
-    `make install` use. Nothing on the host keys off hobo's signing identity (no keychain items or
-    TCC grants of its own), so a signature that changes with each build costs nothing.
+    restricted entitlement (so no provisioning profile either way), so anyone can build hobo. But
+    macOS keys what the user allowed to the signature, and an ad-hoc one changes with each build, so
+    each build asks again. So every build is signed with the keychain's Developer ID when it has one,
+    `make sign` and `make install` included, and ad hoc only when it has none (hobo-27a, user's call,
+    2026-12-23). The first is taken when there are several, by its SHA-1. Only an identity that
+    `HOBO_SIGN_IDENTITY` names gets a secure timestamp: a dev build shouldn't need Apple's server.
     A release is signed with a Developer ID and notarized (issue #101, decided 2026-12-18), so that
     Gatekeeper accepts a downloaded hobo and a reader can check where a release came from:
     - What is signed: the tarball's three Mach-O files, `bin/hobo` and the macOS guests' `hobo-ui`
@@ -1521,8 +1529,13 @@ global VMs on 2026-11-01.
       test's own store (`VMStore.clone(from:)`), keeping its launchd job apart from real ones. A
       missing kept VM fails its tests rather than skip them, and `make integration-test` checks for
       one before it starts, along with the screen and the macOS VM slots, which fail tests whatever
-      the change (decided 2026-12-18); building Windows from its ISO, which hobo
-      can't download, stays opt-in (`HOBO_WINDOWS_ISO`).
+      the change (decided 2026-12-18).
+      The build tests (`OSBuildTests`) are a target of their own, `make build-test`, and not in the
+      normal run (decided 2026-12-23, hobo-111): they took 15½ of a full run's 28½ minutes, test
+      only `create`, which most changes don't touch, and fail when a download does. `CONTRIBUTING.md`
+      lists the paths that need them, and `scripts/build-test-needed.sh` reads the list there, so
+      the rule people read is the one the runner goes by. Building Windows also needs its ISO
+      (`HOBO_WINDOWS_ISO`), which hobo can't download.
       macOS guests older than the host are supported back to macOS 15, so a second kept macOS VM,
       `macos26`, gets a test of its own, of only what has to work in an older guest: hobo-agent and
       `hobo ui`. Running the whole macOS test on it too was rejected, for the time it adds to every
@@ -1592,22 +1605,29 @@ global VMs on 2026-11-01.
       the next. Once a night it runs the nightly instead: `make test` five times, the kept VMs'
       recipes built from scratch under names of their own (`nightly-macos` and so on), tested
       once and deleted (a macOS 26 VM among them: create sets up a guest older than macOS 27 through
-      `SeededSetup`, which no other VM test covers), then the VM tests three times, because #75, #80,
-      #94 and #105 each failed only now and then. Rejected: a GitHub Actions self-hosted runner, which on a public repo
+      `SeededSetup`, which no other VM test covers), then the build tests, then the VM tests three
+      times, because #75, #80, #94 and #105 each failed only now and then. Rejected: a GitHub Actions self-hosted runner, which on a public repo
       lets a fork's PR run code on the Mac unless that is locked down, and adds a service to
       keep; and a scheduled Claude session, which spends model usage on every merge.
+    - **The build tests** (decided 2026-12-23, hobo-111) run every night, and after a merge only when
+      a path they cover changed since the last commit they passed on, whose name the runner keeps
+      (`~/.hobo/ci/build-tests-passed`). Otherwise it posts their pass as "not needed", so
+      `make release` still goes by the statuses of one commit and needs no history. The cost is that
+      a break from outside, such as a new Ubuntu image, is caught that night rather than at the
+      release. A failure forgets the last pass, so that a break the nightly found isn't called "not
+      needed" on the next merge.
     - **Where results go.** Commit statuses on the tested commit (`hobo/test`, `hobo/vm-tests`,
-      `hobo/nightly`), which any Mac reads with `gh` and GitHub shows beside the commit. Rejected:
+      `hobo/build-tests`, `hobo/nightly`), which any Mac reads with `gh` and GitHub shows beside the commit. Rejected:
       git notes (every reader fetches another ref, and nothing shows on GitHub) and a file on the
       testing Mac (`make release` may run elsewhere). Logs stay on the testing Mac, 30 days.
     - **`make release`** (#113) goes by them (`ci.sh status`) instead of running the tests again,
       which took 26 of a release's 33 minutes and started it over at any failure. It releases
       `origin/main`'s newest commit, the only one the runner tests, and refuses without a pass. The
       release's own commit changes only `ChangeLog.md`, so its parent's result counts for it.
-      What the recorded tests didn't cover is the Developer ID build, they having run on an ad-hoc
-      one: `make release-test` boots a macOS and a Linux guest with the hobo it installed and runs a
-      command in each (`scripts/guest-check.sh`). `FULL_TEST=1` runs all the tests in the release
-      instead, whatever is recorded; there is no way to release with neither.
+      What the recorded tests didn't cover is the build as a release signs it, they having run on a
+      development one: `make release-test` boots a macOS and a Linux guest with the hobo it
+      installed and runs a command in each (`scripts/guest-check.sh`). `FULL_TEST=1` runs all the
+      tests in the release instead, whatever is recorded; there is no way to release with neither.
       `UNPUSHED=1` releases this repo's own `main` instead, also with all the tests, since the
       runner tests only what is on origin: a security fix pushed first, to be tested, would be
       public before the version that has it. The tag, pushed only after the yes, is what makes the

@@ -252,7 +252,7 @@ echo 1 >"$data/main-tests"
 export FULL_TEST=1
 release n
 check "FULL_TEST runs the tests here, before the package" \
-    [ "$(cut -d ' ' -f 2 "$data/make.log" | tr '\n' ' ')" = "test integration-test release-test " ]
+    [ "$(cut -d ' ' -f 2 "$data/make.log" | tr '\n' ' ')" = "test integration-test build-test release-test " ]
 check "and doesn't ask for the recorded result" [ ! -e "$data/ci.log" ]
 
 # --- closed todos with no changelog entry ---
@@ -350,7 +350,7 @@ tarball_step
 export FULL_TEST=1
 release n
 check "every step is signed with the keychain's one Developer ID" \
-    [ "$(cat "$data/make.log")" = "$(printf 'make %s HOBO_SIGN_IDENTITY=%s\n' test "$dev_id" integration-test "$dev_id" release-test "$dev_id")" ]
+    [ "$(cat "$data/make.log")" = "$(printf 'make %s HOBO_SIGN_IDENTITY=%s\n' test "$dev_id" integration-test "$dev_id" build-test "$dev_id" release-test "$dev_id")" ]
 check "the notary credentials are checked first, and the tarball is notarized after the steps" \
     [ "$(cat "$data/notarize.log")" = "$(printf 'notarize check\nnotarize .build/dist/hobo-1.0.0.tar.gz')" ]
 
@@ -559,7 +559,7 @@ export UNPUSHED=1
 release n
 check "UNPUSHED releases this repo's main" said "from main here (1 commit(s) ahead of origin's) at ${unpushed:0:8}"
 check "with the tests run here, before the package" \
-    [ "$(cut -d ' ' -f 2 "$data/make.log" | tr '\n' ' ')" = "test integration-test release-test " ]
+    [ "$(cut -d ' ' -f 2 "$data/make.log" | tr '\n' ' ')" = "test integration-test build-test release-test " ]
 check "and no recorded result asked for" [ ! -e "$data/ci.log" ]
 check "on the unpushed commit, with origin having none of it" \
     [ "$(tr '\n' '|' <"$data/during")" = "$unpushed|$base|" ]
