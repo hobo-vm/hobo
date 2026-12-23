@@ -506,6 +506,7 @@ reset
 touch "$data/post-fails"
 ci tick
 check "results GitHub didn't take are not on the commit" [ -z "$(status_of hobo/test)" ]
+check "and the build tests that aren't needed don't run for it" [ "$(made)" = "$(printf 'make %s\n' test integration-test)" ]
 rm "$data/post-fails" "$data/make.log"
 ci tick
 check "the next tick posts them" [ "$(status_of hobo/test)$(status_of hobo/vm-tests)" = "success: passedsuccess: passed" ]

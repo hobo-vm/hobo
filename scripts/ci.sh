@@ -130,6 +130,9 @@ set_status() {
     fi
 }
 
+# has_result CONTEXT: whether the commit has its final result, one GitHub didn't take included.
+has_result() { final "$(state_of "$1")" || [ -f "$LOGS/result-${1#hobo/}" ]; }
+
 # Posts the results an earlier run reached on this commit and GitHub doesn't have.
 post_kept_results() {
     local kept context
@@ -372,7 +375,7 @@ single() {
 skip_build_tests() {
     local passed needed=0
     passed=$(cat "$BUILDS_PASSED" 2> /dev/null)
-    if [ -z "$passed" ] || final "$(state_of hobo/build-tests)"; then return 0; fi
+    if [ -z "$passed" ] || has_result hobo/build-tests; then return 0; fi
     "$CHECKOUT/scripts/build-test-needed.sh" "$passed" > /dev/null || needed=$?
     # Any other status than 1, "not needed", is a need or a doubt.
     [ "$needed" -ne 1 ] ||
@@ -383,7 +386,7 @@ skip_build_tests() {
 vm_tests_wait() {
     local context
     for context in hobo/vm-tests hobo/build-tests; do
-        final "$(state_of "$context")" || set_status "$context" pending "waiting for $1"
+        has_result "$context" || set_status "$context" pending "waiting for $1"
     done
 }
 
@@ -391,7 +394,7 @@ vm_tests_wait() {
 # they have to wait.
 vm_tests() {
     local context=$1 target=$2 log=$3 status=0
-    ! final "$(state_of "$context")" || return 0
+    ! has_result "$context" || return 0
     if ! lock_free; then
         vm_tests_wait "the integration tests' lock"
         return 1
@@ -415,7 +418,7 @@ after_merge() {
         single hobo/test "make test" test.log "$status"
     fi
     skip_build_tests
-    final "$(state_of hobo/vm-tests)" && final "$(state_of hobo/build-tests)" && return 0
+    has_result hobo/vm-tests && has_result hobo/build-tests && return 0
     holder=$(slot_holder) || { say "couldn't sync the todos to see who holds the macOS VM slot; no VM tests this time"; return 0; }
     if [ -n "$holder" ]; then
         vm_tests_wait "${holder}, which holds the macOS VM slot"
