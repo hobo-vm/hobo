@@ -55,6 +55,7 @@ SH
 stand_in "$work/bin/swift" <<'SH'
 echo "swift $*" >>"$DATA/calls"
 echo "builds: ${HOBO_OS_BUILDS-unset}" >>"$DATA/calls"
+echo "iso: ${HOBO_WINDOWS_ISO-unset}" >>"$DATA/calls"
 [ ! -e "$DATA/on-test" ] || . "$DATA/on-test"
 SH
 export PATH="$work/bin:$PATH"
@@ -216,8 +217,8 @@ mode=builds
 built() { [ "$status" = 0 ] && grep -qxF 'swift test --filter HoboVMTests\.OSBuildTests' "$DATA/calls" && ! tested; }
 ready
 kept
-touch "$DATA/locked"
-run HOBO_OS_BUILDS="macos linux windows" HOBO_WINDOWS_ISO=/isos/windows.iso
+touch "$DATA/locked" "$work/repo/windows.iso"
+run HOBO_OS_BUILDS="macos linux windows" HOBO_WINDOWS_ISO="$work/repo/windows.iso"
 check "the builds run alone, and need no kept VM or unlocked screen" built
 check "of the guests named" grep -qx 'builds: macos linux windows' "$DATA/calls"
 check "and nothing is said" silent
@@ -232,6 +233,17 @@ check "and runs nothing without one" lacks_swift
 check "and it says so" says "a macOS VM slot"
 run HOBO_OS_BUILDS=linux HOBO_INTEGRATION_WAIT=0
 check "building Linux needs none" built
+run HOBO_OS_BUILDS=windows HOBO_WINDOWS_ISO=windows.iso
+check "a relative path to the ISO is made absolute, since the tests run elsewhere" \
+    grep -qx "iso: $(cd "$work/repo" && pwd)/windows.iso" "$DATA/calls"
+rm "$DATA/calls"
+run HOBO_OS_BUILDS="linux windows" HOBO_WINDOWS_ISO=/nowhere/windows.iso
+check "an ISO that isn't there is refused" [ "$status" != 0 ]
+check "before anything runs" [ ! -e "$DATA/calls" ]
+check "and it says so" says "/nowhere/windows.iso, which isn't a file"
+run HOBO_OS_BUILDS=windows
+check "Windows alone without an ISO is refused, rather than build nothing and pass" [ "$status" != 0 ]
+check "before anything runs" [ ! -e "$DATA/calls" ]
 for guests in "" "linux macOS"; do
     rm -f "$DATA/calls"
     run HOBO_OS_BUILDS="$guests"

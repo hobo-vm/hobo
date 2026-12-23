@@ -45,8 +45,18 @@ case "${1:-}" in
         # No kept VMs, and the only guests are the ones it builds.
         HOBO_MACOS_VM="" HOBO_LINUX_VM="" HOBO_WINDOWS_VM=""
         builds="$HOBO_OS_BUILDS"
-        if [[ " $builds " == *" windows "* ]] && [ -z "${HOBO_WINDOWS_ISO:-}" ]; then
-            say "no Windows build: HOBO_WINDOWS_ISO names no installer"
+        if [[ " $builds " == *" windows "* ]]; then
+            if [ -n "${HOBO_WINDOWS_ISO:-}" ]; then
+                # Now, and not after the builds that come before Windows.
+                [ -f "$HOBO_WINDOWS_ISO" ] || { say "HOBO_WINDOWS_ISO is $HOBO_WINDOWS_ISO, which isn't a file"; exit 1; }
+                # Absolute: the tests run hobo in folders of their own.
+                HOBO_WINDOWS_ISO=$(cd "$(dirname "$HOBO_WINDOWS_ISO")" && pwd)/$(basename "$HOBO_WINDOWS_ISO")
+                export HOBO_WINDOWS_ISO
+            else
+                say "no Windows build: HOBO_WINDOWS_ISO names no installer"
+                # With no other guest named, the run would build nothing, and pass.
+                [[ " $builds " == *" macos "* || " $builds " == *" linux "* ]] || exit 1
+            fi
         fi
         ;;
     *) say "unknown argument \"$1\""; exit 1 ;;
