@@ -95,6 +95,30 @@ struct SimulatorIntegrationTests {
         return pgrep.terminationStatus == 0
     }
 
+    /// Suspends the `simctl` that boots the device of the simulator process `owner`, its only child
+    /// then, and returns its process ID. The caller resumes it with SIGCONT.
+    private func holdBoot(of owner: Int32) throws -> Int32 {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while ContinuousClock.now < deadline {
+            var child: pid_t = 0
+            if proc_listchildpids(owner, &child, Int32(MemoryLayout<pid_t>.size)) > 0, child > 0, kill(child, SIGSTOP) == 0 {
+                // A process that has just exited takes the signal too, but never becomes suspended.
+                var info = proc_bsdinfo()
+                let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+                while proc_pidinfo(child, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_status != UInt32(SZOMB) {
+                    if info.pbi_status == UInt32(SSTOP) { return child }
+                    usleep(1000)
+                }
+            }
+            usleep(1000)
+        }
+        throw BootNotHeld()
+    }
+
+    private struct BootNotHeld: Error, CustomStringConvertible {
+        var description: String { "found no simctl booting the device to suspend: the boot was over first, or never began" }
+    }
+
     /// `hobo ui` on the running simulator `sim` (#61), through the apps every simulator has, each
     /// part of the private frameworks it rests on: the tree, taps, typing (as keys, accents by
     /// Option's dead keys, and pasted), keys, a scroll, the on-screen keyboard, turning, a long press,
@@ -369,13 +393,21 @@ struct SimulatorIntegrationTests {
 
         // A stop while the device is still booting waits for the boot and then shuts it down, so
         // none is left booted with no process. A booted device boots again in about a second, so
-        // the stop goes as soon as the simulator's process has its socket, before it boots; `start`
-        // failing shows the stop came during the boot.
+        // the boot is held: to hobo it lasts until its `simctl` exits, which one suspended can't.
         let starting = try session.start(["start", "sim"])
         try eventually("the simulator's process opens its socket") { FileManager.default.fileExists(atPath: socket.path) }
-        #expect(try session.run(["stop", "sim"]).text.contains("Stopped sim"))
+        let boot = try holdBoot(of: try ControlClient.status(at: socket).pid)
+        defer { kill(boot, SIGCONT) }
+        let stopping = try session.start(["stop", "sim"])
+        try eventually("the stop reaches the simulator's process") { try ControlClient.status(at: socket).state == .stopping }
+        Thread.sleep(forTimeInterval: 2)
+        #expect(stopping.isRunning, "the stop didn't wait for the boot")
+        #expect(try ControlClient.status(at: socket).state == .stopping, "the simulator's process waits for the boot")
+        kill(boot, SIGCONT)
+        stopping.waitUntilExit()
+        #expect(stopping.terminationStatus == 0)
         starting.waitUntilExit()
-        #expect(starting.terminationStatus != 0, "the stop came after the boot, so this tested a plain stop")
+        #expect(starting.terminationStatus != 0, "a start whose simulator was stopped during the boot fails")
         #expect(try session.run(["list"]).text.contains(/sim\s+stopped\s/))
         // A `simctl` boot outlives the process that ran it, so the device has to stay off.
         let stillOff = ContinuousClock.now + .seconds(10)

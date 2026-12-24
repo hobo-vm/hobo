@@ -26,3 +26,7 @@ hobo-80z  the runner that tests main keeps its own variables from the tests it r
 hobo-yy7  the runner that tests main is no longer throttled as a background job, which had tests time out; only for whoever works on hobo
 hobo-b05  a test that timed out only because the runner that tests main was throttled (hobo-yy7); only for whoever works on hobo
 hobo-wd7  a test that timed out only because the runner that tests main was throttled (hobo-yy7); only for whoever works on hobo
+hobo-0la  the iOS simulator test holds the boot it stops, where a quick boot was over first and failed it; only for whoever works on hobo
+hobo-be6  a test that failed only because the runner that tests main was throttled (hobo-yy7); only for whoever works on hobo
+hobo-509  a test that failed only because the runner that tests main was throttled (hobo-yy7); only for whoever works on hobo
+hobo-65v  a test that failed only because the runner that tests main was throttled (hobo-yy7); only for whoever works on hobo
