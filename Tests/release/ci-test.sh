@@ -27,6 +27,11 @@ check() { # check NAME COMMAND...
     fi
 }
 
+# Nothing the caller set for a runner or for the tests reaches the runner tested here: this test is
+# itself a step of the runner's.
+# shellcheck disable=SC2086
+unset ${!CI_@} ${!HOBO_@}
+
 data="$work/data"
 mkdir -p "$work/bin" "$data/statuses" "$work/home"
 export CI_TEST_DATA="$data"
@@ -40,6 +45,7 @@ cat >"$work/bin/make" <<'EOF'
 [ "$*" = "-s integration-lock" ] && { echo "$CI_TEST_DATA/integration.lock"; exit 0; }
 echo "make $*${HOBO_WINDOWS_ISO:+ iso=$HOBO_WINDOWS_ISO}" >>"$CI_TEST_DATA/make.log"
 echo "$1 wait=${HOBO_INTEGRATION_WAIT-unset} guests=${HOBO_TEST_GUESTS-unset}" >>"$CI_TEST_DATA/make-env.log"
+echo "$1 updated=${CI_UPDATED-unset} running=${CI_RUNNING-unset}" >>"$CI_TEST_DATA/make-ci-env.log"
 step="$CI_TEST_DATA/make-$1"
 [ -f "$step" ] && exec /bin/bash "$step"
 exit 0
@@ -255,6 +261,8 @@ check "and the VM tests'" [ "$(status_of hobo/vm-tests)" = "success: passed" ]
 check "each said to be running first" [ "$(cut -f 2,3 "$data/posts.log" | tr '\t\n' ' |')" = "hobo/test pending|hobo/test success|hobo/build-tests success|hobo/vm-tests pending|hobo/vm-tests success|" ]
 check "the logs are kept under the commit" [ -f "$ci_home/logs/$sha/test.log" ]
 check "the VM tests are told not to wait for the Mac inside the lock" has "$data/make-env.log" "integration-test wait=0 guests=unset"
+check "no step sees the variables the runner set for itself, after the update it began with" \
+    [ "$(cat "$data/make-ci-env.log")" = "$(printf '%s updated=unset running=unset\n' test integration-test)" ]
 rm "$data/make.log" "$data/posts.log"
 ci tick
 check "a commit that has its results isn't tested again" [ ! -e "$data/make.log" ]

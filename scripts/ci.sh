@@ -613,6 +613,9 @@ run() {
         # A main from before this script goes on with the copy that was started.
         [ ! -x "$CHECKOUT/scripts/ci.sh" ] || exec "$CHECKOUT/scripts/ci.sh" "$@"
     fi
+    # They are for the two starts above alone. Left set, they would reach every step this run starts,
+    # and the runs of this script that make test makes would skip their own lock and update.
+    unset CI_RUNNING CI_UPDATED
     load_config
     SHA=$(git -C "$CHECKOUT" rev-parse HEAD)
     LOGS="$CI_HOME/logs/$SHA"
