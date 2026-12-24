@@ -237,6 +237,8 @@ check "install succeeds" [ $? = 0 ]
 check "and clones the repo for the runner" [ "$(git -C "$checkout" rev-parse HEAD)" = "$(g rev-parse HEAD)" ]
 check "and writes a LaunchAgent that runs the checkout's tick" has "$plist" "<string>$checkout/scripts/ci.sh</string>"
 check "every five minutes" has "$plist" "<integer>300</integer>"
+check "not throttled as a background job, which has tests time out" \
+    [ "$(/usr/libexec/PlistBuddy -c 'Print :ProcessType' "$plist")" = Standard ]
 check "with the installing shell's PATH" has "$plist" "<string>$PATH</string>"
 check "and loads it" has "$data/launchctl.log" "launchctl bootstrap gui/$(id -u) $plist"
 check "and copies the todos from this checkout's Beads remote" [ "$(cat "$ci_home/todos/.beads/remote")" = git+ssh://planning.git ]

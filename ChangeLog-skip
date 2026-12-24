@@ -23,3 +23,6 @@ hobo-dwb  the VM tests cover a macOS 26 guest as well as a macOS 27 one; only fo
 hobo-111  the from-scratch OS builds have their own target, make build-test, run nightly and when what they cover changed; only for whoever works on hobo
 hobo-mr6  the changelog check asks for no entry for an abandoned todo; only for whoever cuts a release
 hobo-80z  the runner that tests main keeps its own variables from the tests it runs; only for whoever works on hobo
+hobo-yy7  the runner that tests main is no longer throttled as a background job, which had tests time out; only for whoever works on hobo
+hobo-b05  a test that timed out only because the runner that tests main was throttled (hobo-yy7); only for whoever works on hobo
+hobo-wd7  a test that timed out only because the runner that tests main was throttled (hobo-yy7); only for whoever works on hobo

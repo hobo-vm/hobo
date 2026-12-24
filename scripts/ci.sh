@@ -703,6 +703,8 @@ install() {
         mv "$TODOS.new" "$TODOS" || die "couldn't move the todos to ${TODOS}"
     fi
     # The PATH of the shell that installs it: launchd's own has no Homebrew, so no gh, bd, go or node.
+    # Standard, not Background, whose limits on CPU and disk everything the runner starts inherits:
+    # the unit tests took three times as long under it, and those with time limits failed (hobo-yy7).
     cat > "$PLIST" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -718,7 +720,7 @@ install() {
     <key>StartInterval</key>
     <integer>300</integer>
     <key>ProcessType</key>
-    <string>Background</string>
+    <string>Standard</string>
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key>

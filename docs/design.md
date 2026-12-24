@@ -1600,7 +1600,8 @@ global VMs on 2026-11-01.
     itself (`scripts/ci.sh`, installed by `make ci-install`).
     - **What runs it.** A LaunchAgent that runs `ci.sh tick` every five minutes, in a clone of
       its own (`~/.hobo/ci/checkout`) that each run moves to `origin/main`, going on in that
-      commit's copy of the script. A tick tests the newest commit that has no result (`make test`,
+      commit's copy of the script. Its process type is `Standard`: under `Background` macOS throttles
+      all it starts, and tests with time limits failed (hobo-yy7). A tick tests the newest commit that has no result (`make test`,
       then `make integration-test`), so merges that arrive during a run are covered together by
       the next. Once a night it runs the nightly instead: `make test` five times, the kept VMs'
       recipes built from scratch under names of their own (`nightly-macos` and so on), tested
