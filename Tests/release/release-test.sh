@@ -205,10 +205,11 @@ nothing_left() {
 }
 said() { grep -qF -- "$1" "$work/out.log" || { cat "$work/out.log"; return 1; }; }
 
-# tarball_step [VERSION]: the check of the package leaves a tarball of VERSION, or else of 1.0.0
+# tarball_step [VERSION]: the check of the package leaves a tarball of VERSION, or else of 1.0.0, and
+# a formula that names it: one the tap already has couldn't be committed there
 tarball_step() {
     cat >"$data/make-release-test" <<STEP
-mkdir -p .build/dist && touch .build/dist/hobo-${1:-1.0.0}.tar.gz .build/dist/hobo.rb
+mkdir -p .build/dist && touch .build/dist/hobo-${1:-1.0.0}.tar.gz && echo "${1:-1.0.0}" >.build/dist/hobo.rb
 STEP
 }
 
@@ -846,8 +847,8 @@ check "and a no at the prompt says that the merge stays" \
 
 released 1.1.0
 release_with "" "" n n y
-check "the next release has no commits of origin's to ask about" not_said "that main here doesn't, all"
-check "and succeeds" [ $? = 0 ]
+check "the next release, with main here up to date, succeeds" [ $? = 0 ]
+check "with no commits of origin's to ask about" not_said "that main here doesn't, all"
 check "with what was merged here in it" on_origin cat-file -e v1.1.0:merged-after
 check "and main here has its commit" [ "$(g rev-parse main)" = "$(on_origin rev-parse main)" ]
 unpublish
