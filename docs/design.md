@@ -1514,7 +1514,10 @@ global VMs on 2026-11-01.
     a failure there leaves the release standing and says to run `make site-deploy`. Last, the script
     installs the release from the tap with Homebrew, in place of any hobo Homebrew had (the one `make
     release-test` leaves is from its local tap, and Homebrew refuses the same name from a second tap),
-    and fails unless that `hobo --version` prints the version released. **The GUI was dropped.**
+    and fails unless that `hobo --version` prints the version released. It then removes that local
+    tap, `hobo-vm/release-test`, since `brew upgrade hobo` refuses a name that two taps have; a tap
+    that can't be removed is a warning, the release being out. `make release-test` on its own
+    removes the tap whenever no hobo from it stays installed. **The GUI was dropped.**
     Hobo.app's library window (list, lifecycle, settings, New VM) duplicated `list` and `set` for a tool
     driven by people at a terminal and by agents through the CLI and MCP, and it was the only reason for
     a bundle, an Info.plist and `/Applications`. VM windows are unaffected: each belongs to its
