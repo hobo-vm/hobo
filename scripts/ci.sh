@@ -718,7 +718,8 @@ EOF
 }
 
 uninstall() {
-    ! is_running || stop
+    # In a subshell, whose failure doesn't end this one: launchd ends the run it can't stop.
+    ! is_running || (stop)
     launchctl bootout "gui/$(id -u)/${LABEL}" 2> /dev/null
     rm -f "$PLIST"
     echo "ci: uninstalled. ${CI_HOME} stays, with its checkout, todos and logs."

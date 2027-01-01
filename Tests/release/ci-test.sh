@@ -733,8 +733,16 @@ check "as does a GitHub that can't be asked" [ $? = 3 ]
 
 # --- uninstall ---
 
+# While a run is going whose process isn't on record.
+rm -f "$ci_home/run.pid" "$data/launchctl.log"
+lockf -k "$ci_home/run.lock" sleep 30 &
+holder=$!
+sleep 0.3
 (cd "$dev" && scripts/ci.sh uninstall >"$work/out.log" 2>&1)
-check "uninstall unloads the LaunchAgent" has "$data/launchctl.log" "launchctl bootout gui/$(id -u)/com.hobo.ci"
+check "uninstall says when it can't stop a run itself" said "couldn't tell which process the run is"
+pkill -P "$holder" sleep
+wait "$holder" 2>/dev/null
+check "and unloads the LaunchAgent" has "$data/launchctl.log" "launchctl bootout gui/$(id -u)/com.hobo.ci"
 check "and removes it" [ ! -e "$plist" ]
 check "the checkout and the logs stay" [ -d "$checkout/.git" ]
 
