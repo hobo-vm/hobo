@@ -14,6 +14,8 @@ says how the file is kept).
 
 ### Fixed
 
+- hobo downloads an image to a Downloads folder on an external disk, where it said the disk had nothing free (hobo-alm)
+
 ## 0.12.0 - 2026-12-23
 
 ### Added

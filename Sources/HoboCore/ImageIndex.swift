@@ -21,8 +21,11 @@ public struct ImageIndex: Sendable {
     }
 
     /// What the volume holding `directory` has free for a file the user asked for.
+    /// macOS counts what it would purge for such a file only on its own disk, and says 0 for an
+    /// external one, whose plain free space is then the answer.
     public static func volumeSpace(_ directory: URL) -> Int64? {
-        try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+        let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        return [values?.volumeAvailableCapacityForImportantUsage, values?.volumeAvailableCapacity.map(Int64.init)].compactMap { $0 }.max()
     }
 
     public static func standard(home: HoboHome = .standard()) -> ImageIndex {
