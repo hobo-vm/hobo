@@ -14,9 +14,10 @@
 # with nothing published. It also checks that the binaries Homebrew installed are the staged ones,
 # byte for byte, so that their signature (a Developer ID's, in a release) is the one that ships, and
 # that the installed hobo boots a macOS and a Linux guest (scripts/guest-check.sh, on the kept VMs).
-# Run as `make release-test`. A hobo that Homebrew had installed already is replaced by this one;
-# otherwise the test uninstalls its own afterwards, so that it doesn't shadow a `make install`
-# build on PATH.
+# Run as `make release-test`. A hobo that Homebrew had installed already is replaced by this one,
+# which stays with its tap until `make install-release`; otherwise the test uninstalls its own
+# afterwards, so that it doesn't shadow a `make install` build on PATH, and removes the tap, also
+# when it fails. scripts/install-release.sh names the same tap, to remove it.
 set -euo pipefail
 
 REPO="hobo-vm/hobo"
@@ -60,6 +61,20 @@ echo "package: $DIST/hobo.rb"
 [ "${1:-}" = "--test" ] || exit 0
 
 command -v brew > /dev/null || die "brew not found"
+had_hobo=0
+! brew list --formula hobo > /dev/null 2>&1 || had_hobo=1
+# On exit, so a failed brew test doesn't leave its hobo installed either, nor the tap: two taps
+# with a hobo make `brew upgrade hobo` refuse ("Formulae found in multiple taps"). The tap stays
+# only with a hobo installed from it, which `make install-release` replaces, and removes the tap.
+remove_test_copy() {
+    [ $had_hobo = 1 ] || brew uninstall --formula --force hobo > /dev/null 2>&1 || true
+    local from
+    from="$(plutil -extract source.tap raw -o - "$(brew --prefix)/opt/hobo/INSTALL_RECEIPT.json" 2> /dev/null || true)"
+    [ "$from" != "$TEST_TAP" ] || return 0
+    ! brew tap | grep -x "$TEST_TAP" > /dev/null || brew untap "$TEST_TAP" > /dev/null 2>&1 ||
+        echo "package: could not remove the tap $TEST_TAP, and brew upgrade hobo fails while it is there: run brew untap $TEST_TAP" >&2
+}
+trap remove_test_copy EXIT
 # Homebrew installs formulae only from taps, so the test formula goes in a local one.
 # Not grep -q: it exits at the first match, and under pipefail a brew still writing then fails
 # the pipeline, which would run tap-new on a tap that exists.
@@ -72,15 +87,8 @@ if [[ "$version" == *-* ]]; then
     sed -i '' -e "s|^  sha256 .*|&\\
   version \"$version\"|" "$tap_formula"
 fi
-had_hobo=0
-if brew list --formula hobo > /dev/null 2>&1; then
-    had_hobo=1
-    # Uninstalled first, so the install is from this tarball whatever was there before.
-    brew uninstall --formula --force hobo > /dev/null
-else
-    # On exit, so a failed brew test doesn't leave its hobo installed either.
-    trap 'brew uninstall --formula --force hobo > /dev/null 2>&1 || true' EXIT
-fi
+# Uninstalled first, so the install is from this tarball whatever was there before.
+[ $had_hobo = 0 ] || brew uninstall --formula --force hobo > /dev/null
 HOMEBREW_NO_AUTO_UPDATE=1 brew install --formula "$TEST_TAP/hobo"
 brew test "$TEST_TAP/hobo"
 cellar="$(brew --prefix "$TEST_TAP/hobo")"
@@ -89,4 +97,4 @@ for f in bin/hobo share/hobo/hobo-ui share/hobo/hobo-agent-darwin; do
 done
 scripts/guest-check.sh "$cellar/bin/hobo"
 echo "package: brew installed and tested hobo $version from $tarball"
-[ $had_hobo = 0 ] || echo "package: the hobo Homebrew had installed is now this build"
+[ $had_hobo = 0 ] || echo "package: the hobo Homebrew had installed is now this build, from the tap $TEST_TAP; make install-release goes back to the release and removes that tap"

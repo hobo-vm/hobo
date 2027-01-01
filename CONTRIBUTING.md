@@ -19,7 +19,7 @@ and update it when a decision changes.
 | `make test` | README and Windows backend checks, the docs site's checks (`make site-test`), the scripts' own tests, `swift test`, and `go test` in `Agent/` |
 | `make sign` | Release build staged in `.build/hobo` (`bin/hobo`, `share/hobo`), and `aizy-plugin/` as `share/aizy/plugins/hobo`, signed (see [Signing](#signing)), the CLI with the virtualization entitlement |
 | `make install` | `make sign`, then copies `bin/hobo` and `share/hobo` under `/usr/local` (`PREFIX`), uninstalling a hobo Homebrew installed. Aizy's plugin comes only with Homebrew's |
-| `make install-release` | The way back: installs the newest release with Homebrew (`brew install hobo-vm/tap/hobo`, or `brew upgrade`), then removes the `make install` copy under `PREFIX`, and says which hobo is now on `PATH` |
+| `make install-release` | The way back: installs the newest release with Homebrew (`brew install hobo-vm/tap/hobo`, or `brew upgrade`), then removes the `make install` copy under `PREFIX` and the tap `make release-test` left, and says which hobo is now on `PATH` |
 | `make help` | Every target |
 
 After either switch, a shell that already ran `hobo` remembers the old path: run `hash -r` there,
@@ -262,7 +262,9 @@ on making worktrees and merging while it runs. `scripts/release.sh` does this:
    and it prints `run: make site-deploy`.
 8. It runs `make install-release`, which installs the release as a user would, with `brew install
    hobo-vm/tap/hobo`, and removes a `make install` build, so your Mac runs what was just published.
-   It checks that Homebrew's `hobo --version` prints the new version.
+   It checks that Homebrew's `hobo --version` prints the new version, and then removes the local
+   tap step 3 installed from, `hobo-vm/release-test`: with a hobo in two taps, `brew upgrade hobo`
+   refuses ("Formulae found in multiple taps").
 
 `make release-test` is the part to run when you change the packaging. It writes the tarball and
 the formula to `.build/dist`, installs the formula with Homebrew from the local tarball (through
@@ -270,8 +272,9 @@ a local tap, `hobo-vm/release-test`) and runs `brew test`, then checks that the 
 installed are the packaged ones byte for byte, so their signature survives, and boots throwaway
 clones of the kept macOS and Linux VMs with the installed hobo and runs a command in each
 (`scripts/guest-check.sh`; `HOBO_MACOS_VM=` or `HOBO_LINUX_VM=` set empty leaves one out). Nothing is published. If Homebrew
-already had a hobo installed, this build replaces it; otherwise the test uninstalls its own, so
-it doesn't shadow a `make install` build.
+already had a hobo installed, this build replaces it, and stays with its tap until `make
+install-release` goes back to the release and removes the tap; otherwise the test uninstalls its
+own, so it doesn't shadow a `make install` build, and removes the tap, also when it fails.
 
 The formula is generated from `packaging/hobo.rb.in`: edit that, never the tap's copy, which the
 next release overwrites.

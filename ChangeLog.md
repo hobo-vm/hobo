@@ -12,6 +12,8 @@ says how the file is kept).
 
 ### Fixed
 
+- If you release hobo or run `make release-test`, `brew upgrade hobo` no longer fails afterwards with "Formulae found in multiple taps": the local tap the test installs from, `hobo-vm/release-test`, is removed when the test is over, or by `make install-release` when the test's hobo stayed installed. `make install-release` also removes one that an earlier release left (hobo-jxj)
+
 ## 0.13.1 - 2027-01-01
 
 ### Added

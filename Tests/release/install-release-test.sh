@@ -1,8 +1,8 @@
 #!/bin/bash
 # Test of scripts/install-release.sh: that it installs the tap's newest hobo with Homebrew in place
 # of what is there (nothing, an older release, the same release, one from another tap) and then
-# takes out a make install copy under PREFIX, and that a failed, unlinked or pinned install leaves
-# that copy. brew is a stand-in with a prefix of its own that records what it is asked; the tap is
+# takes out a make install copy under PREFIX, that a failed, unlinked or pinned install leaves
+# that copy, and that make release-test's tap goes once the release is installed, and only then. brew is a stand-in with a prefix of its own that records what it is asked; the tap is
 # a git clone of a bare repo, so the script's pull of it is real.
 #
 # Usage: install-release-test.sh
@@ -31,8 +31,9 @@ mkdir -p "$work/bin" "$data"
 export INSTALL_TEST_DATA="$data"
 # brew: its prefix is $data/brew and the tap's checkout $data/tap. install and upgrade put a hobo
 # of the tap formula's version in, recorded as from the formula's tap, unless $data/brew-fails is
-# there (they fail) or $data/brew-pinned (they succeed and change nothing). Every call is logged in
-# $data/brew.log.
+# there (they fail) or $data/brew-pinned (they succeed and change nothing). Its taps are the lines
+# of $data/taps, and untap takes one out unless $data/untap-fails is there. Every call is logged
+# in $data/brew.log.
 cat >"$work/bin/brew" <<'EOF'
 #!/bin/bash
 d="$INSTALL_TEST_DATA"
@@ -57,6 +58,12 @@ case "$1" in
         put_in "${f%/hobo}" "$(newest)"
         [ ! -e "$d/brew-unlinked" ] || rm "$d/brew/bin/hobo" ;;
     uninstall) rm -rf "$d/brew/opt/hobo" "$d/brew/bin/hobo" ;;
+    tap) [ $# = 1 ] || { echo "stand-in brew: unexpected arguments: $*" >&2; exit 2; }
+        cat "$d/taps" 2>/dev/null || true ;;
+    untap)
+        [ ! -e "$d/untap-fails" ] || { echo "Error: untap failed" >&2; exit 1; }
+        grep -vx "$2" "$d/taps" >"$d/taps.new" || true
+        mv "$d/taps.new" "$d/taps" ;;
     *) echo "stand-in brew: unexpected arguments: $*" >&2; exit 2 ;;
 esac
 EOF
@@ -109,6 +116,7 @@ no_hobo_from_homebrew() {
     expect_release 1.1.0
     grep -qx 'install --formula hobo-vm/tap/hobo' "$data/brew.log"
     grep -q "in place of the local build at $prefix/bin/hobo" "$data/out"
+    ! grep -q '^untap' "$data/brew.log" || { echo "it removed a tap, and the test tap is not there"; return 1; }
 }
 check "installs the tap's newest release and removes the make install copy" no_hobo_from_homebrew
 
@@ -138,20 +146,58 @@ check "leaves the newest release as it is" same_release
 other_tap() {
     fresh
     "$work/bin/brew" install --formula hobo-vm/release-test/hobo
+    printf '%s\n' other/tap hobo-vm/release-test hobo-vm/tap >"$data/taps"
     run || { cat "$data/out"; return 1; }
     expect_release 1.0.0
     grep -q 'uninstalling the hobo Homebrew installed from hobo-vm/release-test' "$data/out"
     grep -qx 'uninstall --formula --force hobo' "$data/brew.log"
     [ "$(plutil -extract source.tap raw -o - "$data/brew/opt/hobo/INSTALL_RECEIPT.json")" = hobo-vm/tap ]
+    # The test tap goes, after the release is in, and no other tap does.
+    [ "$(grep -E '^(install|untap)' "$data/brew.log" | tail -1)" = 'untap hobo-vm/release-test' ] || { cat "$data/brew.log"; return 1; }
+    [ "$(cat "$data/taps")" = "other/tap"$'\n'"hobo-vm/tap" ] || { cat "$data/taps"; return 1; }
 }
-check "replaces a hobo Homebrew installed from another tap" other_tap
+check "replaces a hobo Homebrew installed from make release-test's tap, and removes that tap" other_tap
+
+leftover_tap() { # leftover_tap NEWEST: the release is installed already, and the test tap was left
+    fresh
+    "$work/bin/brew" install --formula hobo-vm/tap/hobo
+    [ "$1" = 1.0.0 ] || publish "$1"
+    printf '%s\n' hobo-vm/release-test hobo-vm/tap >"$data/taps"
+    run || { cat "$data/out"; return 1; }
+    expect_release "$1"
+    [ "$(cat "$data/taps")" = hobo-vm/tap ] || { cat "$data/taps"; return 1; }
+    [ "$(grep -c '^untap' "$data/brew.log")" = 1 ] && grep -qx 'untap hobo-vm/release-test' "$data/brew.log"
+}
+check "removes a test tap left behind when the release is up to date" leftover_tap 1.0.0
+check "removes a test tap left behind when the release is upgraded" leftover_tap 1.1.0
+
+tap_stays() {
+    fresh
+    "$work/bin/brew" install --formula hobo-vm/release-test/hobo
+    printf '%s\n' hobo-vm/release-test hobo-vm/tap >"$data/taps"
+    touch "$data/untap-fails"
+    run || { echo "it failed"; cat "$data/out"; return 1; }
+    expect_release 1.0.0
+    grep -q "could not remove the tap hobo-vm/release-test.*run brew untap hobo-vm/release-test" "$data/out" || { cat "$data/out"; return 1; }
+}
+check "a test tap that can't be removed is a warning, and the release is installed" tap_stays
+
+test_tap_is_the_tap() {
+    fresh
+    printf '%s\n' hobo-vm/release-test >"$data/taps"
+    HOBO_TAP=hobo-vm/release-test run || { cat "$data/out"; return 1; }
+    ! grep -q '^untap' "$data/brew.log"
+}
+check "leaves the tap it installs from" test_tap_is_the_tap
 
 failed_install() {
     fresh
+    printf '%s\n' hobo-vm/release-test hobo-vm/tap >"$data/taps"
     touch "$data/brew-fails"
     ! run || { echo "it succeeded"; return 1; }
     grep -q "brew install hobo-vm/tap/hobo failed" "$data/out" || { cat "$data/out"; return 1; }
     [ -e "$prefix/bin/hobo" ] && [ -e "$prefix/share/hobo/agent" ]
+    ! grep -q '^untap' "$data/brew.log" || { echo "it removed the test tap with no release installed"; return 1; }
 }
 check "a failed install leaves the make install copy" failed_install
 

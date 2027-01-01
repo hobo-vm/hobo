@@ -73,6 +73,7 @@ test: readme-check windows-ui-check android-ui-check site-test ## README and hob
 	Tests/release/notarize-test.sh
 	Tests/release/sign-test.sh
 	Tests/release/install-release-test.sh
+	Tests/release/package-test.sh
 	Tests/release/ci-test.sh
 	node --test scripts/ci-scrub.test.mjs
 	swift test

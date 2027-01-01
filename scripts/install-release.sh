@@ -7,6 +7,8 @@
 # Homebrew's hobo is installed first and the local copy removed after, so a failed install leaves
 # the local build in place. A hobo Homebrew installed from another tap (make release-test's local
 # one) is uninstalled first: Homebrew won't install the same name from a second tap over it.
+# That tap (hobo-vm/release-test, as scripts/package.sh names it) is then removed: with a hobo in
+# two taps, `brew upgrade hobo` refuses ("Formulae found in multiple taps").
 #
 # PREFIX is where `make install` put its copy (default /usr/local); with sudo if it needs it, as
 # `make install` copied it. HOBO_TAP names another tap than hobo-vm/tap, for a test.
@@ -16,6 +18,7 @@
 set -euo pipefail
 tap="${HOBO_TAP:-hobo-vm/tap}"
 formula="$tap/hobo"
+test_tap="hobo-vm/release-test"
 prefix="${PREFIX:-/usr/local}"
 
 die() { echo "install-release: $*" >&2; exit 1; }
@@ -61,6 +64,14 @@ brew_hobo="$brew_prefix/bin/hobo"
 got="$("$brew_hobo" --version 2>/dev/null || true)"
 [ "$got" = "$newest" ] ||
     die "Homebrew's $brew_hobo is ${got:-not there}, not hobo $newest (brew link hobo, or brew unpin hobo); the local build, if any, is still in place"
+
+# make release-test's tap goes now that no hobo is installed from it. The release is installed
+# already, so a tap that stays is only said. Not grep -q: it exits at the first match, and under
+# pipefail a brew still writing then fails the pipeline.
+if [ "$tap" != "$test_tap" ] && brew tap | grep -x "$test_tap" > /dev/null; then
+    brew untap "$test_tap" >&2 ||
+        echo "install-release: could not remove the tap $test_tap, and brew upgrade hobo fails while it is there: run brew untap $test_tap" >&2
+fi
 
 # What make install put in, and the binary older builds put in ~/.local/bin.
 removed=""
