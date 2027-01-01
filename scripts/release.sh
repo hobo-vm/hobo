@@ -302,7 +302,7 @@ scripts/notarize.sh check
 scripts/changelog.sh check >&2 \
     || die "give each of those an entry under Unreleased in ChangeLog.md, or a line in ChangeLog-skip if it changed nothing a user would notice"
 
-# The slow tests. `last_pass` is the commit that passed them last, or "none".
+# The slow tests.
 # tests_name TESTS, tests_target TESTS: what they are called, and the make target that runs them.
 tests_name() { case "$1" in vm-tests) echo "VM tests (35 min)" ;; *) echo "OS builds (40 min)" ;; esac; }
 tests_target() { case "$1" in vm-tests) echo integration-test ;; *) echo build-test ;; esac; }
@@ -311,6 +311,8 @@ TESTS_SUMMARY=""
 ask_tests=()
 to_assess=()
 echo
+# What ci.sh last-pass says of each goes in $RELEASE_DIR/TESTS: the commit that passed them last, "none",
+# or "unknown" when GitHub couldn't be asked, then a line per commit that failed them since.
 for tests in vm-tests build-tests; do
     found=$("$SOURCE/scripts/ci.sh" last-pass "hobo/$tests" "$ON_ORIGIN") || found="unknown"
     last_pass=$(head -1 <<< "$found")
