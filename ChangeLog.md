@@ -12,13 +12,18 @@ says how the file is kept).
 
 ### Fixed
 
+## 0.13.2 - 2027-01-01
+
+### Added
+
+- The figures in hobo's line in Aizy's sidebar are spaced apart, where they ran together, and each has its own tooltip: `Hobo v0.14.0  VMs 2/5  macOS 1/2  Disk 80 GB used` (hobo-js8)
+
 ## 0.13.1 - 2027-01-01
 
 ### Added
 
 - With hobo installed by Homebrew, Aizy's sidebar has a line for it under the computer's name: how many VMs run, how many macOS slots they take, and the disk they use. It takes an Aizy that shows plugins' statuses (hobo-alm)
 - hobo's line in Aizy's sidebar starts with hobo's version and says that the disk space is used, such as `Hobo v0.14.0  2/5 VMs  1/2 macOS  80 GB used` (hobo-w37)
-- The figures in hobo's line in Aizy's sidebar are spaced apart, where they ran together, and each has its own tooltip: `Hobo v0.14.0  VMs 2/5  macOS 1/2  Disk 80 GB used` (hobo-js8)
 
 ## 0.13.0 - 2027-01-01
 
