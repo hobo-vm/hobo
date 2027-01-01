@@ -149,7 +149,8 @@ public struct AgentSkills: Sendable {
     /// the places stops it before anything is removed, unless `force` removes it too.
     public func uninstall(force: Bool) throws -> [AgentSkill] {
         for skill in skills { try skill.checkIsHobos(force: force, forceTo: "remove") }
-        return try skills.filter { try $0.uninstall(force: force) }
+        // All are checked, so force: a copy that is a link to one removed before it leads nowhere now.
+        return try skills.filter { try $0.uninstall(force: true) }
     }
 }
 

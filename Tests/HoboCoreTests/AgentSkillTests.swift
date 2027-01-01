@@ -95,6 +95,16 @@ struct AgentSkillTests {
         #expect(FileManager.default.fileExists(atPath: target.appending(path: "SKILL.md").path))
     }
 
+    /// Removing Claude Code's copy first leaves the other's link leading nowhere, which is still removed.
+    @Test func uninstallRemovesACopyThatLinksToTheOther() throws {
+        try skill.install(force: false)
+        try FileManager.default.createDirectory(at: shared.directory.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: shared.directory.path, withDestinationPath: skill.directory.path)
+        #expect(try skills.uninstall(force: false) == skills.skills)
+        #expect((try? FileManager.default.attributesOfItem(atPath: shared.directory.path)) == nil)
+        #expect(!exists(skill))
+    }
+
     @Test func contentsAreFrontmatterThenTheGuidance() {
         let text = AgentSkill.contents(version: "1.2.3")
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
