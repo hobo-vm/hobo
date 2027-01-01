@@ -31,3 +31,4 @@ hobo-be6  a test that failed only because the runner that tests main was throttl
 hobo-509  a test that failed only because the runner that tests main was throttled (hobo-yy7); only for whoever works on hobo
 hobo-65v  a test that failed only because the runner that tests main was throttled (hobo-yy7); only for whoever works on hobo
 hobo-dc0  make release asks what to do in place of refusing a commit whose slow tests haven't passed, and main is tested only at night; only for whoever works on hobo
+hobo-80m  make release merges its commit into the local main, and offers to at the start, so the next release no longer stops at "pull first"; only for whoever works on hobo

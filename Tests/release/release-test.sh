@@ -205,9 +205,10 @@ nothing_left() {
 }
 said() { grep -qF -- "$1" "$work/out.log" || { cat "$work/out.log"; return 1; }; }
 
+# tarball_step [VERSION]: the check of the package leaves a tarball of VERSION, or else of 1.0.0
 tarball_step() {
-    cat >"$data/make-release-test" <<'STEP'
-mkdir -p .build/dist && touch .build/dist/hobo-1.0.0.tar.gz .build/dist/hobo.rb
+    cat >"$data/make-release-test" <<STEP
+mkdir -p .build/dist && touch .build/dist/hobo-${1:-1.0.0}.tar.gz .build/dist/hobo.rb
 STEP
 }
 
@@ -455,7 +456,9 @@ git clone -q "$origin" "$work/other"
 git -C "$work/other" commit -q --allow-empty -m elsewhere
 git -C "$work/other" push -q origin main
 release_with y 1.0.0 n
-check "a main here that lacks a commit of origin's can only be left out" said "to release these, pull first"
+check "a main here that lacks a commit of origin's that is no release's can only be left out" \
+    said "to release these, merge them in first: git pull --no-rebase origin main"
+check "with no offer to merge it" sh -c "! grep -q 'Merge them into main here' '$work/out.log'"
 check "which goes on with origin's main on a yes" said "release: cancelled; nothing"
 check "and has run its steps" steps test release-test
 release_with ""
@@ -623,11 +626,17 @@ check "and its clone stays, to finish it from" [ -d "$release_dir/checkout" ]
 
 on_origin() { git -C "$origin" "$@"; }
 tap_base=$(git -C "$work/tap.git" rev-parse main)
-# unpublish: origin and the tap as they were before a release
+# unpublish: origin and the tap as they were before a release, and this repo's main, which a
+# release merges origin's into
 unpublish() {
-    on_origin tag -d v1.0.0 >/dev/null
+    local tag
+    for tag in $(on_origin tag); do
+        on_origin tag -d "$tag" >/dev/null
+        g tag -d "$tag" >/dev/null 2>&1
+    done
     on_origin update-ref refs/heads/main "$base"
     git -C "$work/tap.git" update-ref refs/heads/main "$tap_base"
+    [ "$(g branch --show-current)" != main ] || g reset -q --hard "$base"
 }
 
 reset
@@ -761,7 +770,130 @@ check "and the formula in the tap" [ "$(git -C "$work/tap.git" show main:Formula
 check "and the site and the install, from the Release commit" \
     [ "$(cat "$data/published.log")" = "$(printf 'site deploy Release 1.0.0\ninstall-release  Release 1.0.0')" ]
 check "and the clone is deleted" [ ! -e "$release_dir" ]
-check "and this repo is as it was" [ "$(g rev-parse main) $(g tag)" = "$base " ]
+check "and main here has all of origin's, and this repo no tag more" \
+    [ "$(g rev-parse main) $(g tag)" = "$(on_origin rev-parse main) " ]
+check "which it says" said "It is on origin's main, and merged into main here"
+check "with nothing left uncommitted" [ -z "$(g status --porcelain)" ]
+
+# --- this repo's main, after a release and before the next ---
+
+# As git names the checkout.
+checkout=$(cd "$repo" && pwd -P)
+
+# released VERSION: what brew installs reports VERSION, and the check of the package leaves its tarball
+released() {
+    reset
+    tarball_step "$1"
+    printf '#!/bin/bash\necho %s\n' "$1" >"$work/brew/bin/hobo"
+}
+# commit_here NAME: a commit on main here that adds the file NAME
+commit_here() {
+    echo "$1" >"$repo/$1"
+    g add "$1"
+    g commit -q -m "$1"
+}
+not_said() { ! grep -qF -- "$1" "$work/out.log" || { cat "$work/out.log"; return 1; }; }
+
+# Work is merged into main here after that release, and then released.
+released 1.1.0
+commit_here merged-since
+release_with "" "" n n y
+check "a second release, of what was merged here since the first, succeeds" [ $? = 0 ]
+check "with no word of commits that main here lacks" not_said "that main here doesn't"
+check "and is the next version" said "Released 1.1.0"
+check "and has what was merged" on_origin cat-file -e v1.1.0:merged-since
+check "and main here has its commit too" [ "$(g rev-parse main)" = "$(on_origin rev-parse main)" ]
+unpublish
+
+# The checkout of main has changes that aren't committed.
+released 1.0.0
+echo "- Not committed" >>"$repo/ChangeLog.md"
+release y
+check "a release from a main with uncommitted changes succeeds" [ $? = 0 ]
+check "and says that main here lacks it, why, and the command that merges it" \
+    said "It is on origin's main, but not on main here: $checkout has uncommitted changes. To bring it there, in $checkout: git pull --no-rebase origin main"
+check "and leaves main and the changes as they were" \
+    [ "$(g rev-parse main) $(g status --porcelain)" = "$base  M ChangeLog.md" ]
+g checkout -q ChangeLog.md
+
+# From there, work is merged into main here, so that each main has a commit the other lacks.
+commit_here merged-after
+after=$(g rev-parse main)
+released 1.1.0
+echo "- Not committed" >>"$repo/ChangeLog.md"
+release_with ""
+check "the next release offers to merge the earlier release's commit into main here" \
+    said "origin's main has 1 commit(s) that main here doesn't, all of them earlier releases' own:"
+check "which it names" said "  $(on_origin log -1 --format='%h %s' v1.0.0)"
+check "and when it can't, says why and the command" \
+    said "They were not merged: $checkout has uncommitted changes. To do it by hand, in $checkout: git pull --no-rebase origin main"
+check "and asks whether to release origin's main alone" said "Release origin's main without them?"
+check "having changed nothing" [ "$(g rev-parse main) $(g status --porcelain)" = "$after  M ChangeLog.md" ]
+g checkout -q ChangeLog.md
+
+released 1.1.0
+release_with n ""
+check "a no to the merge leaves main here as it was" [ "$(g rev-parse main)" = "$after" ]
+check "and asks whether to release origin's main alone" said "Release origin's main without them?"
+
+released 1.1.0
+release_with "" 2 "" n n n
+check "a yes merges it, with a merge" \
+    [ "$(g rev-parse main^1) $(g rev-parse main^2)" = "$after $(on_origin rev-parse main)" ]
+check "and goes on to release what main here has" said "Releasing 1.1.0 (previous: 1.0.0) from main here at $(g rev-parse --short=8 main)"
+check "and a no at the prompt says that the merge stays" \
+    said "this checkout is as it was, but for origin's main, merged into main here as you chose"
+
+released 1.1.0
+release_with "" "" n n y
+check "the next release has no commits of origin's to ask about" not_said "that main here doesn't, all"
+check "and succeeds" [ $? = 0 ]
+check "with what was merged here in it" on_origin cat-file -e v1.1.0:merged-after
+check "and main here has its commit" [ "$(g rev-parse main)" = "$(on_origin rev-parse main)" ]
+unpublish
+
+# Another branch is checked out.
+released 1.0.0
+g checkout -q -b topic
+release y
+check "a release with main checked out nowhere succeeds" [ $? = 0 ]
+check "and says that main here lacks it, why, and the command that merges it" \
+    said "It is on origin's main, but not on main here: main isn't checked out. To bring it there, with main checked out: git pull --no-rebase origin main"
+check "and leaves main and the branch as they were" [ "$(g rev-parse main) $(g branch --show-current)" = "$base topic" ]
+g checkout -q main
+g branch -q -D topic
+unpublish
+
+# main is checked out in another worktree than the one the release is run from.
+released 1.0.0
+g checkout -q --detach
+g worktree add -q "$work/main-worktree" main
+release y
+check "a main checked out in another worktree gets the release's commit there" \
+    [ "$(git -C "$work/main-worktree" rev-parse HEAD)" = "$(on_origin rev-parse main)" ]
+check "with its files" grep -qx "## 1.0.0" "$work/main-worktree/ChangeLog.md"
+g worktree remove --force "$work/main-worktree"
+g checkout -q main
+unpublish
+
+# main here and origin's main each get a file of the same name while the release runs.
+released 1.0.0
+cat >>"$data/make-release-test" <<'EOF'
+other=$(mktemp -d)
+git clone -q "$RELEASE_TEST_DATA/../origin.git" "$other"
+cd "$other" && echo theirs >clash && git add clash && git commit -q -m theirs && git push -q origin main
+rm -rf "$other"
+EOF
+commit_here clash
+clash=$(g rev-parse main)
+release_with 3 1.0.0 y
+check "a release whose commit conflicts with main here succeeds" [ $? = 0 ]
+check "and says that main here lacks it, why, and the command that merges it" \
+    said "It is on origin's main, but not on main here: it doesn't merge into main by itself. To bring it there, in $checkout: git pull --no-rebase origin main"
+check "and leaves main as it was, with no merge begun" \
+    sh -c "cd '$repo' && [ \"\$(git rev-parse main)\" = '$clash' ] && [ -z \"\$(git status --porcelain)\" ] && ! git rev-parse -q --verify MERGE_HEAD"
+unpublish
+printf '#!/bin/bash\necho 1.0.0\n' >"$work/brew/bin/hobo"
 
 echo
 if [ "$failures" -eq 0 ]; then echo "all checks passed"; else echo "$failures check(s) failed"; exit 1; fi

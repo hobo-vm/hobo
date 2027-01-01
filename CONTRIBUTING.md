@@ -222,7 +222,10 @@ usual answer:
 - **The nightly tests**, when they are running on this Mac: stop them, or let them compete.
 - **Commits on your `main` that `origin` doesn't have:** push and release them (Enter); release them
   but keep them private until the release is published, for a fix that mustn't be public before the
-  version that has it; or leave them out.
+  version that has it; or leave them out. When `origin`'s `main` also has commits that yours lacks,
+  and all of them are earlier releases' own, it first offers to merge them into your `main` (Enter),
+  since yours can't be released without them. When they are someone else's work, merge them in
+  yourself first, with `git pull --no-rebase origin main`.
 - **The version:** Enter takes the next minor after the latest tag.
 - **The VM tests (35 minutes) and the OS builds (40 minutes):** run each here first, or skip it.
   There is no question about tests the nightly saw pass on this very commit. Otherwise you see the
@@ -236,7 +239,8 @@ run. What you skip, the next nightly tests, so a regression in what only those t
 out before it is found.
 
 It works in a clone of its own, `~/.hobo/release/checkout`, so you can run it from any branch, and go
-on making worktrees and merging while it runs. `scripts/release.sh` does this:
+on making worktrees and merging while it runs. Your `main` changes only by a merge of `origin`'s
+`main` into it: at the start if you say so, and at the end (step 9). `scripts/release.sh` does this:
 
 1. It refuses while a closed todo has neither a changelog entry nor a skip line (see
    [Changelog](#changelog)), asks the questions above, and then pushes your `main` if you chose
@@ -255,8 +259,8 @@ on making worktrees and merging while it runs. `scripts/release.sh` does this:
    What a run killed outright (`kill -9`) leaves, the next `make release` deletes.
 6. If you say yes, it pushes the tag, creates the GitHub release with the version's changelog
    section as its notes, commits the formula to the tap, and pushes the release's commit to `main`
-   last, merged with whatever `main` got meanwhile. `git pull` brings it to your `main`. If one of
-   these fails, it says what is left to do by hand and keeps the clone for it.
+   last, merged with whatever `main` got meanwhile. If one of these fails, it says what is left to
+   do by hand and keeps the clone for it.
 7. It publishes the docs site from the release's commit (`scripts/site.sh deploy`; see
    [Docs](#docs)), so the site describes the hobo people install. The release stands if that fails,
    and it prints `run: make site-deploy`.
@@ -265,6 +269,13 @@ on making worktrees and merging while it runs. `scripts/release.sh` does this:
    It checks that Homebrew's `hobo --version` prints the new version, and then removes the local
    tap step 3 installed from, `hobo-vm/release-test`: with a hobo in two taps, `brew upgrade hobo`
    refuses ("Formulae found in multiple taps").
+9. It merges `origin`'s `main`, which now has the release's commit, into your `main`, where that is
+   checked out, so that the next release can take what you merge from here on. It is a merge and
+   never a rebase, which would rewrite merged commits that aren't pushed yet. When it can't (`main`
+   is checked out nowhere, its checkout has uncommitted changes, or the two don't merge by
+   themselves), it changes nothing and prints the command that does it, `git pull --no-rebase
+   origin main`; the release is out either way. Never a plain `git pull` where `pull.rebase` or
+   `branch.main.rebase` is set.
 
 `make release-test` is the part to run when you change the packaging. It writes the tarball and
 the formula to `.build/dist`, installs the formula with Homebrew from the local tarball (through

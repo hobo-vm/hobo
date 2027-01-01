@@ -4,7 +4,9 @@
 #
 #   - The nightly tests (scripts/ci.sh), when they are running on this Mac: stop them or not.
 #   - Commits on this repo's main that origin's lacks: push and release them, release them but keep
-#     them private until the release's tag makes them public, or leave them out.
+#     them private until the release's tag makes them public, or leave them out. When origin's main
+#     has commits that this repo's lacks too, and they are all earlier releases' own: merge them
+#     into main here first, or not.
 #   - The version: the next minor after the latest v* tag, or 0.1.0 when there is none.
 #   - The VM tests and the OS builds, each unless the nightly saw them pass on this very commit:
 #     run them here first or not. Beside each question is the last commit that passed them, what
@@ -15,9 +17,15 @@
 # `make test` and `make release-test` always run.
 #
 # Everything happens in a clone of its own, ~/.hobo/release/checkout, deleted at the end. The
-# checkout this is run from, its branches and its tags are left alone, so it may be on any branch,
-# and worktrees can be made and branches merged meanwhile. This script is run from that checkout, and
-# so are the two that help it ask; the others it calls are the released commit's.
+# checkout this is run from, its branches and its tags are left alone, but for main as below, so
+# it may be on any branch, and worktrees can be made and branches merged meanwhile. This script is
+# run from that checkout, and so are the two that help it ask; the others it calls are the released
+# commit's.
+#
+# This repo's main changes at two points alone, and only by a merge of origin's main into it
+# (sync_main): at the start, if you say so, and once the release is out, so that the next release
+# finds its commit here. Without that, the two mains would part at every release: the release's
+# commit on origin's, and what is merged next on this one.
 #
 # Refuses while a closed todo has neither an entry in ChangeLog.md nor a line in ChangeLog-skip
 # (scripts/changelog.sh check). Then ChangeLog.md's Unreleased section becomes the version's, in a
@@ -46,7 +54,10 @@
 # the version. Between the two, it publishes the docs site, hobo.gsquared.app, from the release's
 # commit (scripts/site.sh deploy), so the site describes the hobo people install; the release
 # stands whether or not that works. The install is scripts/install-release.sh, so it also takes out
-# a `make install` build under PREFIX, and this Mac runs what was just published.
+# a `make install` build under PREFIX, and this Mac runs what was just published. Last, it merges
+# origin's main, which has the release's commit, into main here. When it can't (main isn't checked
+# out, its checkout has uncommitted changes, or the two don't merge by themselves), it changes
+# nothing and prints the command that does it; the release is out either way.
 set -euo pipefail
 
 REPO="hobo-vm/hobo"
@@ -65,6 +76,8 @@ STEP_PID=""
 STEP_NAME=""
 # What to say of the commits pushed for this release, once they are.
 PUSHED=""
+# What to say of origin's main, once it is merged into main here before a release.
+MERGED=""
 # Set by an interrupt that arrives while a step runs: run_step then stops the step and ends
 # the release, outside the trap's handler. /bin/bash (3.2) runs no INT trap while it is in one,
 # so a step stopped from the handler couldn't be killed with a second Ctrl-C.
@@ -130,7 +143,7 @@ give_up() {
     trap '' INT HUP TERM
     set +e
     stop_step
-    echo "release: $1; nothing was published, and this checkout is as it was${PUSHED:+. ${PUSHED}}" >&2
+    echo "release: $1; nothing was published, and this checkout is as it was${MERGED:+, but for ${MERGED}}${PUSHED:+. ${PUSHED}}" >&2
     exit 1
 }
 interrupted() {
@@ -166,7 +179,43 @@ yes() {
     done
 }
 
+# What brings origin's main to main here by hand. Never a plain `git pull`: where pull is set to
+# rebase, it would rewrite the commits merged here that aren't pushed yet.
+PULL="git pull --no-rebase origin main"
+# sync_main COMMIT: merges origin's main, as far as COMMIT, into this repo's main, in the checkout
+# that has main checked out. It changes nothing when it can't, and fails with the reason in
+# $SYNC_WHY, and in $SYNC_HOW what to do by hand. Nothing in it ends the release.
+sync_main() {
+    local commit=$1 checkout
+    SYNC_HOW="with main checked out: ${PULL}"
+    # By the repo and not the checkout this was run from, which may have been removed meanwhile.
+    checkout=$(git --git-dir="$GIT_COMMON" worktree list --porcelain 2> /dev/null |
+        awk '/^worktree / { path = substr($0, 10) } $0 == "branch refs/heads/main" && !found++ { print path }') || checkout=""
+    if [ -z "$checkout" ] || [ ! -d "$checkout" ]; then
+        SYNC_WHY="main isn't checked out"
+        return 1
+    fi
+    SYNC_HOW="in ${checkout}: ${PULL}"
+    # A merge of its own there would be ended by the `merge --abort` below.
+    if [ -n "$(git -C "$checkout" status --porcelain --untracked-files=no 2>&1)" ] ||
+        git -C "$checkout" rev-parse -q --verify MERGE_HEAD > /dev/null 2>&1; then
+        SYNC_WHY="${checkout} has uncommitted changes"
+        return 1
+    fi
+    if ! git -C "$checkout" fetch -q origin main 2> /dev/null ||
+        ! git -C "$checkout" cat-file -e "${commit}^{commit}" 2> /dev/null; then
+        SYNC_WHY="couldn't fetch origin's main"
+        return 1
+    fi
+    if ! git -C "$checkout" merge -q --no-edit -m "Merge origin's main into main" "$commit" > /dev/null 2>&1; then
+        git -C "$checkout" merge --abort 2> /dev/null || true
+        SYNC_WHY="it doesn't merge into main by itself"
+        return 1
+    fi
+}
+
 SOURCE=$(git rev-parse --show-toplevel)
+GIT_COMMON=$(git rev-parse --path-format=absolute --git-common-dir)
 origin=$(git remote get-url origin) || die "no origin here to release from"
 
 # One release at a time, and what an earlier one left: a clone from a run that was killed goes, and
@@ -189,7 +238,7 @@ echo $$ > "$RELEASE_DIR/pid"
 
 # From origin, so it has main and the tags as published and none of this repo's own; the objects
 # this repo has are borrowed rather than downloaded again.
-git clone -q --branch main --reference "$(git rev-parse --path-format=absolute --git-common-dir)" "$origin" "$CHECKOUT"
+git clone -q --branch main --reference "$GIT_COMMON" "$origin" "$CHECKOUT"
 # The settings a commit and scripts/changelog.sh go by, when this repo has its own.
 for key in user.name user.email todo.tracker; do
     value=$(git config --get "$key" || true)
@@ -198,7 +247,7 @@ done
 # The clone has no todos of its own: scripts/changelog.sh and ci.sh read those of the main checkout
 # this is run from, or from a worktree of, synced first. (bd goes by BEADS_DIR.)
 if [ "$(git config --get todo.tracker || true)" != github ]; then
-    BEADS_DIR="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.beads"
+    BEADS_DIR="$(dirname "$GIT_COMMON")/.beads"
     [ -d "$BEADS_DIR" ] || die "no todos in ${BEADS_DIR}: set up Beads in the main checkout first (CONTRIBUTING.md, Issues and todos)"
     export BEADS_DIR
     # With no remote, bd's pull succeeds having synced nothing.
@@ -225,6 +274,35 @@ ON_ORIGIN=$BASE
 PUSH=""
 FROM="origin's main"
 unpushed=$(git rev-list --count "${BASE}..${here}")
+# own_to_releases COMMIT...: whether each is an earlier release's own: its tagged "Release" commit,
+# or the merge of that with what origin's main got while the release ran.
+own_to_releases() {
+    local commit first
+    for commit in "$@"; do
+        first=$(git rev-parse -q --verify "${commit}^2^{commit}" > /dev/null && git rev-parse "${commit}^1" || echo "$commit")
+        [ -n "$(git tag --points-at "$first" --list 'v[0-9]*')" ] || return 1
+    done
+}
+# After a release whose commit never reached main here, origin's main has it and this one has what
+# was merged since. Nothing but the merge lets those be released.
+if [ "$unpushed" != 0 ] && ! git merge-base --is-ancestor "$BASE" "$here"; then
+    lacking=$(git rev-list "${here}..${BASE}")
+    # shellcheck disable=SC2086
+    if own_to_releases $lacking; then
+        echo "origin's main has $(grep -c . <<< "$lacking") commit(s) that main here doesn't, all of them earlier releases' own:"
+        git log --format='  %h %s' "${here}..${BASE}"
+        if yes "Merge them into main here? Its commits can't be released without them." y; then
+            if sync_main "$BASE"; then
+                MERGED="origin's main, merged into main here as you chose"
+                here=$(git -C "$SOURCE" rev-parse refs/heads/main)
+                unpushed=$(git rev-list --count "${BASE}..${here}")
+            else
+                echo "They were not merged: ${SYNC_WHY}. To do it by hand, ${SYNC_HOW}"
+            fi
+        fi
+        echo
+    fi
+fi
 if [ "$unpushed" != 0 ]; then
     echo "main here has ${unpushed} commit(s) that origin's main doesn't:"
     git log --format='  %h %s' "${BASE}..${here}"
@@ -243,7 +321,7 @@ if [ "$unpushed" != 0 ]; then
             [ "${ANSWER:-1}" = 2 ] || PUSH=1
         fi
     else
-        echo "origin's main also has commits that main here doesn't: to release these, pull first."
+        echo "origin's main also has commits that main here doesn't: to release these, merge them in first: ${PULL}"
         yes "Release origin's main without them?" n || give_up "cancelled"
     fi
     echo
@@ -404,7 +482,7 @@ yes "Publish ${VERSION}?" n || give_up "cancelled"
 trap - ERR INT HUP TERM
 KEEP_CHECKOUT=1
 echo "$VERSION" > "$RELEASE_DIR/publishing"
-left_main="git pull --no-rebase origin main; git push origin HEAD:main"
+left_main="${PULL}; git push origin HEAD:main"
 left="git push origin ${TAG}; gh release create; ${TAP}'s Formula/hobo.rb; ${left_main}"
 still_to_do() { echo "release: $1 while publishing. Still to do, in ${CHECKOUT}: ${left}. Then delete ${RELEASE_DIR}" >&2; }
 trap 'still_to_do failed' ERR
@@ -436,6 +514,7 @@ for attempt in 1 2 3; do
     if git push -q origin HEAD:main; then break; fi
     [ "$attempt" -lt 3 ] || false
 done
+RELEASED=$(git rev-parse HEAD)
 # Out: nothing is left that needs the clone.
 trap - INT HUP TERM
 KEEP_CHECKOUT=""
@@ -462,4 +541,9 @@ fi
 
 echo "Released ${VERSION}: https://github.com/${REPO}/releases/tag/${TAG}"
 echo "brew install ${TAP_NAME}/hobo installs it: hobo --version prints ${installed}"
-echo "It is on origin's main: git pull brings its commit to yours"
+# Last, and whatever comes of it the release is out: the next release needs its commit on main here.
+if sync_main "$RELEASED"; then
+    echo "It is on origin's main, and merged into main here"
+else
+    echo "It is on origin's main, but not on main here: ${SYNC_WHY}. To bring it there, ${SYNC_HOW}"
+fi
