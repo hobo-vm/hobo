@@ -1,7 +1,7 @@
 {
   "schema": 7,
   "status": {
-    "title": "VMs",
+    "title": "Hobo",
     "command": ["hobo", "_aizy-status"],
     "interval": 30
   }

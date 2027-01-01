@@ -4,65 +4,45 @@ import Testing
 @testable import HoboCore
 
 struct AizyStatusTests {
-    private func vm(_ name: String, _ os: VMConfig.OS = .linux, memory: UInt64 = 4 << 30, running: Bool = true) -> VMSummary {
+    private func vm(_ name: String, _ os: VMConfig.OS = .linux, running: Bool = true) -> VMSummary {
         let config = VMConfig(
-            os: os, cpus: 4, memory: memory, disk: 80 << 30, macAddress: "5a:00:00:00:00:01",
-            guestOSVersion: "Ubuntu 26.04 arm64", created: .now, recipeSHA256: "", sourceSHA256: ""
+            os: os, cpus: 4, memory: 4 << 30, disk: 80 << 30, macAddress: "5a:00:00:00:00:01",
+            guestOSVersion: "1", created: .now, recipeSHA256: "", sourceSHA256: ""
         )
         return VMSummary(VMStore.VM(
             name: name, bundle: URL(filePath: "/\(name).hobovm"), status: running ? .running(config, pid: 1) : .stopped(config), allocatedBytes: 1
         ))
     }
 
-    private func listing(_ vms: [VMSummary], totalBytes: UInt64 = 0) -> VMListing {
+    private func status(_ vms: [VMSummary], totalBytes: UInt64 = 0) -> AizyStatus {
         var listing = VMListing([], usage: DiskUsage())
         listing.vms = vms
         listing.totalBytes = totalBytes
-        return listing
+        return AizyStatus(listing, macSlots: 2)
     }
 
-    private func lines(_ vms: [VMSummary]) -> [AizyStatus.Item] {
-        Array(AizyStatus(listing(vms), freeBytes: 0).items.dropFirst(3))
+    /// A stopped macOS VM holds no slot, and a running Linux one takes none.
+    @Test func oneLineHasTheVMsTheMacOSSlotsAndTheDisk() {
+        let vms = [vm("mac", .macOS), vm("old", .macOS, running: false), vm("dev")]
+        #expect(status(vms, totalBytes: 86_214_658_590).items == [.init(
+            label: "Hobo", value: "2/3 VMs · 1/2 macOS · 80 GB",
+            help: "2 of 3 VMs running, 1 of 2 macOS slots used by hobo, 80.29 GB on disk. Running: mac, dev"
+        )])
     }
 
-    @Test func theTotalsComeFirstThenTheRunningVMs() {
-        let status = AizyStatus(listing([vm("dev"), vm("old", running: false)], totalBytes: 3 << 30), freeBytes: 500 << 30)
-        #expect(status.items.map(\.label) == ["Running", "Used", "Free", nil])
-        #expect(status.items.map(\.value) == ["1 of 2", "3 GB", "500 GB", "dev  Linux  4 GB"])
+    @Test func withNothingRunningTheTooltipNamesNoVM() {
+        #expect(status([vm("dev", running: false)], totalBytes: 512 << 20).items == [.init(
+            label: "Hobo", value: "0/1 VMs · 0/2 macOS · 512 MB",
+            help: "0 of 1 VMs running, 0 of 2 macOS slots used by hobo, 512 MB on disk"
+        )])
     }
 
-    @Test func withNoVMsAndNoFreeSpaceKnownItSaysWhatItCan() {
-        #expect(AizyStatus(listing([]), freeBytes: nil).items.map(\.label) == ["Running", "Used"])
-        #expect(AizyStatus(listing([]), freeBytes: nil).items.first?.value == "0 of 0")
-    }
-
-    @Test func aRunningVMsTooltipHasItsAddressAndWhatItIsDoing() {
-        var addressed = vm("dev")
-        addressed.ipAddress = "192.168.64.5"
-        var emulator = vm("phone", .android)
-        emulator.adbAddress = "127.0.0.1:5555"
-        var starting = vm("new")
-        starting.phase = "starting"
-        #expect(lines([vm("a"), addressed, emulator, starting]).map(\.help)
-            == ["Running", "Running at 192.168.64.5", "Running at 127.0.0.1:5555", "Starting"])
-    }
-
-    @Test func aSimulatorHasNoMemoryToShow() {
-        #expect(lines([vm("phone", .iOS, memory: 0)]).map(\.value) == ["phone  iOS"])
-    }
-
-    /// Aizy refuses what isn't its format: one object, `items`, with no null where a key is left out.
+    /// Aizy refuses what isn't its format: one object, `items`, each with texts only.
     @Test func itPrintsAizysFormatOnOneLine() throws {
-        let line = try CLIJSON.line(AizyStatus(listing([vm("dev")]), freeBytes: nil))
+        let line = try CLIJSON.line(status([vm("dev")]))
         #expect(!line.contains(UInt8(ascii: "\n")))
         let object = try #require(try JSONSerialization.jsonObject(with: line) as? [String: [[String: String]]])
         #expect(Array(object.keys) == ["items"])
-        #expect(object["items"]?.last == ["value": "dev  Linux  4 GB", "help": "Running"])
-        #expect(object["items"]?.first == ["label": "Running", "value": "1 of 1"])
-    }
-
-    @Test func freeSpaceIsKnownBeforeTheFirstVM() {
-        let missing = FileManager.default.temporaryDirectory.appending(path: "hobo-none-\(UUID().uuidString)/VMs")
-        #expect((VMStore(directory: missing).freeBytes() ?? 0) > 0)
+        #expect(object["items"]?.map { Set($0.keys) } == [["label", "value", "help"]])
     }
 }

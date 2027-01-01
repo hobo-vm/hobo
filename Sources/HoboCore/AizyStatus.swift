@@ -1,49 +1,37 @@
 import Foundation
 
-/// What `hobo _aizy-status` prints: the "VMs" section Aizy shows under a computer's name, in the
+/// What `hobo _aizy-status` prints: hobo's line under a computer's name in Aizy's sidebar, in the
 /// format of Aizy's status plugins. `aizy-plugin/aizy.json` has Aizy run the command. Aizy decides
 /// the format, so this is no part of what hobo's `--json` promises.
 public struct AizyStatus: Encodable, Equatable, Sendable {
-    /// A line of the section: `label` and `value`, or a `value` alone. `help` is its tooltip.
+    /// A line: `label` and `value`, with `help` as its tooltip.
     public struct Item: Encodable, Equatable, Sendable {
-        public var label: String?
+        public var label: String
         public var value: String
-        public var help: String?
+        public var help: String
     }
 
+    /// Only one, `Hobo  2/5 VMs · 1/2 macOS · 80 GB`: the sidebar has little room, and other
+    /// plugins' lines beside this one, with no heading to say whose it is.
     public var items: [Item]
 
-    /// `freeBytes` is what the disk the VMs are on has free, if known.
-    public init(_ listing: VMListing, freeBytes: Int64?) {
+    /// `macSlots` is how many macOS VMs the Mac runs at once.
+    public init(_ listing: VMListing, macSlots: Int) {
         let running = listing.vms.filter { $0.state == .running }
-        items = [
-            Item(label: "Running", value: "\(running.count) of \(listing.vms.count)"),
-            Item(label: "Used", value: ByteSize.text(listing.totalBytes), help: "What the VMs and their snapshots take on disk"),
-        ]
-        if let freeBytes {
-            items.append(Item(label: "Free", value: ByteSize.text(UInt64(max(0, freeBytes))), help: "What is free on the disk the VMs are on"))
-        }
-        items += running.map(Self.item)
+        let macs = running.count { $0.config?.values.os == .macOS }
+        let counts = "\(running.count) of \(listing.vms.count) VMs running, \(macs) of \(macSlots) macOS slots used by hobo, "
+            + "\(ByteSize.text(listing.totalBytes)) on disk"
+        // The names last, since Aizy cuts a long text at its end.
+        let names = running.isEmpty ? "" : ". Running: " + running.map(\.name).joined(separator: ", ")
+        items = [Item(
+            label: "Hobo",
+            value: "\(running.count)/\(listing.vms.count) VMs · \(macs)/\(macSlots) macOS · \(Self.short(listing.totalBytes))",
+            help: counts + names
+        )]
     }
 
-    private static func item(_ vm: VMSummary) -> Item {
-        var words = [vm.name]
-        if let config = vm.config?.values {
-            words.append(name(of: config.os))
-            // A simulator has no memory of its own: it runs on the host's.
-            if config.memory > 0 { words.append(ByteSize.text(config.memory)) }
-        }
-        let address = vm.ipAddress ?? vm.adbAddress
-        return Item(value: words.joined(separator: "  "), help: (vm.phase ?? "running").capitalized + (address.map { " at \($0)" } ?? ""))
-    }
-
-    private static func name(of os: VMConfig.OS) -> String {
-        switch os {
-        case .macOS: "macOS"
-        case .linux: "Linux"
-        case .windows: "Windows"
-        case .iOS: "iOS"
-        case .android: "Android"
-        }
+    /// Whole gigabytes, which is as much as a glance needs; what is smaller as hobo shows it elsewhere.
+    private static func short(_ bytes: UInt64) -> String {
+        bytes < 1 << 30 ? ByteSize.text(bytes) : "\(Int((Double(bytes) / Double(1 << 30)).rounded())) GB"
     }
 }

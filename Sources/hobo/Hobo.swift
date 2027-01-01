@@ -1082,15 +1082,15 @@ struct View: OutputCommand {
     }
 }
 
-/// The "VMs" section of Aizy's sidebar, which Aizy runs through `aizy-plugin/aizy.json`. Hidden,
+/// hobo's line in Aizy's sidebar, which Aizy runs through `aizy-plugin/aizy.json`. Hidden,
 /// since its output is in Aizy's format and changes with it: `hobo list --json` is for scripts.
-struct AizyStatusCommand: AsyncParsableCommand {
+struct AizyStatusCommand: ParsableCommand {
     static let configuration = CommandConfiguration(commandName: "_aizy-status", shouldDisplay: false)
 
-    func run() async throws {
-        let store = VMStore.standard()
-        let listing = await VMLifecycle(store: store) { _ in }.listing()
-        print(String(decoding: try CLIJSON.line(AizyStatus(listing, freeBytes: store.freeBytes())), as: UTF8.self))
+    func run() throws {
+        // The store's own listing: what a VM's process would add to it isn't shown.
+        let status = AizyStatus(VMStore.standard().listing(), macSlots: VMLifecycle.macVMLimit)
+        print(String(decoding: try CLIJSON.line(status), as: UTF8.self))
     }
 }
 

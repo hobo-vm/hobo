@@ -8,7 +8,7 @@ says how the file is kept).
 
 ### Added
 
-- With hobo installed by Homebrew, Aizy's sidebar shows a "VMs" section under the computer's name: how many VMs run, the disk they use and what is free, and each running VM. It takes an Aizy that shows plugins' status sections (hobo-alm)
+- With hobo installed by Homebrew, Aizy's sidebar has a line for it under the computer's name: how many VMs run, how many macOS slots they take, and the disk they use. It takes an Aizy that shows plugins' statuses (hobo-alm)
 
 ### Changed
 

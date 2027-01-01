@@ -83,9 +83,10 @@ apart VMs that several runs of one script started, as `--json` `startedBy` does.
 `USED` is a VM's own files, in full even where a clone shares them. `TOTAL` counts every block once,
 so it can be less than the rows add up to.
 
-If you use [Aizy](https://aizy.gsquared.app/), a hobo installed with Homebrew adds a "VMs" section under the
-computer's name in its sidebar: how many VMs run, the disk they use and what is free, and each
-running VM. There is nothing to set up, but it takes an Aizy that shows plugins' status sections.
+If you use [Aizy](https://aizy.gsquared.app/), a hobo installed with Homebrew adds a line under the
+computer's name in its sidebar, such as `Hobo 2/5 VMs · 1/2 macOS · 80 GB`: how many of your VMs run,
+how many of the two macOS VMs a Mac can run at once are hobo's, and the disk the VMs use. There is
+nothing to set up, but it takes an Aizy that shows plugins' statuses.
 
 ## Rename and delete
 
