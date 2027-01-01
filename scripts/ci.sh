@@ -629,13 +629,13 @@ status() {
 
 # One question to GitHub per 100 commits, and 500 commits at most.
 last_pass() {
-    local context=${1:?usage: ci.sh last-pass CONTEXT [SHA]} sha=${2:-} page lines cursor="" failed="" commit state description
+    local context=${1:?usage: ci.sh last-pass CONTEXT [SHA]} sha=${2:-} _ page lines cursor="" failed="" commit state description
     [ -n "$sha" ] || sha=$(git rev-parse origin/main) || die "no origin/main here: name a commit"
     local query='query($oid: GitObjectID!, $after: String) { repository(owner: "hobo-vm", name: "hobo") {
         object(oid: $oid) { ... on Commit { history(first: 100, after: $after) {
             pageInfo { endCursor hasNextPage }
             nodes { oid status { contexts { context state description } } } } } } } }'
-    for page in 1 2 3 4 5; do
+    for _ in 1 2 3 4 5; do
         page=$(gh api graphql -f query="$query" -f oid="$sha" ${cursor:+-f after="$cursor"}) &&
             lines=$(jq -er --arg c "$context" '.data.repository.object.history.nodes | map(.oid as $oid |
                 .status.contexts[]? | select(.context == $c) | [$oid, .state, .description // ""] | @tsv) | join("\n")' <<< "$page") ||
