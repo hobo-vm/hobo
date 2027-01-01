@@ -75,8 +75,10 @@ remove_test_copy() {
             echo "package: could not uninstall the test's hobo, so it and the tap $TEST_TAP stay: run brew uninstall --formula --force hobo && brew untap $TEST_TAP, or make install-release" >&2
         return 0
     fi
-    ! brew tap | grep -x "$TEST_TAP" > /dev/null || brew untap "$TEST_TAP" > /dev/null 2>&1 ||
-        echo "package: could not remove the tap $TEST_TAP, and brew upgrade hobo fails while it is there: run brew untap $TEST_TAP" >&2
+    if brew tap | grep -x "$TEST_TAP" > /dev/null; then
+        brew untap "$TEST_TAP" > /dev/null 2>&1 ||
+            echo "package: could not remove the tap $TEST_TAP, and brew upgrade hobo fails while it is there: run brew untap $TEST_TAP" >&2
+    fi
 }
 trap remove_test_copy EXIT
 # Homebrew installs formulae only from taps, so the test formula goes in a local one.

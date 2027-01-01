@@ -2,8 +2,9 @@
 # Test of scripts/install-release.sh: that it installs the tap's newest hobo with Homebrew in place
 # of what is there (nothing, an older release, the same release, one from another tap) and then
 # takes out a make install copy under PREFIX, that a failed, unlinked or pinned install leaves
-# that copy, and that make release-test's tap goes once the release is installed, and only then. brew is a stand-in with a prefix of its own that records what it is asked; the tap is
-# a git clone of a bare repo, so the script's pull of it is real.
+# that copy, and that make release-test's tap goes once the release is installed, and only then.
+# brew is a stand-in with a prefix of its own that records what it is asked; the tap is a git clone
+# of a bare repo, so the script's pull of it is real.
 #
 # Usage: install-release-test.sh
 
