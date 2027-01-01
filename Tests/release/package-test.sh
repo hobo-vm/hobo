@@ -18,7 +18,10 @@ failures=0
 check() { # check NAME COMMAND...
     local name="$1"
     shift
-    if "$@" >"$work/check.log" 2>&1; then
+    # A subshell with set -e, and not as the if's condition, where bash ignores set -e: otherwise
+    # only a function's last assertion counts. A failed `! command` or `a && b` still needs || return 1.
+    (set -e; "$@") >"$work/check.log" 2>&1
+    if [ $? = 0 ]; then
         echo "ok    $name"
     else
         echo "FAIL  $name"
@@ -127,7 +130,7 @@ hobo_before() {
     run --test || { cat "$data/out"; return 1; }
     [ "$(installed_from)" = hobo-vm/release-test ] || { echo "the installed hobo is not this build"; return 1; }
     grep -qx hobo-vm/release-test "$data/taps" || { echo "the tap of the installed hobo is gone"; return 1; }
-    ! grep -q '^untap' "$data/brew.log"
+    ! grep -q '^untap' "$data/brew.log" || { echo "it removed the tap of the installed hobo"; return 1; }
     grep -q "is now this build, from the tap hobo-vm/release-test; make install-release" "$data/out" || { cat "$data/out"; return 1; }
 }
 check "a hobo that was installed is replaced, and the tap stays with it" hobo_before

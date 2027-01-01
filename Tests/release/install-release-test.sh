@@ -17,7 +17,10 @@ failures=0
 check() { # check NAME COMMAND...
     local name="$1"
     shift
-    if "$@" >"$work/check.log" 2>&1; then
+    # A subshell with set -e, and not as the if's condition, where bash ignores set -e: otherwise
+    # only a function's last assertion counts. A failed `! command` or `a && b` still needs || return 1.
+    (set -e; "$@") >"$work/check.log" 2>&1
+    if [ $? = 0 ]; then
         echo "ok    $name"
     else
         echo "FAIL  $name"
@@ -196,7 +199,7 @@ failed_install() {
     touch "$data/brew-fails"
     ! run || { echo "it succeeded"; return 1; }
     grep -q "brew install hobo-vm/tap/hobo failed" "$data/out" || { cat "$data/out"; return 1; }
-    [ -e "$prefix/bin/hobo" ] && [ -e "$prefix/share/hobo/agent" ]
+    [ -e "$prefix/bin/hobo" ] && [ -e "$prefix/share/hobo/agent" ] || { echo "the make install copy is gone"; return 1; }
     ! grep -q '^untap' "$data/brew.log" || { echo "it removed the test tap with no release installed"; return 1; }
 }
 check "a failed install leaves the make install copy" failed_install
