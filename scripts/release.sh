@@ -279,10 +279,11 @@ unpushed=$(git rev-list --count "${BASE}..${here}")
 # own_to_releases COMMIT...: whether each is an earlier release's own: its tagged "Release" commit,
 # or the merge of that with what origin's main got while the release ran.
 own_to_releases() {
-    local commit first
+    local commit tagged
     for commit in "$@"; do
-        first=$(git rev-parse -q --verify "${commit}^2^{commit}" > /dev/null && git rev-parse "${commit}^1" || echo "$commit")
-        [ -n "$(git tag --points-at "$first" --list 'v[0-9]*')" ] || return 1
+        tagged=$commit
+        if git rev-parse -q --verify "${commit}^2" > /dev/null; then tagged="${commit}^1"; fi
+        [ -n "$(git tag --points-at "$tagged" --list 'v[0-9]*')" ] || return 1
     done
 }
 # After a release whose commit never reached main here, origin's main has it and this one has what
