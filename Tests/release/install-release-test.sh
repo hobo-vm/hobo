@@ -30,7 +30,7 @@ data="$work/data"
 mkdir -p "$work/bin" "$data"
 export INSTALL_TEST_DATA="$data"
 # brew: its prefix is $data/brew and the tap's checkout $data/tap. install and upgrade put a hobo
-# of the tap formula's version in, recorded as from the formula's tap, unless $data/brew-fails is
+# of the tap formula's version in (one from before hobo skill, if $data/hobo-has-no-skill is there), recorded as from the formula's tap, unless $data/brew-fails is
 # there (they fail) or $data/brew-pinned (they succeed and change nothing). Every call is logged in
 # $data/brew.log.
 cat >"$work/bin/brew" <<'EOF'
@@ -39,7 +39,7 @@ d="$INSTALL_TEST_DATA"
 echo "$*" >>"$d/brew.log"
 put_in() { # put_in TAP VERSION
     mkdir -p "$d/brew/opt/hobo/bin" "$d/brew/bin"
-    printf '#!/bin/bash\necho "$*" >>"$INSTALL_TEST_DATA/hobo.log"\necho %s\n' "$2" >"$d/brew/opt/hobo/bin/hobo"
+    printf '#!/bin/bash\necho "$*" >>"$INSTALL_TEST_DATA/hobo.log"\n[ "$1" = skill ] && [ -e "$INSTALL_TEST_DATA/hobo-has-no-skill" ] && exit 64\necho %s\n' "$2" >"$d/brew/opt/hobo/bin/hobo"
     chmod +x "$d/brew/opt/hobo/bin/hobo"
     ln -sf "$d/brew/opt/hobo/bin/hobo" "$d/brew/bin/hobo"
     printf '{"source":{"tap":"%s"}}\n' "$1" >"$d/brew/opt/hobo/INSTALL_RECEIPT.json"
@@ -195,21 +195,42 @@ old_local_bin() {
 }
 check "removes the hobo older builds put in ~/.local/bin" old_local_bin
 
+# $1: the folder of skills that has hobo's, .claude or .agents.
 refreshes_skill() {
     fresh
+    mkdir -p "$home/$1/skills/hobo"
+    printf -- '---\nhobo-version: 0.0.0\n---\n' >"$home/$1/skills/hobo/SKILL.md"
+    run || { cat "$data/out"; return 1; }
+    grep -qx 'skill install' "$data/hobo.log"
+}
+check "refreshes hobo's skill when Claude Code's is installed" refreshes_skill .claude
+check "refreshes hobo's skill when Codex's and Antigravity's is installed" refreshes_skill .agents
+
+older_release() {
+    fresh
+    touch "$data/hobo-has-no-skill"
     mkdir -p "$home/.claude/skills/hobo"
     printf -- '---\nhobo-version: 0.0.0\n---\n' >"$home/.claude/skills/hobo/SKILL.md"
     run || { cat "$data/out"; return 1; }
-    grep -qx 'claude install' "$data/hobo.log"
+    grep -qx 'claude install' "$data/hobo.log" && ! grep -q 'could not refresh' "$data/out"
 }
-check "refreshes hobo's Claude skill when one is installed" refreshes_skill
+check "refreshes the skill with a release from before hobo skill" older_release
 
 no_skill() {
     fresh
     run || { cat "$data/out"; return 1; }
-    ! grep -q 'claude' "$data/hobo.log"
+    ! grep -q 'skill' "$data/hobo.log"
 }
-check "leaves the Claude skill alone when none is installed" no_skill
+check "leaves the skill alone when none is installed" no_skill
+
+others_skill() {
+    fresh
+    mkdir -p "$home/.agents/skills/hobo"
+    printf -- '---\nname: hobo\n---\n' >"$home/.agents/skills/hobo/SKILL.md"
+    run || { cat "$data/out"; return 1; }
+    ! grep -q 'skill' "$data/hobo.log"
+}
+check "leaves a hobo skill alone that hobo didn't write" others_skill
 
 prefix_is_homebrews() {
     fresh

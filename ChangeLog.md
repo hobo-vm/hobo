@@ -7,6 +7,7 @@ says how the file is kept).
 ## Unreleased
 
 ### Added
+- `hobo skill install` gives Codex and Antigravity hobo's skill too, in `~/.agents/skills/hobo`, besides Claude Code's in `~/.claude/skills/hobo`, and `hobo skill uninstall` removes both. `hobo claude install` and `hobo claude uninstall` still work, and now do the same. An upgrade adds the second copy for anyone who has the skill installed (hobo-8xz)
 
 ### Changed
 

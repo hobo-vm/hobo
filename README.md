@@ -272,13 +272,13 @@ Full guide → [hobo.gsquared.app/gui-testing](https://hobo.gsquared.app/gui-tes
 
 ### Agents
 
-Hobo is built for coding agents as well as people. `hobo claude install` gives Claude Code a skill
-for testing in clean VMs, every command takes `--json`, and `hobo usage` prints the whole reference
+Hobo is built for coding agents as well as people. `hobo skill install` gives Claude Code, Codex and
+Antigravity a skill for testing in clean VMs, every command takes `--json`, and `hobo usage` prints the whole reference
 in one read. An agent can start a throwaway VM, build and test inside it, screenshot the desktop, and
 leave nothing behind, all without touching the host's screen.
 
 ```sh
-hobo claude install     # the hobo skill, in ~/.claude/skills/hobo
+hobo skill install     # the hobo skill, for Claude Code, Codex and Antigravity
 ```
 
 Full guide → [hobo.gsquared.app/agents](https://hobo.gsquared.app/agents/)

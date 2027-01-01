@@ -52,7 +52,7 @@ global VMs on 2026-11-01.
    `set <name> --cpus/--memory/--disk/--share/--unshare/--keep`, `snapshot save|restore [--force]|list|delete <name> <tag>`,
    `provision <name> [recipe]` (re-run steps on an existing VM),
    `app install|launch|terminate|uninstall <name> …` (an iOS simulator's or Android emulator's apps, decisions 28 and 29), `usage`,
-   `claude install|uninstall [--project] [--force]`. A recipe argument defaults
+   `skill install|uninstall [--project] [--force]`. A recipe argument defaults
    to `./Hobo.toml`; there is no `--from` and no `--ipsw` override (decided 2026-11-01: the recipe
    names its source). Every command supports `--json` (decided 2026-11-01): a command that finishes
    quickly prints one JSON document; `create`, `start` and `stop`, which take minutes, print JSON
@@ -973,7 +973,7 @@ global VMs on 2026-11-01.
       ArgumentParser from the same configurations, so it can't drift), then a conventions section
       (`--json` shapes, errors, exit status, the `hobo` user, where VMs live, guest capacity).
       It's plain text and not agent-specific. Reference lives here and nowhere else.
-    - A Claude Code skill teaches the CLI path. Its description triggers on testing or UI-testing in
+    - A skill for Claude Code, Codex and Antigravity teaches the CLI path. Its description triggers on testing or UI-testing in
       a clean VM; its body is workflow and rules only (the ephemeral session pattern, test inside
       the guest through `hobo exec` and never drive the host UI, `exec --gui` for Aqua, the 2-macOS-guest
       limit) and says "run `hobo usage`" for flags, with the commands it will use
@@ -981,14 +981,29 @@ global VMs on 2026-11-01.
       and an agent had to page through a saved copy (2026-11-24). MCP clients get the same guidance from the
       server's `instructions` field, built from the same text in `HoboCore` (`AgentGuidance`), so
       there is no MCP skill.
-    - `hobo claude install [--project]` and `hobo claude uninstall [--project]` write or remove
-      `~/.claude/skills/hobo/SKILL.md`, or `<git root>/.claude/skills/hobo/` with `--project` (an
+    - `hobo skill install [--project]` and `hobo skill uninstall [--project]` write or remove the
+      skill in the two places agents read one from: `~/.claude/skills/hobo/SKILL.md` (Claude Code)
+      and `~/.agents/skills/hobo/SKILL.md` (Codex and Antigravity, whose docs both name that
+      folder; Claude Code doesn't read it), or the same two under `<git root>` with `--project` (an
       error outside a git repo). The text is embedded in the binary; the file carries a
-      `hobo-version` frontmatter line. That line marks the file as hobo's: `install` overwrites it
-      and `uninstall` removes the directory only when it's present, otherwise both refuse without
-      `--force`. Re-running `install` refreshes it, and `make install` refreshes an existing global
-      copy. The namespace is named for Claude rather than a generic `skill --target`: add a sibling
-      namespace if another agent ever matters.
+      `hobo-version` frontmatter line, which all three agents ignore. That line marks the file as
+      hobo's: `install` overwrites it and `uninstall` removes the directory only when it's
+      present, otherwise both refuse without `--force`, before writing or removing anything in
+      either place. Re-running `install` refreshes it, and `make install` and
+      `make install-release` refresh the global copies when either is there, which also gives the
+      second copy to someone whose earlier hobo wrote only Claude Code's.
+    - It is a copy in each place and always both (2027-01-01). One copy with a link from
+      `~/.claude/skills/hobo` was rejected: the file is generated, so a link saves nothing anyone
+      edits, and it brings the cases where hobo would remove something through a link or leave
+      one dangling. hobo makes no link, treats one that leads nowhere as someone else's, and
+      removes only the link of one that leads to its skill. Installing only for the agents found
+      on the Mac was rejected too: one installed later would lack the skill. The agents' own
+      folders (`~/.gemini/config/skills`, `~/.codex/skills`) are not written.
+    - The command was `hobo claude install|uninstall` until then, named for Claude when the skill
+      was its alone, with a sibling namespace planned for another agent. One folder serves two
+      agents, so it became `hobo skill`; `hobo claude` stays as a hidden name for the same
+      commands, for scripts written for those releases. `--json` keeps `installed` and `removed`
+      as Claude Code's path, as they were, and lists every copy in `paths`.
     - `usage` ships in M1; the skill, `hobo claude` and the shared text ship in M3 with `hobo mcp`,
       since the workflow they teach (ephemeral clones, `exec --gui`, `screenshot`) is M3's.
 20. **Windows guests.** Windows 11 on Arm runs on the Virtualization framework like the others, so
@@ -1702,8 +1717,8 @@ builds in a given directory; `ImageIndex` (the `~/Downloads` + `images.json` ind
   `usage`.
 - **M2, experiments:** `clone`, `--ephemeral`, `suspend`/resume, live and stopped snapshots,
   disk usage in `list` (it reports snapshot sizes, so it follows them).
-- **M3, agents:** leases, `[gui_testing]`, `exec --gui`, `screenshot`, `hobo mcp`, the Claude
-  skill and `hobo claude install|uninstall`.
+- **M3, agents:** leases, `[gui_testing]`, `exec --gui`, `screenshot`, `hobo mcp`, the agents'
+  skill and `hobo skill install|uninstall`.
 - **M4, Linux guests:** done (2026-11-02): `[source] image`, cloud-init conventions, `images`/`init --os linux`; GUI testing (`exec --gui`, `screenshot`, AT-SPI) on 2026-11-07.
 - **M5, Windows guests:** on VZ (decision 20): `[source] iso`, `init --os windows`, install with our
   own WinPE script, `exec --gui` in the desktop session, UI Automation.

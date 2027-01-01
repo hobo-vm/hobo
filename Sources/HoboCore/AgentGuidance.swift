@@ -1,12 +1,12 @@
 /// How an agent should work with hobo: the workflow and rules, not the reference (that is
-/// `hobo usage`). One text serves both agent frontends so they can't drift: the Claude Code skill
-/// (`hobo claude install` writes `skillBody` under `skillDescription`) and the `hobo mcp` server's
+/// `hobo usage`). One text serves both agent frontends so they can't drift: the agents' skill
+/// (`hobo skill install` writes `skillBody` under `skillDescription`) and the `hobo mcp` server's
 /// `instructions`. Commands are written as hobo subcommands (`start --ephemeral`); each frontend's
 /// opening says how to read them, since MCP tools mirror the CLI.
 public enum AgentGuidance {
     public static let skillName = "hobo"
 
-    /// The skill's trigger: when Claude should load it.
+    /// The skill's trigger: when an agent should load it.
     public static let skillDescription = """
         Test software in a clean macOS, Linux or Windows VM with hobo: run a build, a test suite or a UI test \
         in a throwaway clone of a prepared VM and screenshot the guest's desktop. Use when asked to \

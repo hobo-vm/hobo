@@ -71,9 +71,12 @@ struct UsageTests {
         }
         let usageLines = allLines.filter { !$0.hasPrefix("USAGE: hobo ui <vm> ") }
         let paths = CommandTree.visibleCommandPaths(of: HoboCommand.self).map(\.path)
-        #expect(paths.contains("claude install"))
+        #expect(paths.contains("skill install"))
+        // `hobo claude`, the older name of `hobo skill`, still parses and is listed nowhere.
+        #expect(!paths.contains { $0.hasPrefix("claude") })
+        #expect(throws: Never.self) { try HoboCommand.parseAsRoot(["claude", "install", "--project"]) }
         for path in paths {
-            // A group's own line is `hobo claude <subcommand>`; its subcommands' lines are theirs.
+            // A group's own line is `hobo skill <subcommand>`; its subcommands' lines are theirs.
             let prefix = "USAGE: hobo \(path)"
             let others = paths.filter { $0.hasPrefix(path + " ") }.map { "USAGE: hobo \($0)" }
             let matches = usageLines.filter { line in
@@ -102,7 +105,7 @@ struct UsageTests {
 
     @Test func namingACommandHoboHasntGotIsAUsageError() throws {
         #expect(try Usage.parse([]).commands.isEmpty)
-        #expect(try Usage.parse(["ui", "claude"]).commands == ["ui", "claude"])
+        #expect(try Usage.parse(["ui", "skill"]).commands == ["ui", "skill"])
         #expect(throws: (any Error).self) { try Usage.parse(["uii"]) }
         // A subcommand comes with its command.
         #expect(throws: (any Error).self) { try Usage.parse(["save"]) }

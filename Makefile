@@ -38,8 +38,8 @@ sign: build ## Stage .build/hobo (bin/hobo, share/hobo, Aizy's plugin) and sign 
 
 # Copies the staged tree into PREFIX (with sudo if it needs it), removes the hobos that would shadow
 # it (Homebrew's, and the binary older builds installed in ~/.local/bin), and refreshes hobo's global
-# Claude skill if one is installed, so it matches the new binary.
-SKILL := $(HOME)/.claude/skills/hobo/SKILL.md
+# skill if one is installed for any agent, so it matches the new binary.
+SKILLS := $(HOME)/.claude/skills/hobo/SKILL.md $(HOME)/.agents/skills/hobo/SKILL.md
 install: sign ## Install bin/hobo and share/hobo under PREFIX (default /usr/local)
 	@if command -v brew > /dev/null && brew list --formula hobo > /dev/null 2>&1; then \
 	  echo "install: uninstalling the hobo Homebrew installed, which would shadow this build"; \
@@ -47,7 +47,7 @@ install: sign ## Install bin/hobo and share/hobo under PREFIX (default /usr/loca
 	@copy='rm -f $(PREFIX)/bin/hobo && rm -rf $(PREFIX)/share/hobo && install -d $(PREFIX)/bin $(PREFIX)/share/hobo && install -m 755 $(BIN) $(PREFIX)/bin/hobo && ditto $(STAGE)/share/hobo $(PREFIX)/share/hobo'; \
 	  sh -c "$$copy" 2>/dev/null || sudo sh -c "$$copy"
 	rm -f $(HOME)/.local/bin/hobo
-	@if grep -qs '^hobo-version:' $(SKILL); then $(PREFIX)/bin/hobo claude install; fi
+	@if grep -qs '^hobo-version:' $(SKILLS); then $(PREFIX)/bin/hobo skill install; fi
 	@echo "A shell that already ran hobo remembers its old path: run hash -r there, or open a new shell"
 
 # The way back: scripts/install-release.sh installs the tap's newest release with Homebrew, then

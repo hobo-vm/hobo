@@ -1,37 +1,49 @@
 ---
 title: Agents
-description: A Claude Code skill and JSON output on every command, so coding agents can test in clean VMs.
+description: A skill for Claude Code, Codex and Antigravity, and JSON output on every command, so coding agents can test in clean VMs.
 sidebar:
   order: 100
 ---
 
-Hobo is built for coding agents as well as people. `hobo claude install` gives Claude Code a skill
-for testing in clean VMs, every command takes `--json`, and `hobo usage` prints the whole reference
+Hobo is built for coding agents as well as people. `hobo skill install` gives Claude Code, Codex and
+Antigravity a skill for testing in clean VMs, every command takes `--json`, and `hobo usage` prints the whole reference
 in one read. An agent can start a throwaway VM, build and test inside it, screenshot the desktop, and
 leave nothing behind, all without touching the host's screen.
 
 ```sh
-hobo claude install     # the hobo skill, in ~/.claude/skills/hobo
+hobo skill install     # the hobo skill, for Claude Code, Codex and Antigravity
 ```
 
 <!-- more -->
 
-## The Claude Code skill
+## The skill
 
 ```sh
-hobo claude install              # for every project
-hobo claude install --project    # for this git repository only
-hobo claude uninstall
+hobo skill install              # for every project
+hobo skill install --project    # for this git repository only
+hobo skill uninstall
 ```
 
-The skill teaches Claude when and how to use hobo: test in an
+The skill teaches an agent when and how to use hobo: test in an
 [ephemeral clone](./clones.md) of a prepared VM, run builds and tests with `hobo exec`, and check
-UI with [`hobo screenshot`](./gui-testing.md). Ask Claude to "test this on a clean macOS install"
+UI with [`hobo screenshot`](./gui-testing.md). Ask the agent to "test this on a clean macOS install"
 and it reaches for hobo.
 
-`hobo claude install` replaces an earlier copy that hobo wrote, but won't overwrite a `hobo` skill
-someone else put there without `--force`. `make install` refreshes the installed skill, so it always
-matches the binary.
+It is written twice, since the agents read different folders:
+
+| Copy | Read by |
+| --- | --- |
+| `~/.claude/skills/hobo` | Claude Code |
+| `~/.agents/skills/hobo` | Codex and Antigravity |
+
+With `--project` the two are `.claude/skills/hobo` and `.agents/skills/hobo` at the root of the
+git repository, to commit with it.
+
+`hobo skill install` replaces earlier copies that hobo wrote, but won't overwrite a `hobo` skill
+someone else put in either place without `--force`, and then writes neither. Upgrading hobo
+refreshes an installed skill, so it always matches the binary, and adds the copy an earlier hobo
+didn't write. `hobo claude install` and `hobo claude uninstall`, the commands' names when the skill
+was Claude Code's alone, still work and do the same.
 
 ## JSON output
 

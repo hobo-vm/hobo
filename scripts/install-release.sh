@@ -74,9 +74,10 @@ if [ -e "$HOME/.local/bin/hobo" ]; then
     removed="${removed:+$removed and }$HOME/.local/bin/hobo"
 fi
 
-# As make install does, so hobo's global Claude skill matches the hobo now installed.
-if grep -qs '^hobo-version:' "$HOME/.claude/skills/hobo/SKILL.md"; then
-    "$brew_hobo" claude install || echo "install-release: could not refresh hobo's Claude skill; run: hobo claude install" >&2
+# As make install does, so hobo's global skill matches the hobo now installed. A release from
+# before hobo skill has only hobo claude install, which a later one keeps and which says what is wrong.
+if grep -qs '^hobo-version:' "$HOME/.claude/skills/hobo/SKILL.md" "$HOME/.agents/skills/hobo/SKILL.md"; then
+    "$brew_hobo" skill install 2>/dev/null || "$brew_hobo" claude install || echo "install-release: could not refresh hobo's skill; run: hobo skill install" >&2
 fi
 
 on_path="$(command -v hobo || true)"

@@ -43,7 +43,7 @@ struct HoboCommand: AsyncParsableCommand {
         version: Hobo.version,
         subcommands: [
             Init.self, Validate.self, Images.self, Create.self, List.self, Start.self, Stop.self, Suspend.self, Discard.self, View.self,
-            SSH.self, Exec.self, Copy.self, Remove.self, Screenshot.self, UICommand.self, AppCommand.self, IP.self, SetCommand.self, Provision.self, Clone.self, SnapshotCommand.self, Rename.self, Delete.self, Claude.self, Usage.self, AizyStatusCommand.self,
+            SSH.self, Exec.self, Copy.self, Remove.self, Screenshot.self, UICommand.self, AppCommand.self, IP.self, SetCommand.self, Provision.self, Clone.self, SnapshotCommand.self, Rename.self, Delete.self, Skill.self, Claude.self, Usage.self, AizyStatusCommand.self,
         ]
     )
 }
@@ -1494,62 +1494,102 @@ struct Delete: OutputCommand {
     }
 }
 
-/// `hobo claude install|uninstall`: the Claude Code skill (`ClaudeSkill`).
-struct Claude: ParsableCommand {
+/// `hobo skill install|uninstall`: hobo's skill for coding agents (`AgentSkills`).
+struct Skill: ParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "Install or remove the hobo skill for Claude Code.",
-        subcommands: [ClaudeInstall.self, ClaudeUninstall.self]
+        abstract: "Install or remove the hobo skill for Claude Code, Codex and Antigravity.",
+        subcommands: [SkillInstall.self, SkillUninstall.self]
     )
 }
 
-/// Where `hobo claude install|uninstall` acts, and the skill they act on.
-struct ClaudeSkillOptions: ParsableArguments {
-    @Flag(help: "Use the current git repository's .claude/skills instead of ~/.claude/skills.")
+/// `hobo claude install|uninstall`, the name of `hobo skill` from when the skill was Claude Code's
+/// alone. Scripts written for those hobos call it, so it stays, and does what `hobo skill` does.
+struct Claude: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "An older name for hobo skill.",
+        shouldDisplay: false,
+        subcommands: [SkillInstall.self, SkillUninstall.self]
+    )
+}
+
+/// Where `hobo skill install|uninstall` acts, and the skills they act on.
+struct SkillOptions: ParsableArguments {
+    @Flag(help: "Use the current git repository's .claude/skills and .agents/skills instead of those in ~.")
     var project = false
 
     @Flag(help: "Replace or remove a hobo skill directory that hobo didn't write.")
     var force = false
 
-    @Flag(help: "Print the skill's path as JSON.")
+    @Flag(help: "Print the skill's paths as JSON.")
     var json = false
 
-    func skill() throws -> ClaudeSkill {
+    func skills() throws -> AgentSkills {
         project ? try .project(containing: .currentDirectory()) : .global()
     }
 }
 
-struct ClaudeInstall: OutputCommand {
-    static let configuration = CommandConfiguration(
-        commandName: "install",
-        abstract: "Write the hobo skill to ~/.claude/skills/hobo (or the project's), replacing hobo's earlier copy."
-    )
+/// What `hobo skill install|uninstall --json` prints: `installed` or `removed`, which is Claude
+/// Code's copy alone (null when there was none), as it was when that was the only one, and every
+/// copy's path in `paths`.
+struct SkillPaths: Encodable {
+    var key: String
+    var claude: String?
+    var paths: [String]
 
-    @OptionGroup var options: ClaudeSkillOptions
-    var json: Bool { options.json }
-    static let jsonStyle = Output.JSONStyle.document
+    private struct Key: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
 
-    func execute(_ output: Output) async throws -> Reply {
-        let skill = try options.skill()
-        try skill.install(force: options.force)
-        return Reply(["installed": skill.file.path], text: "Installed \(skill.file.path)")
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: Key.self)
+        try container.encode(claude, forKey: Key(stringValue: key))
+        try container.encode(paths, forKey: Key(stringValue: "paths"))
     }
 }
 
-struct ClaudeUninstall: OutputCommand {
+struct SkillInstall: OutputCommand {
     static let configuration = CommandConfiguration(
-        commandName: "uninstall",
-        abstract: "Remove the hobo skill from ~/.claude/skills/hobo (or the project's)."
+        commandName: "install",
+        abstract: "Write the hobo skill to ~/.claude/skills/hobo and ~/.agents/skills/hobo (or the project's), replacing hobo's earlier copies.",
+        discussion: "Claude Code reads the first, Codex and Antigravity the second."
     )
 
-    @OptionGroup var options: ClaudeSkillOptions
+    @OptionGroup var options: SkillOptions
     var json: Bool { options.json }
     static let jsonStyle = Output.JSONStyle.document
 
     func execute(_ output: Output) async throws -> Reply {
-        let skill = try options.skill()
-        let removed = try skill.uninstall(force: options.force)
-        let path = skill.directory.path
-        return Reply(["removed": removed ? path : nil], text: removed ? "Removed \(path)" : "No hobo skill at \(path)")
+        let skills = try options.skills()
+        try skills.install(force: options.force)
+        let written = skills.skills
+        return Reply(
+            SkillPaths(key: "installed", claude: written.first { $0.place == .claude }?.file.path, paths: written.map(\.file.path)),
+            text: written.map { "Installed \($0.file.path), for \($0.place.readers)" }.joined(separator: "\n")
+        )
+    }
+}
+
+struct SkillUninstall: OutputCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "uninstall",
+        abstract: "Remove the hobo skill from ~/.claude/skills/hobo and ~/.agents/skills/hobo (or the project's)."
+    )
+
+    @OptionGroup var options: SkillOptions
+    var json: Bool { options.json }
+    static let jsonStyle = Output.JSONStyle.document
+
+    func execute(_ output: Output) async throws -> Reply {
+        let skills = try options.skills()
+        let removed = try skills.uninstall(force: options.force)
+        let paths = removed.map(\.directory.path)
+        let text = removed.isEmpty
+            ? "No hobo skill at \(skills.skills.map(\.directory.path).joined(separator: " or "))"
+            : paths.map { "Removed \($0)" }.joined(separator: "\n")
+        return Reply(SkillPaths(key: "removed", claude: removed.first { $0.place == .claude }?.directory.path, paths: paths), text: text)
     }
 }
 
