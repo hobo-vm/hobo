@@ -147,7 +147,9 @@ interrupted() {
 }
 
 # ask QUESTION: reads $ANSWER. An input that ends gives no answer, which must not pass for Enter.
+# What was typed before the question, during the long wait that some follow, is dropped.
 ask() {
+    [ ! -t 0 ] || perl -MPOSIX -e 'tcflush(0, TCIFLUSH)' || true
     printf '%s ' "$1"
     read -r ANSWER || { echo; give_up "no answer"; }
 }

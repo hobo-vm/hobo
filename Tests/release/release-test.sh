@@ -235,6 +235,34 @@ check "no at the prompt ends the release with an error" [ $? = 1 ]
 check "and it says it was cancelled" said "release: cancelled; nothing was published"
 check "and leaves nothing" nothing_left
 
+# At a terminal, a y typed while the steps run, then an n at the prompt.
+reset
+tarball_step
+cat >>"$data/make-release-test" <<'EOF'
+touch "$RELEASE_TEST_DATA/started"
+sleep 2
+EOF
+: >"$work/out.log"
+(
+    cd "$repo" || exit 1
+    {
+        until grep -q "Version" "$work/out.log"; do sleep 0.1; done
+        sleep 0.5
+        echo 1.0.0
+        wait_for "$data/started"
+        echo y
+        for ((i = 0; i < 100; i++)); do
+            ! grep -q "Publish 1.0.0" "$work/out.log" || break
+            sleep 0.1
+        done
+        sleep 0.5
+        echo n
+        sleep 1
+    } | script -q /dev/null scripts/release.sh >"$work/out.log" 2>&1
+)
+check "what was typed before a question isn't taken for its answer" said "release: cancelled; nothing was published"
+check "and nothing is published" nothing_left
+
 # The worktree it was run from is merged and removed while it runs.
 reset
 g worktree add -q --detach "$work/worktree"
