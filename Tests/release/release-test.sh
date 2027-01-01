@@ -793,6 +793,15 @@ commit_here() {
     g add "$1"
     g commit -q -m "$1"
 }
+# push_meanwhile: someone pushes a commit that adds the file clash to origin's main while the release runs
+push_meanwhile() {
+    cat >>"$data/make-release-test" <<'EOF'
+other=$(mktemp -d)
+git clone -q "$RELEASE_TEST_DATA/../origin.git" "$other"
+cd "$other" && echo theirs >clash && git add clash && git commit -q -m theirs && git push -q origin main
+rm -rf "$other"
+EOF
+}
 not_said() { ! grep -qF -- "$1" "$work/out.log" || { cat "$work/out.log"; return 1; }; }
 
 # Work is merged into main here after that release, and then released.
@@ -881,12 +890,7 @@ unpublish
 
 # main here and origin's main each get a file of the same name while the release runs.
 released 1.0.0
-cat >>"$data/make-release-test" <<'EOF'
-other=$(mktemp -d)
-git clone -q "$RELEASE_TEST_DATA/../origin.git" "$other"
-cd "$other" && echo theirs >clash && git add clash && git commit -q -m theirs && git push -q origin main
-rm -rf "$other"
-EOF
+push_meanwhile
 commit_here clash
 clash=$(g rev-parse main)
 release_with 3 1.0.0 y
@@ -895,6 +899,40 @@ check "and says that main here lacks it, why, and the command that merges it" \
     said "It is on origin's main, but not on main here: it doesn't merge into main by itself. To bring it there, in $checkout: git pull --no-rebase origin main"
 check "and leaves main as it was, with no merge begun" \
     sh -c "cd '$repo' && [ \"\$(git rev-parse main)\" = '$clash' ] && [ -z \"\$(git status --porcelain)\" ] && ! git rev-parse -q --verify MERGE_HEAD"
+unpublish
+
+# A commit pushed while the release ran is merged with the release's, and neither reaches main here.
+released 1.0.0
+push_meanwhile
+echo "- Not committed" >>"$repo/ChangeLog.md"
+release y
+g checkout -q ChangeLog.md
+commit_here merged-after
+released 1.1.0
+release_with n
+check "the next release offers no merge while someone else's commit is among those main here lacks" \
+    not_said "Merge them into main here"
+check "but says to merge them in first" said "to release these, merge them in first: git pull --no-rebase origin main"
+g fetch -q origin main
+g merge -q --no-edit "$(on_origin rev-parse main^2)"
+released 1.1.0
+release_with n n
+check "with that commit here, it offers to merge the release's two: its own, and its merge with that commit" \
+    said "origin's main has 2 commit(s) that main here doesn't, all of them earlier releases' own:"
+unpublish
+
+# A merge is under way in the checkout of main, with nothing in it that git status shows.
+released 1.0.0
+g checkout -q -b topic
+g commit -q --allow-empty -m empty
+empty=$(g rev-parse topic)
+g checkout -q main
+g merge -q --no-ff --no-commit topic 2>/dev/null
+release y
+check "a merge under way in the checkout of main is left to be finished" \
+    [ "$(g rev-parse main) $(g rev-parse -q --verify MERGE_HEAD)" = "$base $empty" ]
+g merge --abort
+g branch -q -D topic
 unpublish
 printf '#!/bin/bash\necho 1.0.0\n' >"$work/brew/bin/hobo"
 
