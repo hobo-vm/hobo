@@ -1,6 +1,6 @@
 #!/bin/bash
-# Test of scripts/release.sh: that it releases only a commit whose recorded tests passed, that a
-# failed step, a no at the prompt and a Ctrl-C leave nothing behind, what it publishes, and what it
+# Test of scripts/release.sh: what it asks and what each answer does, that a failed step, a no at the
+# prompt and a Ctrl-C leave nothing behind, what it publishes, and what it
 # does about the clone another run left. A copy of the script runs in a small repo of its own, with
 # a bare repo as its origin, and stand-ins for make (each step a script in the data folder), gh, bd,
 # brew, security (the keychain's signing identities) and the other scripts it calls.
@@ -36,6 +36,7 @@ export PATH="$work/bin:$PATH"
 cat >"$work/bin/make" <<'EOF'
 #!/bin/bash
 echo "make $1 HOBO_SIGN_IDENTITY=${HOBO_SIGN_IDENTITY:-}" >>"$RELEASE_TEST_DATA/make.log"
+echo "$1 iso=${HOBO_WINDOWS_ISO:-}" >>"$RELEASE_TEST_DATA/iso.log"
 step="$RELEASE_TEST_DATA/make-$1"
 [ -f "$step" ] && exec /bin/bash "$step"
 exit 0
@@ -114,12 +115,27 @@ cat >"$repo/scripts/stop-test-vms.sh" <<'EOF'
 #!/bin/bash
 echo "$*" >>"$RELEASE_TEST_DATA/stop-test-vms.log"
 EOF
-# ci.sh status logs the commit it was asked about, and exits with $data/main-tests (0: they passed).
+# ci.sh: last-pass logs the question, and answers $data/last-pass-<tests>, or else the commit itself;
+# it fails while $data/github-fails is there. A run is going while $data/nightly is there, and stop
+# ends it, unless $data/stop-fails is there.
 cat >"$repo/scripts/ci.sh" <<'EOF'
 #!/bin/bash
-echo "$*" >>"$RELEASE_TEST_DATA/ci.log"
-echo "main's tests at ${2:0:8}:"
-exit "$(cat "$RELEASE_TEST_DATA/main-tests" 2>/dev/null || echo 0)"
+d=$RELEASE_TEST_DATA
+case "$1" in
+    last-pass)
+        echo "$*" >>"$d/ci.log"
+        [ ! -e "$d/github-fails" ] || exit 3
+        cat "$d/last-pass-${2#hobo/}" 2>/dev/null || echo "$3" ;;
+    running) [ -e "$d/nightly" ] && echo "the nightly tests of 12345678, since 01:00" ;;
+    stop) [ ! -e "$d/stop-fails" ] && rm "$d/nightly" ;;
+    *) exit 2 ;;
+esac
+EOF
+# release-risk.sh logs what it is asked, and answers $data/risks; without it, it fails.
+cat >"$repo/scripts/release-risk.sh" <<'EOF'
+#!/bin/bash
+echo "$* in $(git rev-parse HEAD)" >>"$RELEASE_TEST_DATA/risk.log"
+cat "$RELEASE_TEST_DATA/risks" 2>/dev/null
 EOF
 for script in site install-release; do
     printf '#!/bin/bash\necho "%s $* $(git log -1 --format=%%s)" >>"$RELEASE_TEST_DATA/published.log"\n' "$script" \
@@ -150,16 +166,18 @@ export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 changelog=$(cat "$repo/ChangeLog.md")
 
-export VERSION=1.0.0
-# release [ANSWER]: runs the release, ANSWER on its standard input, its output in $work/out.log
-release() {
-    (cd "$repo" && printf '%s\n' "${1:-}" | scripts/release.sh >"$work/out.log" 2>&1)
+# release_with ANSWER...: runs the release with a line of its standard input per answer, and its output
+# in $work/out.log
+release_with() {
+    (cd "$repo" && { [ $# -eq 0 ] || printf '%s\n' "$@"; } | scripts/release.sh >"$work/out.log" 2>&1)
 }
-# start_release [ANSWER]: runs it in the background as a terminal would, with SIGINT not ignored, so
-# that its trap takes; its process is $release_pid
+# release ANSWER...: of 1.0.0, with the answers to what it asks after the version
+release() { release_with 1.0.0 "$@"; }
+# start_release [ANSWER]: as release, in the background as a terminal would, with SIGINT not
+# ignored, so that its trap takes; its process is $release_pid
 start_release() {
     (cd "$repo" && exec perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' scripts/release.sh \
-        <<<"${1:-}" >"$work/out.log" 2>&1) &
+        <<<"1.0.0"$'\n'"${1:-}" >"$work/out.log" 2>&1) &
     release_pid=$!
 }
 # wait_for FILE: until FILE is there, for up to 10 seconds
@@ -173,9 +191,9 @@ wait_for() {
 }
 reset() {
     rm -f "${data:?}"/make-* "$data"/gh-fails "$data"/notarize-fails-* "$data"/identities "$data"/*.log \
-        "$data"/started "$data"/during "$data"/main-tests \
+        "$data"/started "$data"/during "$data"/last-pass-* "$data"/risks "$data"/nightly "$data"/stop-fails "$data"/github-fails "$HOBO_HOME/ci/config" \
         "$data"/gh-release-fails "$data"/gh-release-hangs "$data"/changelog-fails "$data"/refused-pushes "$data"/sync-fails "$data"/no-remote
-    unset BEADS_DIR HOBO_SIGN_IDENTITY FULL_TEST UNPUSHED
+    unset BEADS_DIR HOBO_SIGN_IDENTITY HOBO_WINDOWS_ISO
     rm -rf "$release_dir"
 }
 # nothing_left: this repo and origin as they were, and the clone gone
@@ -221,39 +239,124 @@ check "and leaves nothing" nothing_left
 reset
 g worktree add -q --detach "$work/worktree"
 echo 'git -C "$RELEASE_TEST_DATA/../repo" worktree remove ../worktree; exit 1' >"$data/make-release-test"
-(cd "$work/worktree" && scripts/release.sh </dev/null >"$work/out.log" 2>&1)
+(cd "$work/worktree" && scripts/release.sh <<<1.0.0 >"$work/out.log" 2>&1)
 check "a release whose worktree is removed meanwhile still deletes its clone" \
     sh -c "[ ! -e '$work/worktree' ] && [ ! -e '$release_dir' ]"
 
-# --- what the runner found on main ---
+# --- which slow tests to run ---
 
 # not_started: it stopped before the release's commit, with no step run
 not_started() { nothing_left && [ ! -e "$data/make.log" ]; }
+steps() { [ "$(cut -d ' ' -f 2 "$data/make.log" | tr '\n' ' ')" = "$* " ] || { cat "$data/make.log"; return 1; }; }
 
 reset
 tarball_step
 release n
-check "a commit whose tests passed is released with no test run here" \
-    [ "$(cut -d ' ' -f 2 "$data/make.log")" = release-test ]
-check "having asked about origin's main" [ "$(cat "$data/ci.log")" = "status $base" ]
+check "a commit that passed the nightly is released with no question about its tests" said "release: cancelled"
+check "after make test and the check of the package" steps test release-test
+check "having asked about that commit" [ "$(cat "$data/ci.log")" = "$(printf 'last-pass hobo/%s-tests %s\n' vm "$base" build "$base")" ]
+check "and Claude about nothing" [ ! -e "$data/risk.log" ]
+check "and says so before publishing" said "VM tests (35 min): passed on this commit in the nightly run"
 
-for refusal in "1 main's tests failed at" "2 main's tests haven't passed at" "3 couldn't find out whether main's tests passed at"; do
+# A commit on origin after the one that passed.
+passed_before() {
     reset
-    echo "${refusal%% *}" >"$data/main-tests"
-    release y
-    check "a commit with no recorded pass is refused (status ${refusal%% *})" said "${refusal#* } ${base:0:8}"
-    check "after it printed what the runner found there" said "main's tests at ${base:0:8}:"
-    check "before anything" not_started
-done
+    tarball_step
+    later=$(g commit-tree -p "$base" -m later "$base^{tree}")
+    g push -q origin "$later:refs/heads/main"
+    printf '%s\nabcd1234: failed: windowsUI()\n' "$base" >"$data/last-pass-vm-tests"
+    echo "$base" >"$data/last-pass-build-tests"
+}
+back() { git -C "$origin" update-ref refs/heads/main "$base"; }
+
+passed_before
+printf 'vm-tests\tlow\tNothing starts a VM.\nbuild-tests\thigh\tInstalls changed.\n' >"$data/risks"
+release "" "" n
+back
+check "Claude is asked about both, from the commit that passed each, in the commit released" \
+    [ "$(cat "$data/risk.log")" = "vm-tests=$base build-tests=$base in $later" ]
+check "each question says when they last passed" said "VM tests (35 min): last passed at ${base:0:8}, 1 commit(s) ago"
+check "and what failed since" said "  failed since, at abcd1234: failed: windowsUI()"
+check "and the risk, with its reason" said "  Risk of skipping them: low. Nothing starts a VM."
+check "Enter skips tests at a low risk, and runs those at a high one" steps test build-test release-test
+check "and what was skipped is said before publishing" \
+    said "VM tests (35 min): skipped, last passed at ${base:0:8}, 1 commit(s) ago; risk: low"
+check "and what was run" said "OS builds (40 min): passed here"
+
+passed_before
+printf 'vm-tests\tlow\tA.\nbuild-tests\thigh\tB.\n' >"$data/risks"
+release y n n
+back
+check "a y runs tests at a low risk, and an n skips them at a high one" steps test integration-test release-test
+
+passed_before
+release "" n n
+back
+check "a risk Claude couldn't assess is said" said "  Risk of skipping them: not assessed"
+check "and Enter then runs the tests" steps test integration-test release-test
+
+passed_before
+printf 'vm-tests\tmedium\tA.\nbuild-tests\tmedium\tB.\n' >"$data/risks"
+release what "" "" n
+back
+check "Enter runs tests at a medium risk, and an answer that is neither is asked again" \
+    steps test integration-test build-test release-test
 
 reset
 tarball_step
-echo 1 >"$data/main-tests"
-export FULL_TEST=1
-release n
-check "FULL_TEST runs the tests here, before the package" \
-    [ "$(cut -d ' ' -f 2 "$data/make.log" | tr '\n' ' ')" = "test integration-test build-test release-test " ]
-check "and doesn't ask for the recorded result" [ ! -e "$data/ci.log" ]
+echo none >"$data/last-pass-vm-tests"
+touch "$work/windows.iso"
+mkdir -p "$HOBO_HOME/ci"
+echo none >"$data/last-pass-build-tests"
+echo "HOBO_WINDOWS_ISO=$work/windows.iso" >"$HOBO_HOME/ci/config"
+release "" "" n
+check "tests with no pass on record are run unless told otherwise" steps test integration-test build-test release-test
+check "with nothing for Claude to compare" [ ! -e "$data/risk.log" ]
+check "the OS builds with the nightly's Windows installer" grep -qx "build-test iso=$work/windows.iso" "$data/iso.log"
+
+reset
+tarball_step
+touch "$data/github-fails"
+release n n n
+check "results that can't be read don't stop a release" said "release: cancelled"
+check "and are said to be unknown" said "couldn't find out when they last passed"
+
+passed_before
+release
+back
+check "an input that ends isn't taken for an Enter" said "release: no answer; nothing was published"
+check "and nothing ran" not_started
+
+# --- the version ---
+
+reset
+tarball_step
+release_with 1.0 "" n
+check "a version that isn't x.y.z is asked again, and Enter takes the next" said "Releasing 0.1.0 from"
+check "having said why" said "A version is x.y.z, not '1.0'."
+
+# --- a nightly that is running ---
+
+reset
+tarball_step
+touch "$data/nightly"
+release_with "" 1.0.0 n
+check "a run of the tests on this Mac is said" said "This Mac is running the nightly tests of 12345678, since 01:00."
+check "and Enter stops it" [ ! -e "$data/nightly" ]
+check "and the release goes on" said "release: cancelled"
+
+reset
+tarball_step
+touch "$data/nightly"
+release_with n 1.0.0 n
+check "a no leaves it running" [ -e "$data/nightly" ]
+check "and the release goes on all the same" steps test release-test
+
+reset
+touch "$data/nightly" "$data/stop-fails"
+release_with y
+check "a run that can't be stopped ends the release" said "couldn't stop them"
+check "before anything" not_started
 
 # --- closed todos with no changelog entry ---
 
@@ -268,7 +371,7 @@ check "before anything" not_started
 reset
 touch "$data/changelog-fails"
 g worktree add -q --detach "$work/todos-worktree"
-(cd "$work/todos-worktree" && scripts/release.sh </dev/null >"$work/out.log" 2>&1)
+(cd "$work/todos-worktree" && scripts/release.sh <<<1.0.0 >"$work/out.log" 2>&1)
 check "from a worktree, the main checkout's todos are asked" [ "$(cat "$data/changelog.log")" = " $beads" ]
 g worktree remove "$work/todos-worktree"
 
@@ -310,10 +413,10 @@ g commit -q -m topic
 g branch -q -f main topic
 echo dirty >>"$repo/other"
 g tag v5.0.0
-release n
+release_with 3 1.0.0 n
 check "it runs from any branch, with changes, and asks to publish" said "release: cancelled"
-check "and releases origin's main" [ "$(cat "$data/ci.log")" = "status $base" ]
-check "and says which of main's commits here aren't in it" said "main here has 1 commit(s) that origin's main doesn't"
+check "and releases origin's main" said "from origin's main at ${base:0:8}"
+check "told to leave out main's commits here, which it lists" said "  $(git -C "$repo" log -1 --format='%h %s' main)"
 check "and leaves the branch and the changes" sh -c "cd '$repo' && [ \"\$(git branch --show-current)\" = topic ] && grep -qx dirty other"
 g tag -d v5.0.0 >/dev/null
 
@@ -323,8 +426,13 @@ tarball_step
 git clone -q "$origin" "$work/other"
 git -C "$work/other" commit -q --allow-empty -m elsewhere
 git -C "$work/other" push -q origin main
-release n
-check "also when origin's main has a commit this repo doesn't" said "main here has 1 commit(s) that origin's main doesn't"
+release_with y 1.0.0 n
+check "a main here that lacks a commit of origin's can only be left out" said "to release these, pull first"
+check "which goes on with origin's main on a yes" said "release: cancelled; nothing"
+check "and has run its steps" steps test release-test
+release_with ""
+check "and ends the release on Enter" said "release: cancelled; nothing"
+check "before it asks for a version" sh -c "! grep -q 'Version' '$work/out.log'"
 git -C "$origin" update-ref refs/heads/main "$base"
 g checkout -q -f -B main "$base"
 g branch -q -D topic
@@ -335,7 +443,7 @@ g push -q origin "$base:refs/tags/v1.2.0"
 next=$(g commit-tree -p "$base" -m next "$base^{tree}")
 g push -q origin "$next:refs/heads/main"
 g tag v5.0.0 "$base"
-(unset VERSION && release n)
+release_with "" n
 check "the version is the next minor after origin's latest tag, whatever tags this repo has" \
     said "Releasing 1.3.0 (previous: 1.2.0)"
 g tag -d v5.0.0 >/dev/null
@@ -347,8 +455,8 @@ git -C "$origin" update-ref refs/heads/main "$base"
 dev_id="Developer ID Application: Someone (BBBBBBBBBB)"
 reset
 tarball_step
-export FULL_TEST=1
-release n
+echo none | tee "$data/last-pass-vm-tests" >"$data/last-pass-build-tests"
+release y y n
 check "every step is signed with the keychain's one Developer ID" \
     [ "$(cat "$data/make.log")" = "$(printf 'make %s HOBO_SIGN_IDENTITY=%s\n' test "$dev_id" integration-test "$dev_id" build-test "$dev_id" release-test "$dev_id")" ]
 check "the notary credentials are checked first, and the tarball is notarized after the steps" \
@@ -545,67 +653,51 @@ unpublish
 
 # --- this repo's unpushed main ---
 
-# Run from another commit, with main one commit ahead of origin's.
-reset
-tarball_step
-cat >"$data/make-test" <<'EOF'
+unpushed=$(g commit-tree -p "$base" -m unpushed "$base^{tree}")
+# ahead: main here one commit ahead of origin's, run from another commit
+ahead() {
+    reset
+    tarball_step
+    cat >"$data/make-test" <<'EOF'
 { git rev-parse HEAD^; git -C "$RELEASE_TEST_DATA/../origin.git" for-each-ref --format='%(objectname)'; } >"$RELEASE_TEST_DATA/during"
 EOF
-echo 2 >"$data/main-tests"
-unpushed=$(g commit-tree -p "$base" -m unpushed "$base^{tree}")
-g checkout -q -f --detach "$base"
-g update-ref refs/heads/main "$unpushed"
-export UNPUSHED=1
-release n
-check "UNPUSHED releases this repo's main" said "from main here (1 commit(s) ahead of origin's) at ${unpushed:0:8}"
-check "with the tests run here, before the package" \
-    [ "$(cut -d ' ' -f 2 "$data/make.log" | tr '\n' ' ')" = "test integration-test build-test release-test " ]
-check "and no recorded result asked for" [ ! -e "$data/ci.log" ]
-check "on the unpushed commit, with origin having none of it" \
-    [ "$(tr '\n' '|' <"$data/during")" = "$unpushed|$base|" ]
-check "and a no leaves origin and main here as they were" \
+    echo "$base" | tee "$data/last-pass-vm-tests" >"$data/last-pass-build-tests"
+    printf 'vm-tests\tlow\tA.\nbuild-tests\tlow\tB.\n' >"$data/risks"
+    g checkout -q -f --detach "$base"
+    g update-ref refs/heads/main "$unpushed"
+}
+
+ahead
+release_with 2 1.0.0 "" "" n
+check "private commits are released from main here" said "from main here at ${unpushed:0:8}"
+check "with origin having none of them while the steps run" [ "$(tr '\n' '|' <"$data/during")" = "$unpushed|$base|" ]
+check "and the same questions about the tests, so a small fix is quick too" steps test release-test
+check "the results asked for being those of origin's newest" grep -qx "last-pass hobo/vm-tests $base" "$data/ci.log"
+check "and Claude reading the private commits" grep -qF "in $unpushed" "$data/risk.log"
+check "a no leaves origin and main here as they were" \
     [ "$(on_origin for-each-ref --format='%(objectname)') $(g rev-parse main)" = "$base $unpushed" ]
 check "and no clone" [ ! -e "$release_dir" ]
 
-reset
-tarball_step
-export UNPUSHED=1
-release y
-check "a yes publishes it" [ $? = 0 ]
-check "with the tag on a Release commit on top of the unpushed one" \
-    [ "$(on_origin rev-parse v1.0.0^)" = "$unpushed" ]
+ahead
+release_with 2 1.0.0 "" "" y
+check "a yes publishes them" [ $? = 0 ]
+check "with the tag on a Release commit on top of them" [ "$(on_origin rev-parse v1.0.0^)" = "$unpushed" ]
 check "and that on origin's main" on_origin merge-base --is-ancestor v1.0.0 main
 unpublish
 
-# Origin's main has a commit that main here doesn't, whether or not main here has one of its own.
-elsewhere=$(git -C "$work/other" rev-parse main)
-on_origin update-ref refs/heads/main "$elsewhere"
-for main_here in "$unpushed" "$base"; do
-    reset
-    export UNPUSHED=1
-    g update-ref refs/heads/main "$main_here"
-    release y
-    check "UNPUSHED refuses a main here that lacks a commit of origin's" \
-        said "origin's main has commits that main here doesn't"
-    check "before anything" [ ! -e "$data/make.log" ]
-    check "and leaves origin as it was, and no clone" \
-        [ "$(on_origin for-each-ref --format='%(objectname)') $(ls "$HOBO_HOME")" = "$elsewhere " ]
-done
-on_origin update-ref refs/heads/main "$base"
+ahead
+release_with 7 "" 1.0.0 "" "" n
+check "Enter pushes main's commits before the steps, and another answer is asked again" \
+    [ "$(tr '\n' '|' <"$data/during")" = "$unpushed|$unpushed|" ]
+check "and a no afterwards says that they stay pushed" said "main's 1 commit(s) are on origin, as you chose"
+check "with no tag" [ -z "$(on_origin tag)" ]
+back
 
-# The fix isn't on main here: main is the same as origin's, or there is none.
-for main_here in same none; do
-    reset
-    export UNPUSHED=1
-    g update-ref refs/heads/main "$base"
-    [ "$main_here" = same ] || g update-ref -d refs/heads/main
-    release y
-    check "UNPUSHED refuses when nothing is unpushed (main here: $main_here)" \
-        said "there is no main here with commits that origin's main doesn't have"
-    check "before anything" [ ! -e "$data/make.log" ]
-    check "and leaves origin as it was, and no clone" \
-        [ "$(on_origin for-each-ref --format='%(objectname)') $(ls "$HOBO_HOME")" = "$base " ]
-done
+ahead
+touch "$data/changelog-fails"
+release_with "" 1.0.0
+check "a release refused before the steps has pushed nothing" [ "$(on_origin rev-parse main)" = "$base" ]
+
 g update-ref refs/heads/main "$base"
 g checkout -q -f main
 

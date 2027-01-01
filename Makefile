@@ -55,15 +55,16 @@ install: sign ## Install bin/hobo and share/hobo under PREFIX (default /usr/loca
 install-release: ## Go back to the release: brew install hobo-vm/tap/hobo, then remove the make install copy under PREFIX
 	PREFIX="$(PREFIX)" scripts/install-release.sh
 
-# A release is cut from origin's main (this repo's with UNPUSHED=1) by scripts/release.sh, in a clone of its own; scripts/package.sh makes what it publishes.
-release: ## Release origin's main once its recorded tests passed: tarball, tag, GitHub release and Homebrew tap, then install-release (VERSION=x.y.z, default the next minor; FULL_TEST=1 runs the tests here; UNPUSHED=1 does too, and releases main here with its unpushed commits)
-	VERSION="$(VERSION)" PREFIX="$(PREFIX)" FULL_TEST="$(FULL_TEST)" UNPUSHED="$(UNPUSHED)" scripts/release.sh
+# scripts/release.sh cuts a release in a clone of its own; scripts/package.sh makes what it publishes.
+release: ## Release main: asks for the version and which slow tests to run, then tarball, tag, GitHub release and Homebrew tap, then install-release
+	PREFIX="$(PREFIX)" scripts/release.sh
 
 release-test: sign ## Package .build/dist (tarball, formula), brew install the formula from the local tarball, and boot a macOS and a Linux guest with it
 	$(KEPT_VMS) scripts/package.sh --test
 
 test: readme-check windows-ui-check android-ui-check site-test ## README and hobo ui backend checks, the docs site's checks, the release scripts' tests, then unit tests
 	Tests/release/changelog-test.sh
+	Tests/release/release-risk-test.sh
 	Tests/release/stop-test-vms-test.sh
 	Tests/release/integration-test-test.sh
 	Tests/release/build-test-needed-test.sh
@@ -145,9 +146,9 @@ integration-lock: ## Print the path of the integration tests' lock (scripts/ci.s
 test-vms: sign ## Build the kept VMs the guest tests clone, any that are missing (Windows needs HOBO_WINDOWS_ISO)
 	$(KEPT_VMS) HOBO_BIN=$(abspath $(BIN)) scripts/test-vms.sh
 
-# main is tested on the Mac that does hobo's testing, after merges and every night, by a
-# LaunchAgent that runs scripts/ci.sh; make release reads its results.
-ci-install: ## Test main on this Mac after merges and every night (scripts/ci.sh)
+# main is tested every night on the Mac that does hobo's testing, by a LaunchAgent that runs
+# scripts/ci.sh; make release compares with its results.
+ci-install: ## Test main on this Mac every night (scripts/ci.sh)
 	scripts/ci.sh install
 
 ci-uninstall: ## Stop testing main on this Mac

@@ -6,7 +6,7 @@
 # that start with "- ". That list is the only copy.
 #
 # Prints the changed files, and exits 0 when the tests are needed, 1 when they aren't, and 2 when it
-# can't tell (a commit that isn't here, no list), which scripts/ci.sh takes as needed.
+# can't tell (a commit that isn't here, no list).
 #
 # Usage: build-test-needed.sh [SINCE]     (default: where this branch left origin/main)
 #        build-test-needed.sh --paths     print the list

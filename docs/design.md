@@ -1487,25 +1487,24 @@ global VMs on 2026-11-01.
     (`HoboVersionPlugin`, `scripts/version.sh`) generates `Hobo.version` from `git describe` against
     the `v<version>` tags before every build, so a release is a tag and no commit. A build at the tag
     reports `0.2.0`, one three commits later `0.2.0-3-g1a2b3c4`, and one with no tags to read (a
-    source archive) `0.0.0-dev`. The script tags the release, the next minor unless `VERSION` says
-    otherwise, runs `make release-test`, and asks before publishing. `main`'s tests have passed
-    already (decision 30). It works in a clone of its own (`~/.hobo/release/checkout`, #113), which
-    a failure or a no deletes: in the maintainer's checkout, its commit ended up in worktrees made
-    during a release (#71, #81, #103, #106), and merges had to stop while one ran. A clone rather
-    than a worktree, which would share its tags and branches with the maintainer's repo. If `main`
-    moves meanwhile, the release's commit is merged with it rather than the release refused.
-    Publishing pushes the tag, creates the GitHub release, commits the formula to the tap and pushes
-    the release's commit to `main` last. It then deploys the docs site (decision 27), and
-    a failure there leaves the release standing and says to run `make site-deploy`. Last, the script installs the release from the tap
-    with Homebrew, in place of any hobo Homebrew had (the one `make release-test` leaves is from its
-    local tap, and Homebrew refuses the same name from a second tap), and fails unless that
-    `hobo --version` prints the version released.
-    **The GUI was dropped.** Hobo.app's library window (list, lifecycle, settings, New VM) duplicated
-    `list` and `set` for a tool driven by people at a terminal and by agents through the CLI and MCP,
-    and it was the only reason for a bundle, an Info.plist and `/Applications`. VM windows are
-    unaffected: each belongs to its `_vm-run` process.
-    `start` refuses a binary without the virtualization entitlement, since a VM process failing
-    that way would only say so in its log.
+    source archive) `0.0.0-dev`. The script asks for the version (the next minor by default)
+    and which slow tests to run (decision 30), tags the release, runs `make test` and
+    `make release-test`, and asks before publishing. It works in a clone of its own
+    (`~/.hobo/release/checkout`, #113), which a failure or a no deletes: in the maintainer's checkout,
+    its commit ended up in worktrees made during a release (#71, #81, #103, #106), and merges had to
+    stop while one ran. A clone rather than a worktree, which would share its tags and branches with the
+    maintainer's repo. If `main` moves meanwhile, the release's commit is merged with it rather than the
+    release refused. Publishing pushes the tag, creates the GitHub release, commits the formula to the
+    tap and pushes the release's commit to `main` last. It then deploys the docs site (decision 27), and
+    a failure there leaves the release standing and says to run `make site-deploy`. Last, the script
+    installs the release from the tap with Homebrew, in place of any hobo Homebrew had (the one `make
+    release-test` leaves is from its local tap, and Homebrew refuses the same name from a second tap),
+    and fails unless that `hobo --version` prints the version released. **The GUI was dropped.**
+    Hobo.app's library window (list, lifecycle, settings, New VM) duplicated `list` and `set` for a tool
+    driven by people at a terminal and by agents through the CLI and MCP, and it was the only reason for
+    a bundle, an Info.plist and `/Applications`. VM windows are unaffected: each belongs to its
+    `_vm-run` process. `start` refuses a binary without the virtualization entitlement, since a VM
+    process failing that way would only say so in its log.
 23. **Layout.** One Swift package, whose `hobo` executable is installed with its payloads
     (decision 22), and a local one it depends on, `HoboUI/`, for `hobo ui` (decision 17):
     - `HoboCore`: recipes, the VM store (`VMStore`: bundle paths, names, list, rename, delete) and
@@ -1597,42 +1596,46 @@ global VMs on 2026-11-01.
 30. **Testing main.** (Decided 2026-12-18, #112.) Nothing ran after a merge, and most branches
     skip the VM tests, so `main` met them for the first time in `make release`: of 11 release
     attempts from 0.7.0 on, 7 failed a test. Now the Mac that does hobo's testing tests `main`
-    itself (`scripts/ci.sh`, installed by `make ci-install`).
+    itself, every night (`scripts/ci.sh`, installed by `make ci-install`).
     - **What runs it.** A LaunchAgent that runs `ci.sh tick` every five minutes, in a clone of
       its own (`~/.hobo/ci/checkout`) that each run moves to `origin/main`, going on in that
       commit's copy of the script. Its process type is `Standard`: under `Background` macOS throttles
-      all it starts, and tests with time limits failed (hobo-yy7). A tick tests the newest commit that has no result (`make test`,
-      then `make integration-test`), so merges that arrive during a run are covered together by
-      the next. Once a night it runs the nightly instead: `make test` five times, the kept VMs'
-      recipes built from scratch under names of their own (`nightly-macos` and so on), tested
-      once and deleted (a macOS 26 VM among them: create sets up a guest older than macOS 27 through
-      `SeededSetup`, which no other VM test covers), then the build tests, then the VM tests three
-      times, because #75, #80, #94 and #105 each failed only now and then. Rejected: a GitHub Actions self-hosted runner, which on a public repo
-      lets a fork's PR run code on the Mac unless that is locked down, and adds a service to
-      keep; and a scheduled Claude session, which spends model usage on every merge.
-    - **The build tests** (decided 2026-12-23, hobo-111) run every night, and after a merge only when
-      a path they cover changed since the last commit they passed on, whose name the runner keeps
-      (`~/.hobo/ci/build-tests-passed`). Otherwise it posts their pass as "not needed", so
-      `make release` still goes by the statuses of one commit and needs no history. The cost is that
-      a break from outside, such as a new Ubuntu image, is caught that night rather than at the
-      release. A failure forgets the last pass, so that a break the nightly found isn't called "not
-      needed" on the next merge.
+      all it starts, and tests with time limits failed (hobo-yy7). The first tick after
+      01:00 runs the nightly, and the others only send what an earlier run couldn't: `make test` five
+      times, the kept VMs' recipes built from scratch under names of their own (`nightly-macos` and so
+      on), tested once and deleted (a macOS 26 VM among them: create sets up a guest older than macOS 27
+      through `SeededSetup`, which no other VM test covers), then the build tests, then the VM tests
+      three times, because #75, #80, #94 and #105 each failed only now and then. Rejected: a GitHub
+      Actions self-hosted runner, which on a public repo lets a fork's PR run code on the Mac unless
+      that is locked down, and adds a service to keep; and a scheduled Claude session, which spends
+      model usage on every run. Until 2027-01-01 it also tested each merge. That is gone (hobo-dc0): the
+      release Mac is the testing Mac, and a small fix started 80 minutes of tests that nobody saw and
+      that competed with its release.
+    - **The build tests** (hobo-111) are a target of their own, `make build-test`, and run every
+      night. A break from outside, such as a new Ubuntu image, is caught that night.
+    - **What counts as a pass** (hobo-dc0). One pass of the night's three: 7 of 16 passes of the VM
+      tests on one commit passed, so asking for all three would leave no recent commit to compare a
+      release with. The status names what failed in the others, and each still gets its todo.
     - **Where results go.** Commit statuses on the tested commit (`hobo/test`, `hobo/vm-tests`,
       `hobo/build-tests`, `hobo/nightly`), which any Mac reads with `gh` and GitHub shows beside the commit. Rejected:
       git notes (every reader fetches another ref, and nothing shows on GitHub) and a file on the
       testing Mac (`make release` may run elsewhere). Logs stay on the testing Mac, 30 days.
-    - **`make release`** (#113) goes by them (`ci.sh status`) instead of running the tests again,
-      which took 26 of a release's 33 minutes and started it over at any failure. It releases
-      `origin/main`'s newest commit, the only one the runner tests, and refuses without a pass. The
-      release's own commit changes only `ChangeLog.md`, so its parent's result counts for it.
-      What the recorded tests didn't cover is the build as a release signs it, they having run on a
-      development one: `make release-test` boots a macOS and a Linux guest with the hobo it
-      installed and runs a command in each (`scripts/guest-check.sh`). `FULL_TEST=1` runs all the
-      tests in the release instead, whatever is recorded; there is no way to release with neither.
-      `UNPUSHED=1` releases this repo's own `main` instead, also with all the tests, since the
-      runner tests only what is on origin: a security fix pushed first, to be tested, would be
-      public before the version that has it. The tag, pushed only after the yes, is what makes the
-      commits public. It refuses a `main` that lacks a commit of origin's, or has none of its own.
+    - **`make release`** (decided 2027-01-01, hobo-dc0) informs and asks, where from 0.12.0 on it
+      refused a commit without a recorded pass: a small change then took 80 minutes of tests, and one
+      flaky VM test blocked it for good. It takes no options, since nobody remembers them, and asks
+      everything before it builds. `make test` and `make release-test` always run: they take minutes,
+      and the second boots a macOS and a Linux guest with the signed hobo it installed
+      (`scripts/guest-check.sh`), which the nightly's development build doesn't cover. The VM tests and
+      the OS builds are a question each, unless the nightly saw them pass on that commit, with the last
+      commit that passed them (`ci.sh last-pass`) and the risk of skipping them. Claude judges the risk
+      from the diff since that commit (`scripts/release-risk.sh`), as no list of paths can: by the build
+      tests' list, a fix to the free-space check of a download needed every OS built. It only advises.
+      Enter follows a low risk, and runs the tests at any other or when there is no verdict, so that
+      skipping at a risk is a choice. The cost is that a regression in what only the slow tests cover
+      can be out before the nightly finds it. Commits that aren't on origin are pushed and released, or
+      kept private until the tag makes them public: a security fix pushed first would be public before
+      the version that has it. They get the same questions, compared with the last pass on origin. A
+      `main` that lacks a commit of origin's can't be released until it has it.
     - **Failures.** One todo per failed test, found by its title (`Test failure on main:
       <test>`), a P1 bug labelled `test-failure`; a failure with an unfinished todo adds
       a comment, and the runner never reopens or closes one. It keeps a copy of the todos of its
@@ -1641,9 +1644,12 @@ global VMs on 2026-11-01.
       host's name and whatever the docs site's check refuses taken out (`scripts/ci-scrub.mjs`
       shares `site/scripts/check.mjs`'s list). A step that fails with no test named is filed as
       the step.
-    - **Giving way.** The runner never waits in line for the integration lock: `lockf` has no
-      queue, so a waiting runner could take the lock ahead of a worktree that asked first. It
-      looks, and when the lock is taken leaves the VM tests for a later tick. The nightly takes
+    - **Giving way.** The runner doesn't start while `make release` runs on its Mac, and the release
+      offers to stop one that is going (`ci.sh stop`), which then starts again that night. A
+      status stays "pending" when its run is killed, so `ci.sh status` says "running" only while the
+      runner's lock is held on that Mac. It never waits in line for the integration lock: `lockf`
+      has no queue, so a waiting runner could take the lock ahead of a worktree that asked first. It
+      looks, and when the lock is taken asks again later. It takes
       the lock anew for each pass, so a worktree waits for one pass at most, and stops at 07:00.
       Rejected: preempting the runner's own run when a worktree wants the lock, since killed runs
       are where leftover VMs come from. While a `slot:macos-vm` todo is in progress no VM test

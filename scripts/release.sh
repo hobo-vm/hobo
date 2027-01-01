@@ -1,30 +1,30 @@
 #!/bin/bash
-# Cut a release of the newest commit of origin's main. Run via `make release [VERSION=x.y.z]`;
-# VERSION defaults to the next minor after the latest v* tag, or 0.1.0 when there is none.
+# Cut a release of main. Run via `make release`, which takes no options: what there is to choose, it
+# asks before it builds anything, and Enter takes the answer in capitals or in brackets.
 #
-# It runs no tests of its own: the runner that tests main (scripts/ci.sh) recorded what it found on
-# that commit, and the release refuses unless its tests passed there. The release's own commit, on
-# top of it, changes only ChangeLog.md. FULL_TEST=1 doesn't ask for the recorded result, and runs
-# `make test`, `make integration-test` and `make build-test` here instead, on the build signed for
-# the release.
+#   - The nightly tests (scripts/ci.sh), when they are running on this Mac: stop them or not.
+#   - Commits on this repo's main that origin's lacks: push and release them, release them but keep
+#     them private until the release's tag makes them public, or leave them out.
+#   - The version: the next minor after the latest v* tag, or 0.1.0 when there is none.
+#   - The VM tests and the OS builds, each unless the nightly saw them pass on this very commit:
+#     run them here first or not. Beside each question is the last commit that passed them, what
+#     failed since, and the risk of skipping them as Claude judges it from what changed since
+#     (scripts/release-risk.sh). Enter skips them when the risk is low, and otherwise runs them, as
+#     it does when the risk couldn't be assessed.
 #
-# UNPUSHED=1 releases the newest commit of this repo's own main instead, for a fix that mustn't be
-# public before the version that has it. Nothing is recorded for a commit that isn't on origin, so
-# the tests run here, as with FULL_TEST=1. It refuses when origin's main has a commit that main here
-# lacks, and when main here has none of its own. The commits become public with the release's tag,
-# the first thing published.
+# `make test` and `make release-test` always run.
 #
 # Everything happens in a clone of its own, ~/.hobo/release/checkout, deleted at the end. The
 # checkout this is run from, its branches and its tags are left alone, so it may be on any branch,
-# and worktrees can be made and branches merged meanwhile. Only this script itself is run from that
-# checkout; the others it calls are the released commit's.
+# and worktrees can be made and branches merged meanwhile. This script is run from that checkout, and
+# so are the two that help it ask; the others it calls are the released commit's.
 #
 # Refuses while a closed todo has neither an entry in ChangeLog.md nor a line in ChangeLog-skip
 # (scripts/changelog.sh check). Then ChangeLog.md's Unreleased section becomes the version's, in a
 # commit of its own, and that commit is tagged v<version>, which is what gives the build its
 # version (scripts/version.sh). `make release-test` then builds it signed with hobo's Developer ID,
 # packages it, installs the formula with Homebrew from the local tarball, and boots a macOS and a
-# Linux guest with the hobo that installed (scripts/guest-check.sh): the recorded tests ran on a
+# Linux guest with the hobo that installed (scripts/guest-check.sh): the nightly tests run on a
 # development build, not signed as a release is. Last, Apple notarizes the tarball's binaries
 # (scripts/notarize.sh). The identity is HOBO_SIGN_IDENTITY, or else the one Developer ID
 # Application identity in the keychain; the notary service is signed in to with the App Store
@@ -32,7 +32,7 @@
 # before the build.
 #
 # If any of that fails, or you answer no at the prompt, the clone is deleted, and nothing has left
-# this machine. Ctrl-C does the same at any point before publishing: it says so at once, stops the
+# this machine but the commits you chose to push. Ctrl-C does the same at any point before publishing: it says so at once, stops the
 # step that is running (SIGINT, then SIGKILL after 30 seconds or at a second Ctrl-C) and stops the
 # VMs a killed test run left (scripts/stop-test-vms.sh). A run killed outright (SIGKILL) leaves its
 # clone, which the next `make release` deletes.
@@ -63,6 +63,8 @@ die() { echo "release: $*" >&2; exit 1; }
 # it, and what it is called in messages.
 STEP_PID=""
 STEP_NAME=""
+# What to say of the commits pushed for this release, once they are.
+PUSHED=""
 # Set by an interrupt that arrives while a step runs: run_step then stops the step and ends
 # the release, outside the trap's handler. /bin/bash (3.2) runs no INT trap while it is in one,
 # so a step stopped from the handler couldn't be killed with a second Ctrl-C.
@@ -128,7 +130,7 @@ give_up() {
     trap '' INT HUP TERM
     set +e
     stop_step
-    echo "release: $1; nothing was published, and this checkout is as it was" >&2
+    echo "release: $1; nothing was published, and this checkout is as it was${PUSHED:+. ${PUSHED}}" >&2
     exit 1
 }
 interrupted() {
@@ -142,6 +144,24 @@ interrupted() {
         return 0
     fi
     give_up "interrupted"
+}
+
+# ask QUESTION: reads $ANSWER. An input that ends gives no answer, which must not pass for Enter.
+ask() {
+    printf '%s ' "$1"
+    read -r ANSWER || { echo; give_up "no answer"; }
+}
+# yes QUESTION DEFAULT: whether the answer is yes; Enter is DEFAULT, y or n.
+yes() {
+    local choices="[y/N]"
+    [ "$2" = n ] || choices="[Y/n]"
+    while :; do
+        ask "$1 $choices"
+        case "${ANSWER:-$2}" in
+            y | Y | yes) return 0 ;;
+            n | N | no) return 1 ;;
+        esac
+    done
 }
 
 SOURCE=$(git rev-parse --show-toplevel)
@@ -186,39 +206,68 @@ if [ "$(git config --get todo.tracker || true)" != github ]; then
 fi
 cd "$CHECKOUT"
 BASE=$(git rev-parse HEAD)
+# This release's process is on record by now, and no run of the tests starts while it is.
+if running=$("$SOURCE/scripts/ci.sh" running); then
+    echo "This Mac is running ${running}."
+    echo "They compete with the release for the Mac. Stopped, they start again after it if the night isn't over."
+    if yes "Stop them?" y; then
+        "$SOURCE/scripts/ci.sh" stop || die "couldn't stop them: make ci-uninstall does too"
+    fi
+    echo
+fi
+
 # Counted in the clone: it has the commits of both, and this repo may not have origin's newest.
 here=$(git -C "$SOURCE" rev-parse -q --verify refs/heads/main || echo "$BASE")
-unpushed=$(git rev-list --count "${BASE}..${here}")
+# The newest commit that is on origin, which is as far as the nightly's results go.
+ON_ORIGIN=$BASE
+PUSH=""
 FROM="origin's main"
-if [ -n "${UNPUSHED:-}" ]; then
-    git merge-base --is-ancestor "$BASE" "$here" ||
-        die "origin's main has commits that main here doesn't: pull them into it, then try again"
-    # Also when there is no main here. The fix is then somewhere else, and wouldn't be released.
-    [ "$unpushed" != 0 ] ||
-        die "there is no main here with commits that origin's main doesn't have: commit the fix to main, or release origin's main without UNPUSHED"
-    git merge -q --ff-only "$here"
-    BASE=$here
-    FROM="main here (${unpushed} commit(s) ahead of origin's)"
-    FULL_TEST=1
-elif [ "$unpushed" != 0 ]; then
-    echo "release: main here has ${unpushed} commit(s) that origin's main doesn't: they won't be in this release (UNPUSHED=1 releases them)" >&2
+unpushed=$(git rev-list --count "${BASE}..${here}")
+if [ "$unpushed" != 0 ]; then
+    echo "main here has ${unpushed} commit(s) that origin's main doesn't:"
+    git log --format='  %h %s' "${BASE}..${here}"
+    if git merge-base --is-ancestor "$BASE" "$here"; then
+        echo "  1  Push them and release them"
+        echo "  2  Release them, and keep them private until the release is published"
+        echo "  3  Leave them out of this release"
+        while :; do
+            ask "Which? [1]"
+            case "${ANSWER:-1}" in 1 | 2 | 3) break ;; esac
+        done
+        if [ "${ANSWER:-1}" != 3 ]; then
+            git merge -q --ff-only "$here"
+            BASE=$here
+            FROM="main here"
+            [ "${ANSWER:-1}" = 2 ] || PUSH=1
+        fi
+    else
+        echo "origin's main also has commits that main here doesn't: to release these, pull first."
+        yes "Release origin's main without them?" n || give_up "cancelled"
+    fi
+    echo
 fi
 
 PREV_TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
-if [ -z "${VERSION:-}" ]; then
-    if [ -z "$PREV_TAG" ]; then
-        VERSION="0.1.0"
-    else
-        IFS=. read -r major minor _ <<< "${PREV_TAG#v}"
-        VERSION="${major}.$((minor + 1)).0"
-    fi
-fi
-TAG="v${VERSION}"
-TARBALL="${DIST}/hobo-${VERSION}.tar.gz"
-
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must be x.y.z, got '$VERSION'"
-! git rev-parse -q --verify "refs/tags/${TAG}" > /dev/null || die "${TAG} already exists"
 [ -z "$PREV_TAG" ] || [ -n "$(git rev-list "${PREV_TAG}..HEAD")" ] || die "nothing to release since ${PREV_TAG}"
+if [ -z "$PREV_TAG" ]; then
+    next="0.1.0"
+else
+    IFS=. read -r major minor _ <<< "${PREV_TAG#v}"
+    next="${major}.$((minor + 1)).0"
+fi
+while :; do
+    ask "Version${PREV_TAG:+ (the last is ${PREV_TAG#v})}? [${next}]"
+    VERSION=${ANSWER:-$next}
+    TAG="v${VERSION}"
+    if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "A version is x.y.z, not '${VERSION}'."
+    elif git rev-parse -q --verify "refs/tags/${TAG}" > /dev/null; then
+        echo "${TAG} already exists."
+    else
+        break
+    fi
+done
+TARBALL="${DIST}/hobo-${VERSION}.tar.gz"
 
 # What publishing needs, checked before the build rather than after it.
 command -v gh > /dev/null || die "gh not found"
@@ -248,20 +297,65 @@ grep -F -e "\"${HOBO_SIGN_IDENTITY}\"" -e " ${HOBO_SIGN_IDENTITY} " <<< "$identi
     || die "HOBO_SIGN_IDENTITY '${HOBO_SIGN_IDENTITY}' isn't a valid Developer ID Application identity in the keychain"
 export HOBO_SIGN_IDENTITY
 scripts/notarize.sh check
-# What the runner that tests main found on this commit.
-if [ -z "${FULL_TEST:-}" ]; then
-    main_tests=0
-    scripts/ci.sh status "$BASE" >&2 || main_tests=$?
-    case "$main_tests" in
-        0) ;;
-        1) die "main's tests failed at ${BASE:0:8}: fix what the lines above name, or run the tests here with make release FULL_TEST=1" ;;
-        2) die "main's tests haven't passed at ${BASE:0:8} yet: try again once the Mac that tests main has run them (make ci-install sets one up), or run them here with make release FULL_TEST=1" ;;
-        *) die "couldn't find out whether main's tests passed at ${BASE:0:8}: try again, or run them here with make release FULL_TEST=1" ;;
-    esac
-fi
-
 scripts/changelog.sh check >&2 \
     || die "give each of those an entry under Unreleased in ChangeLog.md, or a line in ChangeLog-skip if it changed nothing a user would notice"
+
+# The slow tests. `last_pass` is the commit that passed them last, or "none".
+# tests_name TESTS, tests_target TESTS: what they are called, and the make target that runs them.
+tests_name() { case "$1" in vm-tests) echo "VM tests (35 min)" ;; *) echo "OS builds (40 min)" ;; esac; }
+tests_target() { case "$1" in vm-tests) echo integration-test ;; *) echo build-test ;; esac; }
+RUN_TESTS=()
+TESTS_SUMMARY=""
+ask_tests=()
+to_assess=()
+echo
+for tests in vm-tests build-tests; do
+    found=$("$SOURCE/scripts/ci.sh" last-pass "hobo/$tests" "$ON_ORIGIN") || found="unknown"
+    last_pass=$(head -1 <<< "$found")
+    if [ "$last_pass" = "$BASE" ]; then
+        echo "$(tests_name "$tests"): passed on this commit in the nightly run"
+        TESTS_SUMMARY+="  $(tests_name "$tests"): passed on this commit in the nightly run"$'\n'
+        continue
+    fi
+    ask_tests+=("$tests")
+    case "$last_pass" in none | unknown) ;; *) to_assess+=("$tests=$last_pass") ;; esac
+    printf '%s\n' "$found" > "$RELEASE_DIR/$tests"
+done
+risks=""
+if [ "${#to_assess[@]}" -gt 0 ]; then
+    echo "Claude is reading what changed since these tests last passed…"
+    risks=$("$SOURCE/scripts/release-risk.sh" "${to_assess[@]}") || risks=""
+fi
+for tests in ${ask_tests[@]+"${ask_tests[@]}"}; do
+    name=$(tests_name "$tests")
+    last_pass=$(head -1 "$RELEASE_DIR/$tests")
+    risk=$(awk -F '\t' -v t="$tests" '$1 == t { print $2 }' <<< "$risks")
+    reason=$(awk -F '\t' -v t="$tests" '$1 == t { print $3 }' <<< "$risks")
+    echo
+    case "$last_pass" in
+        none) passed="no pass on record" ;;
+        unknown) passed="couldn't find out when they last passed" ;;
+        *) passed="last passed at ${last_pass:0:8}, $(git rev-list --count "${last_pass}..${BASE}") commit(s) ago" ;;
+    esac
+    echo "${name}: ${passed}"
+    sed -n '2,$s/^/  failed since, at /p' "$RELEASE_DIR/$tests"
+    echo "  Risk of skipping them: ${risk:-not assessed}${reason:+. ${reason}}"
+    default=y
+    [ "$risk" != low ] || default=n
+    if yes "Run them here first?" "$default"; then
+        RUN_TESTS+=("$(tests_target "$tests")")
+        TESTS_SUMMARY+="  ${name}: passed here"$'\n'
+    else
+        TESTS_SUMMARY+="  ${name}: skipped, ${passed}; risk: ${risk:-not assessed}"$'\n'
+    fi
+done
+echo
+
+# Last of all that is settled before the build, so that a release refused above has pushed nothing.
+if [ -n "$PUSH" ]; then
+    git -C "$SOURCE" push -q origin "${here}:refs/heads/main" || die "couldn't push main"
+    PUSHED="main's ${unpushed} commit(s) are on origin, as you chose"
+fi
 
 echo "Releasing ${VERSION}${PREV_TAG:+ (previous: ${PREV_TAG#v})} from ${FROM} at ${BASE:0:8}, signed by ${HOBO_SIGN_IDENTITY}…"
 
@@ -271,11 +365,17 @@ scripts/changelog.sh release "$VERSION"
 git commit -q -m "Release ${VERSION}" -- ChangeLog.md
 git tag -a "$TAG" -m "hobo ${VERSION}"
 
-if [ -n "${FULL_TEST:-}" ]; then
-    run_step make test
-    run_step make integration-test
-    run_step make build-test
+run_step make test
+# The nightly's Windows installer, when this shell names none.
+ci_config="${HOBO_HOME:-$HOME/.hobo}/ci/config"
+if [ -z "${HOBO_WINDOWS_ISO:-}" ] && [ -f "$ci_config" ]; then
+    # shellcheck disable=SC1090
+    HOBO_WINDOWS_ISO=$(. "$ci_config" && echo "${HOBO_WINDOWS_ISO:-}")
+    export HOBO_WINDOWS_ISO
 fi
+for target in ${RUN_TESTS[@]+"${RUN_TESTS[@]}"}; do
+    run_step make "$target"
+done
 run_step make release-test
 # package.sh names the tarball after the version the binary reports, so this is also the check
 # that the build took its version from the tag.
@@ -291,10 +391,8 @@ sed 's/^/  /' "$NOTES"
 echo "  tarball  ${TARBALL}"
 echo "  sha256   $(shasum -a 256 "$TARBALL" | cut -d ' ' -f 1)"
 echo "  commit   $(git log -1 --format='%h %s' "$BASE")"
-read -r -p "Publish ${VERSION}? [y/N] " answer || true
-if [ "$answer" != "y" ] && [ "$answer" != "Y" ]; then
-    give_up "cancelled"
-fi
+printf '%s' "$TESTS_SUMMARY"
+yes "Publish ${VERSION}?" n || give_up "cancelled"
 
 # From here each step is public and isn't undone: a failure says what is left to do by hand, in
 # the clone, which stays for it.

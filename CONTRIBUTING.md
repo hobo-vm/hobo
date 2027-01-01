@@ -96,9 +96,9 @@ make build-test HOBO_WINDOWS_ISO=~/Downloads/Win11_Arm64.iso   # without an ISO,
 make build-test HOBO_OS_BUILDS=linux                           # some guests only: macos linux windows
 ```
 
-They use no kept VMs, and take the same lock. The Mac that tests `main` runs them every night, and
-after a merge that needs them. Run them yourself for a change to creation, provisioning or a guest's
-setup, which is one that touches any of these:
+They use no kept VMs, and take the same lock. The Mac that tests `main` runs them every night. Run
+them yourself for a change to creation, provisioning or a guest's setup, which is one that touches
+any of these:
 
 <!-- build-test-paths:start -->
 - Creating a VM: `Sources/HoboVM/VMCreator.swift`, `Sources/HoboVM/*VMBundle.swift`,
@@ -119,31 +119,26 @@ setup, which is one that touches any of these:
 - The tests: `Tests/HoboVMTests/OSBuildTests.swift`
 <!-- build-test-paths:end -->
 
-`scripts/build-test-needed.sh` reads that list, and prints which of them your branch changed; the
-runner that tests `main` goes by it too. Add a file here when it starts to decide what `create`
-makes, and change its entry when it moves: `make test` fails for an entry that matches nothing.
+`scripts/build-test-needed.sh` reads that list, and prints which of them your branch changed. Add a
+file here when it starts to decide what `create` makes, and change its entry when it moves: `make
+test` fails for an entry that matches nothing.
 
 ### Tests of main
 
-Nobody has to remember to test `main`: the Mac that does hobo's testing does it, after merges and
-every night (`scripts/ci.sh`). Set it up once on that Mac, which needs everything
-`make integration-test` does (the kept VMs, Xcode's iOS runtime, the Android SDK) and `gh` signed
-in with access to the repo. Set it never to lock its screen, or the VM tests wait for you to
-unlock it:
+Nobody has to remember to test `main`: the Mac that does hobo's testing does it every night
+(`scripts/ci.sh`). A merge or a push starts nothing. Set it up once on that Mac, which needs
+everything `make integration-test` does (the kept VMs, Xcode's iOS runtime, the Android SDK) and
+`gh` signed in with access to the repo. Set it never to lock its screen, or the VM tests wait for
+you to unlock it:
 
 ```sh
 make ci-install      # clones the repo to ~/.hobo/ci/checkout and loads a LaunchAgent
-make ci-uninstall    # stops it; the checkout, the todos and the logs stay
+make ci-uninstall    # stops it, and a run that is going; the checkout, todos and logs stay
 ```
 
 `make ci-install` needs `bd` (`brew install beads`) and a checkout with the project's todos in it: it
 copies them to `~/.hobo/ci/todos`, where the runner files failures and sees who has the macOS VM slot.
 
-- **After merges.** Every five minutes it looks at `origin/main`, and tests the newest commit
-  that has no result yet: `make test`, then `make integration-test`, then, when something
-  [the build tests](#the-build-tests) cover changed since they last passed, `make build-test`.
-  Otherwise their result is a pass that says "not needed". Once they have failed, in a nightly too,
-  they run on each new commit until they pass.
 - **Every night**, from 01:00 and until 07:00 at the latest: `make test` five times, then each kept VM's
   recipe built from scratch as `nightly-macos`, `nightly-macos26`, `nightly-linux` and
   `nightly-windows`, tested once and deleted, then `make build-test`, then `make integration-test`
@@ -151,19 +146,22 @@ copies them to `~/.hobo/ci/todos`, where the runner files failures and sees who 
   `~/.hobo/ci/config` names an installer (`HOBO_WINDOWS_ISO=<path>`); the top of `scripts/ci.sh`
   lists what else that file may set.
 - **Results** are commit statuses on the commit that ran: `hobo/test`, `hobo/vm-tests`,
-  `hobo/build-tests` and `hobo/nightly`. `scripts/ci.sh status` prints those of `origin/main`, and the open test
-  failures. `make release` goes by them instead of running the tests, and releases only a commit
-  that passed (see [Releasing](#releasing)).
+  `hobo/build-tests` and `hobo/nightly`. A commit passed a set of tests when one of the night's
+  passes did, and the status names what failed in the others. `scripts/ci.sh status` prints those of
+  `origin/main`, and the open test failures. `make release` looks up the last commit that passed
+  each set (see [Releasing](#releasing)).
+- **To see or stop it:** on the Mac it runs on, `scripts/ci.sh running` says which commit is being
+  tested and since when, and `scripts/ci.sh stop` stops it and deletes its VMs.
 - **A failure** files a todo (see [Issues and todos](#issues-and-todos)) titled
   `Test failure on main: <test>`, a P1 bug labelled `test-failure`, with the failed test's output,
   or adds a comment to the unfinished todo with that title. Close it with the fix, as any todo.
   The full log stays on the testing Mac, in `~/.hobo/ci/logs/<commit>/`, for 30 days.
-- **It gives way.** It never waits in line for the integration lock: when a worktree's
-  `make integration-test` holds it, the VM tests are left for a later look, and the nightly takes
-  the lock anew for each pass, so your run waits for one pass at most. While a `slot:macos-vm`
+- **It gives way.** It doesn't start while `make release` runs on the same Mac, which offers to stop
+  one that is going. It never waits in line for the integration lock, and takes it anew for each
+  pass, so your `make integration-test` waits for one pass at most. While a `slot:macos-vm`
   todo is in progress, no VM test runs; a nightly that finds no VM result since the night before
   then runs them without the macOS guests. When the Mac isn't ready for the VM tests (the screen
-  is locked, or a kept VM is in use) it asks again later, and the status says what it waits for.
+  is locked, or a kept VM is in use) it asks again until 07:00, and the nightly's result says so.
 - The runner's own log is `~/.hobo/ci/ci.log`. launchd doesn't wake a sleeping Mac, so on a
   laptop schedule a wake before the nightly: `sudo pmset repeat wakeorpoweron MTWRFSU 00:55:00`.
 
@@ -198,8 +196,7 @@ formula in [`hobo-vm/homebrew-tap`](https://github.com/hobo-vm/homebrew-tap), wh
 `brew install hobo-vm/tap/hobo` installs. A maintainer cuts one from `main`:
 
 ```sh
-make release                 # the next minor after the latest tag
-make release VERSION=0.1.1   # or a version you choose
+make release
 ```
 
 A release is signed with a Developer ID and notarized by Apple, so it needs two things on the
@@ -219,37 +216,43 @@ No file states the version: a build takes it from the checkout's tags (`git desc
 `scripts/version.sh`), so `hobo --version` prints `0.2.0` when built at `v0.2.0` and
 `0.2.0-3-g1a2b3c4` three commits later.
 
-What it releases is the newest commit of `origin`'s `main`, and only once that commit's tests have
-passed on the Mac that tests `main` (see [Tests of main](#tests-of-main)): push, wait for the
-result (`scripts/ci.sh status`), then release. The build tests need a run for it only when something
-they cover changed since they last passed. It runs no tests itself, unless you ask:
+It takes no options. What there is to choose, it asks before it builds anything, and Enter takes the
+usual answer:
 
-```sh
-make release FULL_TEST=1     # make test, integration-test and build-test here, whatever is recorded
-make release UNPUSHED=1      # your own main, with commits origin doesn't have yet
-```
+- **The nightly tests**, when they are running on this Mac: stop them, or let them compete.
+- **Commits on your `main` that `origin` doesn't have:** push and release them (Enter); release them
+  but keep them private until the release is published, for a fix that mustn't be public before the
+  version that has it; or leave them out.
+- **The version:** Enter takes the next minor after the latest tag.
+- **The VM tests (35 minutes) and the OS builds (40 minutes):** run each here first, or skip it.
+  There is no question about tests the nightly saw pass on this very commit. Otherwise you see the
+  last commit that passed them, what failed since, and the risk of skipping them: Claude
+  (`scripts/release-risk.sh`, with the `claude` command) reads what changed since that commit and
+  says what could break. Enter skips them when the risk is low, and otherwise runs them, as it does
+  when the risk couldn't be assessed.
 
-`UNPUSHED=1` is for a fix that mustn't be public before the version that has it. Commit it to your
-`main`, don't push, and release: the tests run here, as with `FULL_TEST=1`, and the commits become
-public with the release's tag, right after you say yes. It refuses when `origin`'s `main` has
-commits yours doesn't, and when yours has none that `origin`'s doesn't.
+`make test`, and a check that the signed build installs and boots a macOS and a Linux guest, always
+run. What you skip, the next nightly tests, so a regression in what only those tests cover can be
+out before it is found.
 
 It works in a clone of its own, `~/.hobo/release/checkout`, so you can run it from any branch, and go
 on making worktrees and merging while it runs. `scripts/release.sh` does this:
 
-1. It refuses while `main`'s tests failed or haven't finished on the commit, and while a closed
-   todo has neither a changelog entry nor a skip line (see [Changelog](#changelog)).
+1. It refuses while a closed todo has neither a changelog entry nor a skip line (see
+   [Changelog](#changelog)), asks the questions above, and then pushes your `main` if you chose
+   that.
 2. It makes `ChangeLog.md`'s Unreleased section the version's, and commits and tags that in the
    clone.
-3. `make release-test` builds it signed with the Developer ID, packages it, installs it with
-   Homebrew, and boots a macOS and a Linux guest with it, so it needs those two kept VMs.
+3. It runs `make test` and the slow tests you chose. `make release-test` then builds it signed with
+   the Developer ID, packages it, installs it with Homebrew, and boots a macOS and a Linux guest
+   with it, so it needs those two kept VMs.
 4. `scripts/notarize.sh` sends the tarball's Mach-O files (`bin/hobo`, and `hobo-ui` and
    `hobo-agent-darwin`, which run in macOS guests) to Apple's notary service and waits for it to
    accept them, which takes a few minutes. A rejection prints the notary log.
 5. It shows what it would publish and asks. If you say no, or anything failed, the clone is deleted
-   and nothing has left your machine. Ctrl-C does the same: it stops the running step (killing it
-   if it hasn't stopped after 30 seconds, or at a second Ctrl-C). What a run killed outright
-   (`kill -9`) leaves, the next `make release` deletes.
+   and nothing has left your machine but the commits you chose to push. Ctrl-C does the same: it
+   stops the running step (killing it if it hasn't stopped after 30 seconds, or at a second Ctrl-C).
+   What a run killed outright (`kill -9`) leaves, the next `make release` deletes.
 6. If you say yes, it pushes the tag, creates the GitHub release with the version's changelog
    section as its notes, commits the formula to the tap, and pushes the release's commit to `main`
    last, merged with whatever `main` got meanwhile. `git pull` brings it to your `main`. If one of

@@ -2,7 +2,7 @@
 # Checks that an installed hobo runs VMs: boots a throwaway clone of the kept macOS VM and one of the
 # kept Linux VM, headless, and runs a command in each. Usage: guest-check.sh <hobo binary>
 #
-# Run by `make release-test` on the hobo it installed with Homebrew. The tests of main ran on a
+# Run by `make release-test` on the hobo it installed with Homebrew. The nightly tests of main run on a
 # development build, not signed as a release is, so this is what shows that the signature and the
 # entitlement a release ships with let it create a VM and reach the guest. What a guest can do is the
 # integration tests' matter.
