@@ -11,12 +11,12 @@ public struct AizyStatus: Encodable, Equatable, Sendable {
         public var help: String
     }
 
-    /// Only one, `Hobo  2/5 VMs · 1/2 macOS · 80 GB`: the sidebar has little room, and other
+    /// Only one, `Hobo v0.14.0  2/5 VMs  1/2 macOS  80 GB used`: the sidebar has little room, and other
     /// plugins' lines beside this one, with no heading to say whose it is.
     public var items: [Item]
 
     /// `macSlots` is how many macOS VMs the Mac runs at once.
-    public init(_ listing: VMListing, macSlots: Int) {
+    public init(_ listing: VMListing, macSlots: Int, version: String = Hobo.version) {
         let running = listing.vms.filter { $0.state == .running }
         let macs = running.count { $0.config?.values.os == .macOS }
         let counts = "\(running.count) of \(listing.vms.count) VMs running, \(macs) of \(macSlots) macOS slots used by hobo, "
@@ -24,8 +24,8 @@ public struct AizyStatus: Encodable, Equatable, Sendable {
         // The names last, since Aizy cuts a long text at its end.
         let names = running.isEmpty ? "" : ". Running: " + running.map(\.name).joined(separator: ", ")
         items = [Item(
-            label: "Hobo",
-            value: "\(running.count)/\(listing.vms.count) VMs · \(macs)/\(macSlots) macOS · \(Self.short(listing.totalBytes))",
+            label: "Hobo v\(version)",
+            value: "\(running.count)/\(listing.vms.count) VMs  \(macs)/\(macSlots) macOS  \(Self.short(listing.totalBytes)) used",
             help: counts + names
         )]
     }

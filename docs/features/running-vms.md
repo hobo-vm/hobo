@@ -84,9 +84,10 @@ apart VMs that several runs of one script started, as `--json` `startedBy` does.
 so it can be less than the rows add up to.
 
 If you use [Aizy](https://aizy.gsquared.app/), a hobo installed with Homebrew adds a line under the
-computer's name in its sidebar, such as `Hobo 2/5 VMs · 1/2 macOS · 80 GB`: how many of your VMs run,
-how many of the two macOS VMs a Mac can run at once are hobo's, and the disk the VMs use. There is
-nothing to set up, but it takes an Aizy that shows plugins' statuses.
+computer's name in its sidebar, such as `Hobo v0.14.0  2/5 VMs  1/2 macOS  80 GB used`: hobo's
+version, how many of your VMs run, how many of the two macOS VMs a Mac can run at once are hobo's,
+and the disk the VMs use. There is nothing to set up, but it takes an Aizy that shows plugins'
+statuses.
 
 ## Rename and delete
 
