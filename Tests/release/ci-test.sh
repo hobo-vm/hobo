@@ -724,6 +724,13 @@ check "also when it is further back than GitHub answers at once" [ "$(cat "$work
 history "" 1111111111=FAILURE 2222222222= >"$data/history"
 last_pass hobo/vm-tests "$sha"
 check "and none when no commit passed" [ "$(cat "$work/out.log")" = "$(printf 'none\n11111111: said')" ]
+# A history with no end: its second page names itself as the next.
+history again 1111111111=FAILURE >"$data/history"
+history again 2222222222= >"$data/history-again"
+rm "$data/graphql.log"
+last_pass hobo/vm-tests "$sha"
+check "nor when none of the newest 500 did, as far back as it looks" \
+    [ "$(cat "$work/out.log") $(grep -c . "$data/graphql.log")" = "$(printf 'none\n11111111: said') 5" ]
 echo '{"data": {"repository": {"object": null}}}' >"$data/history"
 last_pass hobo/vm-tests "$sha"
 check "a commit GitHub doesn't have exits 3" [ $? = 3 ]

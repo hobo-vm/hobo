@@ -474,6 +474,10 @@ g tag v5.0.0 "$base"
 release_with "" n
 check "the version is the next minor after origin's latest tag, whatever tags this repo has" \
     said "Releasing 1.3.0 (previous: 1.2.0)"
+reset
+release_with 1.2.0 "" n
+check "a version that is released already is asked again" said "v1.2.0 already exists."
+check "and Enter then takes the next" said "Releasing 1.3.0 (previous: 1.2.0)"
 g tag -d v5.0.0 >/dev/null
 git -C "$origin" tag -d v1.2.0 >/dev/null
 git -C "$origin" update-ref refs/heads/main "$base"
@@ -725,6 +729,13 @@ ahead
 touch "$data/changelog-fails"
 release_with "" 1.0.0
 check "a release refused before the steps has pushed nothing" [ "$(on_origin rev-parse main)" = "$base" ]
+
+ahead
+echo 1 >"$data/refused-pushes"
+release_with "" 1.0.0 "" ""
+check "a push of main's commits that origin refuses ends the release" said "couldn't push main"
+check "before the steps" [ ! -e "$data/make.log" ]
+check "and leaves no clone" [ ! -e "$release_dir" ]
 
 g update-ref refs/heads/main "$base"
 g checkout -q -f main
