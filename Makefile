@@ -47,7 +47,8 @@ install: sign ## Install bin/hobo and share/hobo under PREFIX (default /usr/loca
 	@copy='rm -f $(PREFIX)/bin/hobo && rm -rf $(PREFIX)/share/hobo && install -d $(PREFIX)/bin $(PREFIX)/share/hobo && install -m 755 $(BIN) $(PREFIX)/bin/hobo && ditto $(STAGE)/share/hobo $(PREFIX)/share/hobo'; \
 	  sh -c "$$copy" 2>/dev/null || sudo sh -c "$$copy"
 	rm -f $(HOME)/.local/bin/hobo
-	@if grep -qs '^hobo-version:' $(SKILLS); then $(PREFIX)/bin/hobo skill install; fi
+	@if grep -qs '^hobo-version:' $(SKILLS); then \
+	  $(PREFIX)/bin/hobo skill install || echo "install: could not refresh hobo's skill; hobo itself is installed" >&2; fi
 	@echo "A shell that already ran hobo remembers its old path: run hash -r there, or open a new shell"
 
 # The way back: scripts/install-release.sh installs the tap's newest release with Homebrew, then
