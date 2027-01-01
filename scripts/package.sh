@@ -70,7 +70,11 @@ remove_test_copy() {
     [ $had_hobo = 1 ] || brew uninstall --formula --force hobo > /dev/null 2>&1 || true
     local from
     from="$(plutil -extract source.tap raw -o - "$(brew --prefix)/opt/hobo/INSTALL_RECEIPT.json" 2> /dev/null || true)"
-    [ "$from" != "$TEST_TAP" ] || return 0
+    if [ "$from" = "$TEST_TAP" ]; then
+        [ $had_hobo = 1 ] ||
+            echo "package: could not uninstall the test's hobo, so it and the tap $TEST_TAP stay: run brew uninstall --formula --force hobo && brew untap $TEST_TAP, or make install-release" >&2
+        return 0
+    fi
     ! brew tap | grep -x "$TEST_TAP" > /dev/null || brew untap "$TEST_TAP" > /dev/null 2>&1 ||
         echo "package: could not remove the tap $TEST_TAP, and brew upgrade hobo fails while it is there: run brew untap $TEST_TAP" >&2
 }

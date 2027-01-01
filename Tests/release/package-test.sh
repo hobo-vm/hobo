@@ -164,6 +164,16 @@ tap_stays() {
 }
 check "a tap that can't be removed is a warning" tap_stays
 
+hobo_stays() {
+    fresh
+    echo uninstall >"$data/fails"
+    run --test || { echo "it failed"; cat "$data/out"; return 1; }
+    [ "$(installed_from)" = hobo-vm/release-test ] || { echo "its hobo is gone"; return 1; }
+    ! grep -q '^untap' "$data/brew.log" || { echo "it removed the tap of the installed hobo"; return 1; }
+    grep -q "could not uninstall the test's hobo.*tap hobo-vm/release-test stay" "$data/out" || { cat "$data/out"; return 1; }
+}
+check "a test hobo that can't be uninstalled is a warning, and keeps its tap" hobo_stays
+
 without_test() {
     fresh
     run || { cat "$data/out"; return 1; }
