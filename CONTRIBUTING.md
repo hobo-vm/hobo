@@ -17,7 +17,7 @@ and update it when a decision changes.
 | --- | --- |
 | `swift build` | Debug build |
 | `make test` | README and Windows backend checks, the docs site's checks (`make site-test`), the scripts' own tests, `swift test`, and `go test` in `Agent/` |
-| `make sign` | Release build staged in `.build/hobo` (`bin/hobo`, `share/hobo`), signed (see [Signing](#signing)), the CLI with the virtualization entitlement |
+| `make sign` | Release build staged in `.build/hobo` (`bin/hobo`, `share/hobo`), and `aizy-plugin/` as `share/aizy/plugins/hobo`, signed (see [Signing](#signing)), the CLI with the virtualization entitlement |
 | `make install` | `make sign`, then copies it under `/usr/local` (`PREFIX`), uninstalling a hobo Homebrew installed |
 | `make install-release` | The way back: installs the newest release with Homebrew (`brew install hobo-vm/tap/hobo`, or `brew upgrade`), then removes the `make install` copy under `PREFIX`, and says which hobo is now on `PATH` |
 | `make help` | Every target |

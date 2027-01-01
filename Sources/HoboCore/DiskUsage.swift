@@ -152,6 +152,14 @@ extension VMStore {
         return VMListing(vms, usage: diskUsage(of: vms))
     }
 
+    /// What the disk the VMs are on has free for more, or nil if it can't be told. Before the
+    /// first VM there is no directory, and the disk is the one it would be made on.
+    public func freeBytes() -> Int64? {
+        var folder = directory.resolvingSymlinksInPath()
+        while !FileManager.default.fileExists(atPath: folder.path), folder.path != "/" { folder.deleteLastPathComponent() }
+        return ImageIndex.volumeSpace(folder)
+    }
+
     /// The VM's own files, and each entry under its `snapshots/`, with where their data lies.
     private static func holdings(of vm: VM) -> [(holder: DiskUsage.Holder, extents: FileExtents)] {
         var own = FileExtents()

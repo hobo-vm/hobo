@@ -30,5 +30,8 @@ class Hobo < Formula
     system "codesign", "--verify", "--strict", bin/"hobo"
     entitlements = shell_output("codesign -d --entitlements - --xml #{bin}/hobo 2>&1")
     assert_match "com.apple.security.virtualization", entitlements
+    # The "VMs" section of Aizy's sidebar: the plugin Aizy finds here, and the command it runs.
+    assert_path_exists share/"aizy/plugins/hobo/aizy.json"
+    assert_match "\"items\"", shell_output("#{bin}/hobo _aizy-status")
   end
 end

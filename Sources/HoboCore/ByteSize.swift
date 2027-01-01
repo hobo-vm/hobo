@@ -31,4 +31,9 @@ extension ByteSize: CustomStringConvertible {
         let (suffix, multiplier) = Self.units.first { bytes >= $0.multiplier && bytes % $0.multiplier == 0 } ?? ("B", 1)
         return "\(bytes / multiplier)\(suffix)"
     }
+
+    /// A size as hobo shows it to people, rounded: `"6.26 GB"`.
+    public static func text(_ bytes: UInt64) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory)
+    }
 }

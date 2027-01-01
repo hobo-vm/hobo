@@ -1676,6 +1676,13 @@ global VMs on 2026-11-01.
       at every boot (decided 2026-12-17, #85). Only the stub's fetch and the vsock ports are fixed
       (decision 15). A resumed VM can still run an older agent, which says to restart the VM.
 
+32. **hobo's VMs in Aizy's sidebar.** (Decided 2026-12-31, hobo-alm.) Aizy reads plugins that
+    Homebrew packages install in `share/aizy/plugins/<name>/`, and shows the JSON a plugin's command
+    prints. hobo ships `aizy-plugin/aizy.json` there, which runs `hobo _aizy-status`. The command is
+    hidden and outside decision 31's promise, since Aizy decides its format, and the plugin and the
+    command always upgrade together. Rejected: a public `hobo status`, whose name and output would be
+    fixed from 1.0.0, and a `jq` script over `hobo list --json`, which is logic outside `HoboCore`.
+
 ## Milestones
 
 The 2026-11-01 pivot removed `hobo box build/validate-recipe`, packaging, `BoxMetadata`, roundhouse

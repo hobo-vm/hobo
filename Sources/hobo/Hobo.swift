@@ -43,7 +43,7 @@ struct HoboCommand: AsyncParsableCommand {
         version: Hobo.version,
         subcommands: [
             Init.self, Validate.self, Images.self, Create.self, List.self, Start.self, Stop.self, Suspend.self, Discard.self, View.self,
-            SSH.self, Exec.self, Copy.self, Remove.self, Screenshot.self, UICommand.self, AppCommand.self, IP.self, SetCommand.self, Provision.self, Clone.self, SnapshotCommand.self, Rename.self, Delete.self, Claude.self, Usage.self,
+            SSH.self, Exec.self, Copy.self, Remove.self, Screenshot.self, UICommand.self, AppCommand.self, IP.self, SetCommand.self, Provision.self, Clone.self, SnapshotCommand.self, Rename.self, Delete.self, Claude.self, Usage.self, AizyStatusCommand.self,
         ]
     )
 }
@@ -1082,6 +1082,18 @@ struct View: OutputCommand {
     }
 }
 
+/// The "VMs" section of Aizy's sidebar, which Aizy runs through `aizy-plugin/aizy.json`. Hidden,
+/// since its output is in Aizy's format and changes with it: `hobo list --json` is for scripts.
+struct AizyStatusCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "_aizy-status", shouldDisplay: false)
+
+    func run() async throws {
+        let store = VMStore.standard()
+        let listing = await VMLifecycle(store: store) { _ in }.listing()
+        print(String(decoding: try CLIJSON.line(AizyStatus(listing, freeBytes: store.freeBytes())), as: UTF8.self))
+    }
+}
+
 /// The VM process launchd runs for `hobo start`. Hidden, and dispatched by `Entry` before the
 /// async commands, since it runs AppKit's event loop.
 struct VMRun: ParsableCommand {
@@ -1560,7 +1572,7 @@ private func createdText(_ snapshot: Snapshot) -> String {
 
 /// Binary units, matching recipe sizes: an 8GB recipe shows as 8 GB, not 8.59 GB.
 private func fileSize(_ bytes: UInt64) -> String {
-    ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory)
+    ByteSize.text(bytes)
 }
 
 /// A failure that isn't a usage mistake, so ArgumentParser prints it without the usage text.

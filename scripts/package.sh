@@ -1,9 +1,9 @@
 #!/bin/bash
 # Package the staged, signed tree (.build/hobo, from `make sign`) for a release. Writes, in
 # .build/dist:
-#   hobo-<version>.tar.gz   bin/hobo, share/hobo and LICENSE in hobo-<version>/, signed as make sign
-#                           signed them (with hobo's Developer ID in a release, and notarized then
-#                           by scripts/notarize.sh)
+#   hobo-<version>.tar.gz   bin/hobo, share (hobo's, and its plugin for Aizy) and LICENSE in
+#                           hobo-<version>/, signed as make sign signed them (with hobo's
+#                           Developer ID in a release, and notarized then by scripts/notarize.sh)
 #   hobo.rb                 the Homebrew formula (packaging/hobo.rb.in) for that tarball as a
 #                           GitHub release asset
 # The version is the one the staged binary reports: x.y.z built at a release tag, and

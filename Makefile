@@ -26,11 +26,13 @@ FOUND_IDENTITY = $(shell security find-identity -v -p codesigning 2>/dev/null | 
 # filter-out, not filter: an identity's name is several words, and one of them may be a "-".
 SIGN_AS = $(if $(HOBO_SIGN_IDENTITY),"$(HOBO_SIGN_IDENTITY)" $(if $(filter-out -,$(HOBO_SIGN_IDENTITY)),--timestamp),"$(or $(FOUND_IDENTITY),-)" --timestamp=none)
 CODESIGN = codesign --force --options runtime --sign $(SIGN_AS)
-sign: build ## Stage .build/hobo (bin/hobo, share/hobo) and sign it: the CLI with the virtualization entitlement
+sign: build ## Stage .build/hobo (bin/hobo, share/hobo, Aizy's plugin) and sign it: the CLI with the virtualization entitlement
 	rm -rf $(STAGE)
 	install -d $(STAGE)/bin $(STAGE)/share/hobo
 	install -m 755 $(RELEASE)/hobo $(BIN)
 	cp -R $(RELEASE)/hobo_HoboVM.bundle/Contents/Resources/ $(STAGE)/share/hobo/
+	install -d $(STAGE)/share/aizy/plugins/hobo
+	install -m 644 aizy-plugin/aizy.json $(STAGE)/share/aizy/plugins/hobo/
 	$(CODESIGN) $(GUEST_MACHO)
 	$(CODESIGN) --entitlements entitlements.plist $(BIN)
 
