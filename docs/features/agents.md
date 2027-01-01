@@ -40,9 +40,9 @@ With `--project` the two are `.claude/skills/hobo` and `.agents/skills/hobo` at 
 git repository, to commit with it.
 
 `hobo skill install` replaces earlier copies that hobo wrote, but won't overwrite a `hobo` skill
-someone else put in either place without `--force`, and then writes neither. Upgrading hobo
-refreshes an installed skill, so it always matches the binary, and adds the copy an earlier hobo
-didn't write. `hobo claude install` and `hobo claude uninstall`, the commands' names when the skill
+someone else put in either place without `--force`, and then writes neither. Run it again
+after `brew upgrade hobo`, which leaves the skill as it was, to match the new hobo and add the copy
+an earlier one didn't write; `make install` does that itself. `hobo claude install` and `hobo claude uninstall`, the commands' names when the skill
 was Claude Code's alone, still work and do the same.
 
 ## JSON output
