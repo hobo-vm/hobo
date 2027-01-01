@@ -838,8 +838,10 @@ check "a no to the merge leaves main here as it was" [ "$(g rev-parse main)" = "
 check "and asks whether to release origin's main alone" said "Release origin's main without them?"
 
 released 1.1.0
+g config merge.ff only
 release_with "" 2 "" n n n
-check "a yes merges it, with a merge" \
+g config --unset merge.ff
+check "a yes merges it, with a merge, even where merge.ff is set to only" \
     [ "$(g rev-parse main^1) $(g rev-parse main^2)" = "$after $(on_origin rev-parse main)" ]
 check "and goes on to release what main here has" said "Releasing 1.1.0 (previous: 1.0.0) from main here at $(g rev-parse --short=8 main)"
 check "and a no at the prompt says that the merge stays" \

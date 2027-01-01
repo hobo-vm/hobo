@@ -207,7 +207,9 @@ sync_main() {
         SYNC_WHY="couldn't fetch origin's main"
         return 1
     fi
-    if ! git -C "$checkout" merge -q --no-edit -m "Merge origin's main into main" "$commit" > /dev/null 2>&1; then
+    # --ff whatever merge.ff says: "only" would refuse two mains that have parted, and "false" would
+    # give main here a commit of its own after every release.
+    if ! git -C "$checkout" merge -q --ff --no-edit -m "Merge origin's main into main" "$commit" > /dev/null 2>&1; then
         git -C "$checkout" merge --abort 2> /dev/null || true
         SYNC_WHY="it doesn't merge into main by itself"
         return 1
