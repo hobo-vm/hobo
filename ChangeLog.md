@@ -7,13 +7,21 @@ says how the file is kept).
 ## Unreleased
 
 ### Added
-- `hobo skill install` gives Codex and Antigravity hobo's skill too, in `~/.agents/skills/hobo`, besides Claude Code's in `~/.claude/skills/hobo`, and `hobo skill uninstall` removes both. `hobo claude install` and `hobo claude uninstall` still work, and now do the same. If you have the skill from an earlier hobo, run `hobo skill install` after upgrading to add the second copy (hobo-8xz)
 
 ### Changed
 
 ### Fixed
 
+## 0.14.0 - 2027-01-01
+
+### Added
+
+- `hobo skill install` gives Codex and Antigravity hobo's skill too, in `~/.agents/skills/hobo`, besides Claude Code's in `~/.claude/skills/hobo`, and `hobo skill uninstall` removes both. `hobo claude install` and `hobo claude uninstall` still work, and now do the same. If you have the skill from an earlier hobo, run `hobo skill install` after upgrading to add the second copy (hobo-8xz)
+
+### Fixed
+
 - If you release hobo or run `make release-test`, `brew upgrade hobo` no longer fails afterwards with "Formulae found in multiple taps": the local tap the test installs from, `hobo-vm/release-test`, is removed when the test is over, or by `make install-release` when the test's hobo stayed installed. `make install-release` also removes one that an earlier release left (hobo-jxj)
+
 ## 0.13.2 - 2027-01-01
 
 ### Added
