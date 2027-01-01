@@ -4,30 +4,37 @@ import Foundation
 /// format of Aizy's status plugins. `aizy-plugin/aizy.json` has Aizy run the command. Aizy decides
 /// the format, so this is no part of what hobo's `--json` promises.
 public struct AizyStatus: Encodable, Equatable, Sendable {
-    /// A line: `label` and `value`, with `help` as its tooltip.
+    /// One figure: `label` and `value`, with `help` as its tooltip.
     public struct Item: Encodable, Equatable, Sendable {
         public var label: String
         public var value: String
-        public var help: String
+        public var help: String?
     }
 
-    /// Only one, `Hobo v0.14.0  2/5 VMs  1/2 macOS  80 GB used`: the sidebar has little room, and other
-    /// plugins' lines beside this one, with no heading to say whose it is.
+    /// `Hobo v0.14.0  VMs 2/5  macOS 1/2  Disk 80 GB used`. Each figure is an item of its own, since
+    /// Aizy collapses repeated spaces in a value but spaces items itself, and moves whole ones to the
+    /// next line in a narrow sidebar. Each has a label: Aizy gives one without a row of its own.
     public var items: [Item]
 
     /// `macSlots` is how many macOS VMs the Mac runs at once.
     public init(_ listing: VMListing, macSlots: Int, version: String = Hobo.version) {
         let running = listing.vms.filter { $0.state == .running }
         let macs = running.count { $0.config?.values.os == .macOS }
-        let counts = "\(running.count) of \(listing.vms.count) VMs running, \(macs) of \(macSlots) macOS slots used by hobo, "
-            + "\(ByteSize.text(listing.totalBytes)) on disk"
         // The names last, since Aizy cuts a long text at its end.
-        let names = running.isEmpty ? "" : ". Running: " + running.map(\.name).joined(separator: ", ")
-        items = [Item(
-            label: "Hobo v\(version)",
-            value: "\(running.count)/\(listing.vms.count) VMs  \(macs)/\(macSlots) macOS  \(Self.short(listing.totalBytes)) used",
-            help: counts + names
-        )]
+        let names = running.isEmpty ? "" : ": " + running.map(\.name).joined(separator: ", ")
+        items = [
+            // Aizy makes the label bold only when it is exactly the title in `aizy-plugin/aizy.json`.
+            Item(label: "Hobo", value: "v\(version)"),
+            Item(
+                label: "VMs", value: "\(running.count)/\(listing.vms.count)",
+                help: "\(running.count) of \(listing.vms.count) VMs running" + names
+            ),
+            Item(label: "macOS", value: "\(macs)/\(macSlots)", help: "\(macs) of \(macSlots) macOS slots used by hobo"),
+            Item(
+                label: "Disk", value: "\(Self.short(listing.totalBytes)) used",
+                help: "\(ByteSize.text(listing.totalBytes)) on disk"
+            ),
+        ]
     }
 
     /// Whole gigabytes, which is as much as a glance needs; what is smaller as hobo shows it elsewhere.
