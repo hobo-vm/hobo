@@ -32,8 +32,8 @@ cat >"$RISK_TEST/question"
 . "$RISK_TEST/answer"
 EOF
 chmod +x "$work/bin/claude"
-# With a limit that the test of it can lower.
-sed 's/^LIMIT=.*/LIMIT=${RISK_LIMIT:-60}/' "$repo_root/scripts/release-risk.sh" >"$work/repo/scripts/release-risk.sh"
+# With limits that the tests of them can lower.
+sed -e 's/^LIMIT=.*/LIMIT=${RISK_LIMIT:-60}/' -e 's/^DIFF_LIMIT=.*/DIFF_LIMIT=${RISK_DIFF_LIMIT:-300000}/' "$repo_root/scripts/release-risk.sh" >"$work/repo/scripts/release-risk.sh"
 cd "$work/repo" || exit 1
 g() { git -c user.name=test -c user.email=test@example.com "$@"; }
 g init -q -b main
@@ -63,6 +63,9 @@ check "and nobody's settings or hooks" grep -qF -- "--safe-mode" "$work/argument
 
 risk vm-tests="$first" build-tests="$first"
 check "changes that are the same for both are given once" [ "$(grep -c '^+two$' "$work/question")" = 1 ]
+
+RISK_DIFF_LIMIT=20 risk vm-tests="$second" build-tests="$first"
+check "diffs too long for the question are both cut, and Claude is told" [ "$(grep -c '^diff --git$' "$work/question")$(grep -c '^(The diff goes on' "$work/question")" = 22 ]
 
 for answer in "vm-tests|low|Fine." "vm-tests|low|Fine.\nbuild-tests|none|Fine." "vm-tests|low|Fine.\nbuild-tests|low|" ""; do
     echo "printf '$answer'" >"$work/answer"

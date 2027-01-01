@@ -13,7 +13,8 @@
 # Usage: release-risk.sh TESTS=COMMIT...    (vm-tests or build-tests, and the commit that passed them)
 set -u
 LIMIT=180
-# As much of a diff as goes in the question; Claude reads the files for the rest.
+# As much of the diffs as goes in the question, shared by the sets of tests: a question too long for
+# Claude gets no answer. Claude reads the files for the rest.
 DIFF_LIMIT=300000
 
 die() { echo "release-risk: $*" >&2; exit 1; }
@@ -53,6 +54,7 @@ The reason is for the maintainer: one or two plain sentences, at most 40 words, 
 and what could break, naming behavior rather than files. No "|" in it.
 TEXT
     shown=""
+    limit=$((DIFF_LIMIT / $#))
     for pair in "$@"; do
         tests=${pair%%=*} since=${pair#*=}
         echo
@@ -67,8 +69,8 @@ TEXT
         git log --no-merges --format='commit %h %s' "$since..HEAD" || die "couldn't read what changed since ${since}"
         git diff --stat "$since" HEAD || die "couldn't read what changed since ${since}"
         diff=$(git diff "$since" HEAD) || die "couldn't read what changed since ${since}"
-        echo "${diff:0:$DIFF_LIMIT}"
-        [ "${#diff}" -le "$DIFF_LIMIT" ] || echo "(The diff goes on; read the files listed above for the rest.)"
+        echo "${diff:0:$limit}"
+        [ "${#diff}" -le "$limit" ] || echo "(The diff goes on; read the files listed above for the rest.)"
     done
 } > "$question"
 
