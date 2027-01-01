@@ -336,7 +336,7 @@ echo none >"$data/last-pass-vm-tests"
 touch "$work/windows.iso"
 mkdir -p "$HOBO_HOME/ci"
 echo none >"$data/last-pass-build-tests"
-echo "HOBO_WINDOWS_ISO=$work/windows.iso" >"$HOBO_HOME/ci/config"
+printf '%s\n' "HOBO_WINDOWS_ISO=$work/windows.iso" "[ -e '$work/none' ] && LOG_DAYS=1" >"$HOBO_HOME/ci/config"
 release "" "" n
 check "tests with no pass on record are run unless told otherwise" steps test integration-test build-test release-test
 check "with nothing for Claude to compare" [ ! -e "$data/risk.log" ]

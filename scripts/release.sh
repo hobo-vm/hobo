@@ -368,11 +368,12 @@ git commit -q -m "Release ${VERSION}" -- ChangeLog.md
 git tag -a "$TAG" -m "hobo ${VERSION}"
 
 run_step make test
-# The nightly's Windows installer, when this shell names none.
+# The nightly's Windows installer, when this shell names none. What the config's last command returns
+# says nothing of it: a `[ … ] && …` may end it.
 ci_config="${HOBO_HOME:-$HOME/.hobo}/ci/config"
 if [ -z "${HOBO_WINDOWS_ISO:-}" ] && [ -f "$ci_config" ]; then
     # shellcheck disable=SC1090
-    HOBO_WINDOWS_ISO=$(. "$ci_config" && echo "${HOBO_WINDOWS_ISO:-}")
+    HOBO_WINDOWS_ISO=$(. "$ci_config" || true; echo "${HOBO_WINDOWS_ISO:-}")
     export HOBO_WINDOWS_ISO
 fi
 for target in ${RUN_TESTS[@]+"${RUN_TESTS[@]}"}; do
